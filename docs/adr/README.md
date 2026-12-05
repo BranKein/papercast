@@ -8,6 +8,12 @@
 | [0002](0002-rust-gpui-desktop.md) | PC 화면은 Rust + GPUI 데스크톱 앱 | 확정 | 2026-12-05 |
 | [0003](0003-flutter-ios-app.md) | 휴대폰 앱은 Flutter, iPhone만 | 확정 | 2026-12-05 |
 | [0004](0004-aws-serverless-backend.md) | 클라우드 백엔드는 AWS 서버리스 | 확정 | 2026-12-05 |
-| [0005](0005-google-login.md) | 로그인은 Google ID 토큰 + 허용 이메일 목록 | 확정 | 2026-12-05 |
+| [0005](0005-google-login.md) | 로그인은 Google ID 토큰 + 허용 이메일 목록 | 일부 대체됨 (0008) | 2026-12-05 |
 | [0006](0006-two-hour-watchdog.md) | 2시간마다 일꾼 감시하고 휴대폰에 알림 | 확정 | 2026-12-05 |
 | [0007](0007-prompts-in-backend.md) | 프롬프트는 백엔드에 버전으로 저장 | 확정 | 2026-12-06 |
+| [0008](0008-multi-user-and-own-tokens.md) | 여러 사용자 구조, Google 로그인 위의 자체 토큰·기기 등록 | 확정 (방향) | 2026-12-06 |
+| [0009](0009-desktop-app-runs-worker.md) | 데스크톱 앱이 실행 주체 (Python 일꾼은 자식 프로세스) | 확정 (일꾼 위치는 제안) | 2026-12-06 |
+| [0010](0010-per-stage-engines.md) | 단계별로 Claude·Codex와 모델을 고름, 폴백 | 확정 | 2026-12-06 |
+| [0011](0011-per-paper-target-stage.md) | 논문마다 목표 단계, 앞 단계와 오디오 두 레인 | 확정 | 2026-12-06 |
+| [0012](0012-least-privilege-llm-cli.md) | 로컬 LLM CLI는 작업 폴더 읽기 전용으로만 | 제안 | 2026-12-06 |
+| [0013](0013-ui-design-docs-then-html-prototype.md) | UI 설계는 문서 → HTML 프로토타입 → GPUI | 확정 | 2026-12-06 |

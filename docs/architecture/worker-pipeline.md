@@ -11,8 +11,9 @@
 | **B. launchd + `claude -p`** | macOS launchd가 6시간마다 | Claude Code 헤드리스 한 번 | 앱 안 켜도 됨 | 전 과정을 Claude 한 번에 맡기면 A와 같은 단점 |
 | **C. Python 파이프라인 + 필요한 곳만 Claude** ★ | launchd(기본) 또는 A의 예약 작업에서 `papercast tick` 실행 | 큐·다운로드·NotebookLM은 **Python 코드**, 리뷰 쓰기·논문 고르기만 `claude -p` | 결정적이고 재시도·로그가 쉬움, Claude 사용량은 리뷰에만, 트리거를 바꿔도 코드 그대로 | 코드를 좀 더 짜야 함 |
 | D. n8n 같은 로컬 워크플로 도구 | 도구 내 크론 | 노드 조합 | 시각적 | 도구 하나 더 운영, 이 규모엔 과함 |
+| **E. 데스크톱 앱 서비스 + C안 코드** ★★ | Papercast 앱의 백그라운드 서비스(메뉴 막대 상주) | C안과 같음, 앱이 일꾼을 자식 프로세스로 | 연결 버튼·진행 상태를 앱에서 바로, 창을 닫아도 돎 | 앱(4단계)이 있어야 함 |
 
-**추천: C안.** 
+**추천: C안 코드 + E안 트리거.** 2026-12-06부터 **실행 주체는 데스크톱 앱**이에요([runner](runner.md), [ADR 0009](../adr/0009-desktop-app-runs-worker.md)). 앱이 생기기 전(1~3단계)에는:
 - 처음엔 **트리거를 Claude Desktop 예약 작업**으로 두고(설정 쉽고 실행 결과를 앱에서 보기 좋음),
   안정화되면 **launchd**로 옮겨 앱을 꺼 둬도 돌게 해요. 
 - 예약 작업 프롬프트는 거의 `papercast tick 실행하고 결과 요약해 줘` 한 줄이 돼요.
@@ -39,7 +40,9 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 | `queue` | 논문 항목, 우선순위, 상태 관리 (SQLite 한 파일) |
 | `resolver` | arXiv ID / DOI / URL / 제목 → 표준 메타데이터(S2·OpenAlex ID 포함) |
 | `fetcher` | 오픈 액세스 PDF 찾아 받기, 못 찾으면 "PDF 필요"로 표시 |
-| `reviewer` | `claude -p`로 리뷰 마크다운 생성 ([review-and-podcast](review-and-podcast.md)) |
+| `reviewer` | 리뷰 마크다운 생성, 엔진은 설정대로 ([review-and-podcast](review-and-podcast.md)) |
+| `engines` | Claude·Codex 어댑터: 작업 폴더·권한 플래그·환경 비우기·시간 제한·결과 받기 ([engines](engines.md), [security](security.md) 3.1) |
+| `usage` | 엔진 사용률 읽기, 폴백 판단 ([engines](engines.md) 4~5절) |
 | `notebook` | `NotebookBackend` 인터페이스. 구현체: `NotebookLMPyBackend`(지금), `GeminiNotebookApiBackend`(나중) |
 | `publisher` | 결과 파일 정리, RSS 갱신, 알림 ([delivery](delivery.md)) |
 | `discoverer` | 추천 후보 수집·점수·큐 투입 ([paper-discovery](../research/paper-discovery.md)) |
@@ -48,14 +51,48 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 
 ## 3. 논문 한 편의 상태 흐름
 
+### 3.1 목표 단계 (2026-12-06 요청)
+
+논문마다 **어디까지 만들지** 골라요. 큐에 넣을 때 고르고(기본값은 설정 `default_target`), 나중에 올리거나 내릴 수 있어요. 결정 기록: [ADR 0011](../adr/0011-per-paper-target-stage.md).
+
+| `target` | 만드는 것 | 단계 |
+|---|---|---|
+| `review` | 리뷰만 | fetch → review |
+| `script` | 리뷰 + 대본 | fetch → review → script(writer → editor) |
+| `audio` | 팟캐스트까지 | fetch → review → (script) → audio |
+
+- `audio`인데 오디오 방식이 NotebookLM이면 script 단계는 건너뛰어요(NotebookLM은 PDF + 리뷰로 만듦).
+- 나중에 `review` → `audio`로 올리면 **남은 단계만** 큐에 다시 들어가요. 이미 만든 리뷰는 그대로.
+
+### 3.2 단계별 상태
+
+항목(Item) 하나에 단계마다 상태가 있어요.
+
 ```
-queued → fetching → fetched → reviewing → reviewed → uploading → generating → done
-                ↘ needs_pdf            ↘ failed(stage, attempts, error)
+단계 상태: pending → running → done
+                  ↘ waiting_quota (엔진·NotebookLM 한도, 시간 지나면 다시 pending)
+                  ↘ needs_pdf (fetch만: PDF를 못 찾음, 사용자가 올리면 pending)
+                  ↘ failed(attempts, error)  → 사용자가 "다시 시도" 또는 "다른 엔진으로"
+                  ↘ skipped (목표 밖, NotebookLM이라 script 불필요 등)
+
+항목 상태(화면용, 단계에서 계산):
+  queued → in_progress(지금 단계) → ready(목표 단계까지 done) 
+                                  ↘ blocked(needs_pdf / waiting_quota) ↘ failed
 ```
 
-- 각 단계는 **멱등**하게: 이미 PDF·리뷰가 있으면 건너뜀. 실패한 단계부터 다시 시작.
-- NotebookLM 생성은 몇 분~십여 분 걸림 → `tick`은 생성 요청 후 최대 N분 기다리고, 안 끝나면 `generating` 상태로 두고 **다음 tick에서 회수**.
-- **미리 리뷰해 두기(lookahead)**: NotebookLM 쿼터가 막혀도 Claude 리뷰는 다음 1~2편을 먼저 만들어 둘 수 있음.
+- 각 단계는 **멱등**: 이미 결과가 있으면 건너뜀. 실패한 단계부터 다시.
+- NotebookLM 생성은 몇 분~십여 분 → 생성 요청 후 최대 N분 기다리고, 안 끝나면 `running`으로 두고 다음 오디오 레인 실행에서 회수.
+
+### 3.3 두 레인
+
+| 레인 | 단계 | 언제 도나 | 묶이는 한도 |
+|---|---|---|---|
+| **앞 단계 (early)** | fetch, review, script | 설정 `early_stages`: `now`(큐에 넣으면 바로) 또는 `idle`(엔진 사용률이 낮을 때만, 예: 주간 50% 아래) | 엔진 사용 한도([engines](engines.md)), 하루 앞 단계 편수(예: 10) |
+| **오디오 (audio)** | audio | **스케줄(6시간)마다** | NotebookLM 쿼터·하루 편수(`max_episodes_per_day`) |
+
+- 오디오 레인은 앞 단계가 다 된 `audio` 목표 항목만 가져가요. 그래서 오디오 차례가 오면 리뷰·대본이 이미 있어 바로 생성해요(옛 lookahead를 일반화).
+- 두 레인은 같은 잠금으로 한 번에 하나씩 돌지만, 앞 단계 레인은 오디오 대기(NotebookLM 생성 중) 사이에 끼어 돌 수 있어요(제안).
+- 앱이 꺼져 있으면 앞 단계도 다음 실행 때 해요.
 
 ## 4. 기술 스택 (최소한으로)
 
@@ -73,7 +110,7 @@ queued → fetching → fetched → reviewing → reviewed → uploading → gen
 ├── README.md, docs/              # 이 기획 문서들 (저장소 전체 구조는 ../ops/deploy.md)
 ├── config.toml                   # 주기, 편수, 키워드, 모델, 알림 설정
 ├── prompts/                      # 기본 프롬프트(처음 값·비상용). 원본은 백엔드 (prompts.md)
-│   ├── review.md  rank.md  podcast.md
+│   ├── review.md  review_rules.md  rank.md  podcast.md   # review.md는 사용자가 기존 리뷰 지침을 붙여 넣는 파일
 │   └── script-writer.md  script-editor.md   # 처음 내용은 POC팀 poc/prompts/
 ├── research/                     # 내가 지금 하는 연구 노트·초안 (추천의 기준)
 ├── inbox/                        # 직접 받은 PDF를 여기 넣으면 큐에 자동 추가/매칭

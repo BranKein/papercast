@@ -4,7 +4,8 @@ Claude Code와 Codex가 함께 읽는 **단 하나의 지침 파일**이에요. 
 
 ## 프로젝트 요약
 
-논문을 큐에 쌓아 두면 내 Mac이 주기적으로 **PDF 받기 → Claude 한국어 리뷰 → 팟캐스트 오디오(NotebookLM 또는 Codex 대본 + TTS) → 휴대폰에서 듣기**까지 해 주는 개인용 도구(사용자 1명).
+논문을 큐에 쌓아 두면 내 Mac이 주기적으로 **PDF 받기 → 한국어 리뷰 → 팟캐스트 오디오(NotebookLM 또는 대본 + TTS) → 휴대폰에서 듣기**까지 해 주는 도구. 지금은 사용자 1명이지만 여러 사용자에게 나눠 줄 수 있는 구조로 설계해요([overview](docs/architecture/overview.md)).
+- 단계마다 Claude 또는 Codex를 골라요([engines](docs/architecture/engines.md)). 실행 주체는 데스크톱 앱([runner](docs/architecture/runner.md)). 보안 규칙은 [security](docs/architecture/security.md).
 - 무거운 일(Claude·Codex·NotebookLM·TTS)은 **Mac 일꾼에서만**. 클라우드(AWS 서버리스)는 저장·조회·감시만 하고 **LLM을 부르지 않아요.**
 - 클라우드가 2시간마다 일꾼이 살아 있는지 확인하고, 늦으면 휴대폰(ntfy)에 알려요.
 - 문서 색인: [README.md](README.md). 결정: [docs/adr/](docs/adr/README.md), [docs/product/decisions.md](docs/product/decisions.md).
@@ -15,7 +16,8 @@ Claude Code와 Codex가 함께 읽는 **단 하나의 지침 파일**이에요. 
 AGENTS.md / CLAUDE.md   에이전트 지침 (CLAUDE.md = @AGENTS.md)
 README.md               문서 색인
 docs/product/           PRD, 로드맵·리스크·열린 질문, 결정 기록
-docs/architecture/      전체 구조, 일꾼, 백엔드, API, 데이터 모델, 데스크톱 앱, iPhone 앱, 프롬프트, 전달
+docs/architecture/      전체 구조, 보안, 실행 주체, 엔진, 일꾼, 백엔드, API, 데이터 모델, 데스크톱 앱, iPhone 앱, 프롬프트, 전달
+docs/design/            화면 설계: 정보 구조, 흐름, 화면 목록 (Figma 안 씀 → HTML 프로토타입 → GPUI)
 docs/research/          NotebookLM, 대본+TTS, 논문 탐색 조사
 docs/ops/               스케줄링, 워치독, 배포
 docs/adr/               결정 하나에 파일 하나 (NNNN-제목.md)

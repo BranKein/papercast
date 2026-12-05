@@ -7,7 +7,8 @@
 
 - **듣기**: 에피소드 목록, 백그라운드 재생·잠금화면 제어, 배속, 이어듣기(재생 위치를 서버에 저장), 오프라인 다운로드
 - **대본 보며 듣기**: `script.vtt` 기준으로 지금 말하는 대사 강조, 리뷰 탭
-- **큐 보기·간단 조작**: 순서 바꾸기, 지금 바로, 빼기, 추천에서 큐로 추가 (큰 정리는 데스크톱에서)
+- **큐 보기·간단 조작**: 순서 바꾸기, 지금 바로, 빼기, 추천에서 큐로 추가, **목표 단계 고르기·올리기**(리뷰만 / 리뷰+대본 / 팟캐스트) (큰 정리는 데스크톱에서)
+- **리뷰 읽기**: 리뷰만 목표인 항목도 라이브러리에서 읽기
 - **상태**: 일꾼 마지막 연결 시각, 열린 워치독 알림([watchdog](../ops/watchdog.md))
 - 👍/👎 평점
 - (나중) **프롬프트 보기·되돌리기**: 버전 기록 보기와 "이 버전으로 되돌리기"만. 편집은 데스크톱에서 ([prompts](prompts.md))
@@ -24,6 +25,8 @@
 | 로컬 알림 | `flutter_local_notifications` | 다운로드 완료 등 앱 안 알림 |
 | 폴더 구조 | `lib/core`, `lib/features/<기능>`, `lib/shared/{providers,router,shell}` | 같은 구조: `features/{episodes,player,queue,status,settings}` |
 | 린트 | `flutter_lints` | 그대로 |
+
+실행은 하지 않아요. 진행 상태는 `/status`·`/queue`로 보여 줘요([design/screens](../design/screens.md) 7절).
 
 새로 필요한 것: `just_audio` + `audio_service`(백그라운드 재생·잠금화면), `google_sign_in`(iOS 클라이언트 ID), `flutter_secure_storage`(토큰), HTTP는 `dio` 또는 `http`.
 
