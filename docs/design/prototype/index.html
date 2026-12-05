@@ -431,6 +431,9 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 }
 .d9-connection h3 { margin: 0; }
 .d9-connection p { margin: 4px 0 8px; }
+.d9-history { list-style: none; margin: 0; padding: 0; }
+.d9-history li { padding: 6px 0; }
+.d9-history li + li { border-top: 1px solid var(--line); }
 .d9-meter { width: min(120px, 100%); accent-color: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
   .d9-connection .badge.running svg { animation: rotate 1.6s linear infinite; }
@@ -2410,6 +2413,87 @@ function d9Audio(downloading) {
     <div class="d9-group"><label>길이 목표 <select>${d9Options(['10분', '20분', '30분'], '20분')}</select></label></div>`;
 }
 
+const d9Topic = 'demo-topic-k3f9';
+const d9MaskedTopic = '••••••••k3f9';
+const d9Rss = '…/feed/••••';
+const d9Revoked = new Set();
+
+function d9Notifications(failed) {
+  return `<section class="d9-group"><h3>ntfy 주제</h3>
+    <div class="d9-inline"><code data-d9-topic>${d9MaskedTopic}</code>
+      ${button('보이기', { attributes: 'data-d9-reveal aria-expanded="false"' })}
+      ${button('복사', { attributes: 'data-d9-copy="topic" aria-label="ntfy 주제 복사"' })}
+      ${button('시험 알림 보내기', { attributes: 'data-d9-section="notification-failed"' })}
+    </div>
+    ${failed ? `<div class="banner" role="alert">${icon('failed')}
+      <span>시험 알림을 보내지 못했어요. 주제 이름과 네트워크를 확인해 주세요</span>
+      ${button('다시 보내기', { attributes: 'data-d9-section="notifications" data-d9-notify-retry' })}
+    </div>` : ''}
+  </section>
+  <section class="d9-group">
+    <label><input type="checkbox" role="switch" checked data-d9-watchdog aria-describedby="d9-watchdog-on"> 워치독 켜기</label>
+    <p id="d9-watchdog-on" class="muted">2시간마다 일꾼이 살아 있는지 확인해요</p>
+    <p id="d9-watchdog-off" class="d9-warning" hidden>${icon('warning')} 꺼져 있어서 일꾼이 멈춰도 알리지 않아요</p>
+  </section>
+  <fieldset class="d9-group"><legend>조용한 시간</legend><div class="d9-inline">
+    <label>시작 <input type="time" value="00:00"></label><label>끝 <input type="time" value="07:00"></label>
+  </div></fieldset>
+  <div class="d9-group"><label><input type="checkbox" checked> macOS 알림 켜기</label></div>`;
+}
+
+function d9Confirmation(id, title, description, label) {
+  return `<dialog class="dialog" id="d9-${id}" aria-labelledby="d9-${id}-title" aria-describedby="d9-${id}-help">
+    <h2 id="d9-${id}-title">${title}</h2><p id="d9-${id}-help">${description}</p>
+    <form method="dialog" class="d9-inline">
+      <button class="button" autofocus>취소</button>
+      <button class="button primary" value="confirm">${label}</button>
+    </form></dialog>`;
+}
+
+function d9Devices() {
+  const history = ['기기 폐기 · 개인 iPhone', '새 기기 연결 · 휴대용 Mac',
+    'RSS 주소를 새로 만들었어요', '로그인 · 연구실 Mac', '모든 세션을 끊었어요'];
+  return `<section class="d9-group"><h3>기기 목록</h3>
+    ${DATA.devices.filter(device => !d9Revoked.has(device.name)).map(device => `<div class="d9-connection">
+      <div class="d9-inline"><strong>${device.name}</strong>
+        ${badge(device.kind === 'mac' ? 'Mac' : 'iPhone', 'todo', device.kind === 'mac' ? 'panel' : 'brand')}
+        ${device.current ? badge('이 Mac', 'done') : ''}
+      </div>
+      <p class="muted">마지막 연결 · ${ago(device.lastSeen)}</p>
+      ${device.current ? '<span class="muted">이 기기</span>' :
+        button('폐기', { attributes: `data-d9-revoke="${device.name}" aria-label="${device.name} 폐기"` })}
+    </div>`).join('')}
+    ${button('모든 세션 끊기', { attributes: 'data-dialog="d9-sessions"' })}
+  </section>
+  <section class="d9-group"><h3>RSS 주소</h3>
+    <div class="d9-inline"><code>${d9Rss}</code>
+      ${button('복사', { attributes: 'data-d9-copy="rss" aria-label="RSS 주소 복사"' })}
+      ${button('새로 만들기', { attributes: 'data-dialog="d9-rss-confirmation"' })}
+    </div>
+  </section>
+  <section class="d9-group"><h3>보안 기록</h3><ul class="d9-history">
+    ${history.map((entry, index) => `<li>${entry} · <span class="muted">${ago(NOW - [22, 40, 72, 96, 120][index] * 3600000)}</span></li>`).join('')}
+  </ul></section>
+  ${d9Confirmation('revoke-confirmation', '개인 iPhone을 폐기할까요?', '이 기기는 다시 로그인해야 해요', '폐기')}
+  ${d9Confirmation('rss-confirmation', '새 RSS 주소를 만들까요?', '팟캐스트 앱에 넣은 옛 주소는 더 이상 안 돼요', '새로 만들기')}
+  ${d9Confirmation('sessions', '모든 세션을 끊을까요?', '모든 기기에서 다시 로그인해야 해요', '모든 세션 끊기')}`;
+}
+
+function d9Account(state) {
+  const audio = state === 'audio-limit' ? 4 : 2;
+  const storage = state === 'storage-near-limit' ? 4.6 : 1.2;
+  return `<section class="d9-group"><h3>이메일</h3><p>reader@example.test</p><h3>회원 등급</h3><p>기본 등급</p></section>
+  <section class="d9-group"><h3>오늘 오디오</h3>
+    <div class="d9-inline"><progress class="d9-meter" value="${audio}" max="4" aria-label="오늘 오디오"></progress> ${audio}/4편</div>
+    ${audio === 4 ? `<p class="d9-warning">${icon('warning')} 오늘 한도에 닿았어요. 내일 0:00에 다시 만들 수 있어요</p>` : ''}
+  </section>
+  <section class="d9-group"><h3>저장 용량</h3>
+    <div class="d9-inline"><progress class="d9-meter" value="${storage}" max="5" aria-label="저장 용량"></progress> ${storage}GB/5GB</div>
+    ${storage === 4.6 ? `<p class="d9-warning">${icon('warning')} 용량이 거의 찼어요. 오래된 에피소드를 지워 주세요</p>` : ''}
+  </section>
+  <div class="d9-group">${button('로그아웃', { attributes: 'data-d9-sign-out' })}</div>`;
+}
+
 SCREENS.D9 = {
   render(ctx) {
     const state = ctx.state.id;
@@ -2419,7 +2503,9 @@ SCREENS.D9 = {
       ctx.global.offline ? '오프라인이라 설정을 바꿀 수 없어요' : '';
     const content = {
       general: d9General, engines: () => d9Engines(warning), recommendations: d9Recommendations,
-      connections: () => d9Connections(state), audio: () => d9Audio(state === 'model-download')
+      connections: () => d9Connections(state), audio: () => d9Audio(state === 'model-download'),
+      notifications: () => d9Notifications(state === 'notification-failed'),
+      devices: d9Devices, account: () => d9Account(state)
     };
     return `<div class="d9"><h1>설정</h1>
       ${reason ? `<div class="banner" role="status">${icon('warning')}${reason}</div>` : ''}
@@ -2433,7 +2519,7 @@ SCREENS.D9 = {
         </nav>
         <section aria-labelledby="d9-title"><h2 id="d9-title">${d9Sections[section]}</h2>
           <fieldset class="d9-controls" aria-labelledby="d9-title" ${reason ? 'disabled' : ''}>
-            ${content[section]?.() ?? '<p>곧 채워요</p>'}
+            ${content[section]()}
           </fieldset>
         </section>
       </div>`}
@@ -2446,6 +2532,36 @@ SCREENS.D9 = {
       const feedback = viewport.lastElementChild;
       setTimeout(() => feedback.remove(), 2200);
     }
+    const revoke = screen.querySelector('#d9-revoke-confirmation');
+    if (revoke) {
+      let device = '개인 iPhone';
+      for (const dialog of screen.querySelectorAll('dialog')) {
+        dialog.addEventListener('close', () => {
+          if (dialog.returnValue === 'confirm') {
+            if (dialog === revoke) {
+              d9Revoked.add(device);
+              screen.querySelector(`[data-d9-revoke="${device}"]`)?.closest('.d9-connection').remove();
+              connectionFeedback('기기를 폐기했어요');
+            } else if (dialog.id === 'd9-rss-confirmation') {
+              connectionFeedback('RSS 주소를 새로 만들었어요');
+            } else {
+              connectionFeedback('모든 세션을 끊었어요');
+            }
+          }
+          dialog.returnValue = '';
+        });
+      }
+      screen.querySelectorAll('[data-d9-revoke]').forEach(button => {
+        button.addEventListener('click', () => {
+          device = button.dataset.d9Revoke;
+          revoke.querySelector('h2').textContent = `${device}을 폐기할까요?`;
+          revoke.showModal();
+        });
+      });
+      if (!screen.querySelector('.d9-controls').disabled) {
+        screen.querySelector(`#d9-${app.state}`)?.showModal();
+      }
+    }
     function updateEngine(stage, engine) {
       stage.querySelector('[data-d9-engine]').value = engine;
       stage.querySelector('[data-d9-model]').innerHTML = d9Options(d9Models[engine]);
@@ -2454,6 +2570,11 @@ SCREENS.D9 = {
       if (warning) warning.hidden = engine !== 'Codex';
     }
     screen.addEventListener('change', ({ target }) => {
+      if (target.matches('[data-d9-watchdog]')) {
+        screen.querySelector('#d9-watchdog-on').hidden = !target.checked;
+        screen.querySelector('#d9-watchdog-off').hidden = target.checked;
+        target.setAttribute('aria-describedby', target.checked ? 'd9-watchdog-on' : 'd9-watchdog-off');
+      }
       if (target.matches('[data-d9-engine]')) updateEngine(target.closest('[data-d9-stage]'), target.value);
       if (target.matches('[type="file"]') && target.files.length) {
         screen.querySelector('code').textContent = target.files[0].webkitRelativePath.split('/')[0];
@@ -2462,6 +2583,21 @@ SCREENS.D9 = {
     screen.addEventListener('click', ({ target }) => {
       const trigger = target.closest('button');
       if (!trigger) return;
+      if (trigger.hasAttribute('data-d9-reveal')) {
+        const show = trigger.getAttribute('aria-expanded') === 'false';
+        trigger.setAttribute('aria-expanded', show);
+        trigger.textContent = show ? '가리기' : '보이기';
+        screen.querySelector('[data-d9-topic]').textContent = show ? d9Topic : d9MaskedTopic;
+      }
+      if (trigger.dataset.d9Copy) {
+        const value = trigger.dataset.d9Copy === 'topic' ? d9Topic : d9Rss;
+        navigator.clipboard.writeText(value).then(() => connectionFeedback('복사했어요'),
+          () => connectionFeedback('복사하지 못했어요'));
+      }
+      if (trigger.hasAttribute('data-d9-sign-out')) {
+        app.state = 'session-expired';
+        writeHash();
+      }
       const { d9Section, d9Preset } = trigger.dataset;
       if (trigger.hasAttribute('data-d9-cancel-download')) d9ModelReceived = false;
       if (d9Section) {
@@ -2469,6 +2605,7 @@ SCREENS.D9 = {
         app.sub = '';
         writeHash();
       }
+      if (trigger.hasAttribute('data-d9-notify-retry')) connectionFeedback('시험 알림을 보냈어요');
       if (trigger.hasAttribute('data-d9-preview')) {
         const label = trigger.getAttribute('aria-label');
         trigger.disabled = true;
