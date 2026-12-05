@@ -9,6 +9,7 @@ import sys
 
 NAMES = {"A": "지윤", "B": "도현"}
 STYLES = {"calm", "curious", "excited", "surprised", "skeptical", "amused", "thoughtful", "warm"}
+MIN_DEEP = 8400  # 20 min of audio at the measured Qwen3 rate (~420 tts chars/min); no upper bound
 BAD_TTS = re.compile(r"[^가-힣\s.,?!…~]")
 
 
@@ -19,9 +20,9 @@ def check(s, deep=False):
     a_chars = sum(len(l["tts_text"]) for l in lines if l["speaker"] == "A")
     longest = max(tts, key=len)
     errors = []
-    lo, hi = (7000, 8800) if deep else (5000, 7700)
+    lo, hi = (MIN_DEEP, float("inf")) if deep else (5000, 7700)
     if not lo <= total <= hi:
-        errors.append(f"total {total} chars, want {lo}-{hi}")
+        errors.append(f"total {total} chars, want {lo}-{hi}" + (f" ({lo - total} short)" if total < lo else ""))
     if len(longest) > 180:
         errors.append(f"line over 180 chars: {longest[:40]}…")
     if not (0.40 <= a_chars / total <= 0.60 if deep else a_chars / total >= 0.30):
@@ -41,11 +42,15 @@ def check(s, deep=False):
             errors.append(f"chapters should be 오프닝, 3-5 topics, 큰 그림, 마무리: {titles}")
         if any("비판" in t for t in titles):
             errors.append("critique should be woven in, not a separate chapter")
-        print(f"critique {len(crit)} lines in {len(crit_ch)} chapters, 여러분 {you}x")
+        bounds = [c["start_line"] for c in chapters] + [len(lines)]
+        sizes = [sum(map(len, tts[a:b])) for a, b in zip(bounds, bounds[1:])]
+        print(f"critique {len(crit)} lines in {len(crit_ch)} chapters, 여러분 {you}x, chars per chapter: "
+              + ", ".join(f"{t} {n}" for t, n in zip(titles, sizes)))
     elif not any(c["title"] == "비판과 토론" for c in chapters):
         errors.append("missing chapter '비판과 토론'")
-    if [c["start_line"] for c in chapters] != sorted(c["start_line"] for c in chapters):
-        errors.append("chapter start_line not ascending")
+    starts = [c["start_line"] for c in chapters] + [len(lines)]
+    if starts[0] != 0 or any(a >= b for a, b in zip(starts, starts[1:])):
+        errors.append(f"chapter start_line must start at 0, ascend, and leave every chapter non-empty: {starts[:-1]}")
     for i, l in enumerate(lines):
         if l["speaker"] not in NAMES:
             errors.append(f"line {i}: bad speaker {l['speaker']}")
@@ -55,7 +60,7 @@ def check(s, deep=False):
             errors.append(f"line {i}: tts_text has {''.join(sorted(bad))!r}")
         if i and l["speaker"] == lines[i - 1]["speaker"]:
             errors.append(f"line {i}: same speaker twice in a row")
-    print(f"lines {len(lines)}, tts chars {total} (~{total / 350:.1f} min), "
+    print(f"lines {len(lines)}, tts chars {total} (~{total / 420:.1f} min at measured 420/min), "
           f"longest {len(longest)}, over120 {sum(len(t) > 120 for t in tts)}, "
           f"A share {a_chars / total:.0%}, chapters {[c['title'] for c in chapters]}")
     return errors
