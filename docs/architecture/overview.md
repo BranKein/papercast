@@ -88,7 +88,7 @@ iPhone·데스크톱·RSS ◀── 서명 URL로 듣기, 진행·평점 저장 
 | 데이터 분리 | 모든 사용자 데이터는 DynamoDB `PK = USER#<id>`, S3 `u/<user_id>/` 아래. `user_id`는 **토큰에서만** 꺼내요(요청 본문·경로 값은 안 믿음). 논문 메타데이터(제목·저자 같은 공개 정보)만 `PAPER#<key>`로 공유 |
 | 일꾼 | 사용자마다 **자기 Mac에서 자기 일꾼**, 자기 Claude·Codex·NotebookLM 계정. 한 사용자가 Mac을 여러 대 등록할 수 있지만 작업 하나는 한 기기만 가져가요(조건부 쓰기) |
 | 프롬프트 | 사용자마다 따로. 가입 때 저장소 기본값으로 1번 버전을 만들어 줘요. 남의 프롬프트를 쓰지 않아요 |
-| 가입 | 방향: **누구나 Google로 가입**(2026-12-06 사용자 생각, 확정 전). 확정 전까지는 초대 목록([ADR 0005](../adr/0005-google-login.md)의 목록). 공개 가입 때 필요한 장치는 [backend](backend.md) 5절 |
+| 가입·등급 | **누구나 Google로 가입**(2026-12-06 확정). 회원 등급 Free / Plus / Pro(Free 하루 1편)를 운영자가 이메일 기준으로 수동 부여, 결제는 나중. 운영자 회원 관리는 관리자 API + CLI. [membership](../product/membership.md), [ADR 0014](../adr/0014-open-signup-and-tiers.md) |
 | 비용 | **AI 사용량(Claude·Codex·NotebookLM)은 각 사용자 본인의 구독**이라 운영자 부담이 없어요. 운영자 비용은 S3 저장·CloudFront 전송·API(Lambda·API Gateway·DynamoDB)뿐 → 사용자별 저장 한도·보관 기간·요청 한도([backend](backend.md) 5절) |
 | 운영자 접근 | 리뷰·대본·오디오는 서버에서 암호화돼 저장되지만 운영자는 볼 수 있어요. 남에게 나눠 줄 때 이걸 알려야 해요(종단 암호화는 비목표, [security](security.md) 7절) |
 | 배포 | 남에게 줄 Mac 앱은 Developer ID 서명·공증이 필요(유료 Apple Developer 계정). 일꾼은 앱에 같이 들어가요([runner](runner.md)) |

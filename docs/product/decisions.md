@@ -32,4 +32,7 @@
 | 2026-12-06 | 엔진별(Claude·Codex 각각) **"남은 사용량이 ○% 아래면 논문을 돌리지 않음"** 기준을 설정에 둠 | [engines](../architecture/engines.md) 2·5절 |
 | 2026-12-06 | 리뷰·대본은 따로 바로 돌리지 않고 **6시간 tick에서 같이**: 이미 된 단계는 건너뛰고 이어서. 사용자가 원할 때 먼저 돌리는 수동 실행은 유지 | [ADR 0011](../adr/0011-per-paper-target-stage.md) |
 | 2026-12-06 | "파이프라인 실행" 엔진 단계는 없음. 파이프라인은 Python 코드가 돌리고 LLM은 리뷰·대본(작가·채우기·편집)·추천 랭킹에서만 | [ADR 0010](../adr/0010-per-stage-engines.md) |
-| 2026-12-06 | (방향, 확정 전) 가입은 누구나 Google로. AI 사용량은 각 사용자 구독이라 운영자 부담 아님, 운영자 비용은 S3·CloudFront·API → 저장 한도·보관 기간·요청 한도 | [backend](../architecture/backend.md) 5절 |
+| 2026-12-06 | **가입은 누구나 Google로**(확정). Google Drive 저장 방식은 안 씀. AI 사용량은 각 사용자 구독이라 운영자 부담 아님, 운영자 비용은 S3·CloudFront·API → 저장 한도·보관 기간·요청 한도 | [backend](../architecture/backend.md) 5절, [ADR 0014](../adr/0014-open-signup-and-tiers.md) |
+| 2026-12-06 | 회원 등급 Free / Plus / Pro: Free 하루 1편, 위 등급은 더 많이(예: 4편), 저장 용량도 등급별(값은 제안). **결제는 지금 없음**, 운영자가 Google 이메일 기준으로 수동 부여(가입 전 이메일도 미리 지정) | [membership](membership.md), [ADR 0014](../adr/0014-open-signup-and-tiers.md) |
+| 2026-12-06 | 운영자용 회원 관리(목록·찾기·초대·등급 변경·사용량·정지·새 가입 막기), 관리자 권한·감사 로그 | [membership](membership.md) 4절, [security](../architecture/security.md) 4.9 |
+| 2026-12-06 | 지금은 **Pro 사용자 한 명** 기준으로 개발·테스트, 등급 한도 적용과 관리 도구는 자리만 잡고 배포 때 구현 | [membership](membership.md) 5절 |
