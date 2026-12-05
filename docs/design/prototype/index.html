@@ -11,12 +11,14 @@
   --line: #e3e3e6; --text: #1d1d1f; --text-2: #5f6368; --accent: #0a60d0;
   --running: #0a60d0; --done: #1a7f45; --wait: #8a5a00; --wait-fill: #f0b429;
   --fail: #c62f25; --off: #767680; --selection: #dceaff; --label-weight: 500;
+  --shell-shadow: #1d1d1f24;
   --dock: #22252b; --dock-control: #343943; --dock-text: #f5f7fc; --dock-focus: #acd0ff;
 }
 [data-theme="line"] {
   --bg: #f7f9fd; --rail: #e9eff9; --side: #f1f5fc; --bar: #eef3fb;
   --line: #d5deee; --text: #14233a; --text-2: #4d5b73; --accent: #0052a4;
   --running: #0052a4; --done: #0a8f48; --wait-fill: #e8a200;
+  --shell-shadow: #14233a24;
   --fail: #d6342a; --off: #6f7b8f; --selection: #d8e6ff; --label-weight: 650;
 }
 /* ==== BASE ==== */
@@ -85,6 +87,92 @@ svg { width: 16px; height: 16px; flex: none; vertical-align: middle; }
 body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 #viewport { overflow: auto; }
 .surface { max-width: 880px; margin-inline: auto; padding: 24px; display: grid; gap: 16px; }
+.surface.desktop {
+  max-width: none; height: 100%; padding: 0; gap: 0; position: relative;
+  grid-template: auto auto minmax(0, 1fr) auto / auto minmax(0, 1fr) auto;
+}
+.shell-bar, .shell-player {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px; background: var(--bar);
+}
+.shell-bar { grid-row: 1; border-bottom: 1px solid var(--line); }
+.shell-brand, .shell-actions, .shell-usage { display: flex; align-items: center; gap: 8px; }
+.shell-brand { font-size: 16px; }
+.shell-brand svg { color: var(--accent); }
+.shell-search {
+  display: flex; align-items: center; flex: 1; min-width: 64px; gap: 4px;
+  padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+}
+.shell-search:focus-within { outline: 2px solid var(--accent); }
+.shell-search input { min-width: 0; width: 100%; border: 0; outline: none; background: var(--bg); }
+.shell-search kbd { white-space: nowrap; color: var(--text-2); }
+.shell-chip { display: inline-flex; align-items: center; gap: 6px; text-align: left; max-width: 330px; }
+.shell-chip span { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.shell-chip svg, .shell-usage svg { color: var(--status, var(--text-2)); }
+.shell-chip.running svg { animation: rotate 1.6s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .shell-chip.running svg { animation: none; }
+}
+.shell-usage { font-size: 12px; white-space: nowrap; }
+.shell-meter { position: relative; width: 32px; height: 5px; background: var(--line); }
+.shell-meter span { display: block; height: 100%; width: var(--used); background: var(--status, var(--accent)); }
+.shell-meter::after { content: ""; position: absolute; inset: -2px auto -2px var(--limit); border-left: 1px solid var(--text); }
+.shell-notices { grid-row: 2; grid-column: 1 / -1; display: grid; gap: 6px; }
+.shell-notices:not(:empty) { padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.shell-rail, .shell-main, .shell-queue { min-width: 0; overflow: auto; }
+.shell-rail { grid-area: 3 / 1; width: 154px; padding: 10px 8px; background: var(--rail); border-right: 1px solid var(--line); }
+.shell-rail .button {
+  display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 4px;
+  background: transparent; border-color: transparent; white-space: nowrap;
+}
+.shell-rail [aria-current="page"], .shell-player [aria-pressed="true"] { background: var(--selection); }
+.rail-count { margin-left: auto; padding-inline: 3px; border-radius: 6px; background: var(--bg); font-size: 12px; }
+.rail-warning { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--fail); }
+.shell-main { grid-area: 3 / 2; padding: 24px; }
+.shell-queue { grid-area: 3 / 3; width: 250px; padding: 16px; background: var(--side); border-left: 1px solid var(--line); }
+.shell-queue-tab, .shell-queue-close { display: none; }
+.shell-player { grid-row: 4; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.shell-player strong { flex: 1; min-width: 140px; max-width: 340px; }
+.shell-player input { width: 100%; min-width: 64px; }
+.shell-seek { display: flex; flex: 1; align-items: center; gap: 6px; }
+.shell-activity {
+  width: 380px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 116px);
+  margin: 0; box-shadow: 0 8px 24px var(--shell-shadow); overflow: auto;
+}
+.shell-activity section { border-top: 1px solid var(--line); padding-block: 8px; }
+.shell-activity h2 { margin-bottom: 6px; }
+.shell-activity h3 { font-size: 13px; margin: 0 0 3px; }
+.shell-activity p { margin: 0; }
+.shell-activity ul { padding: 0; margin: 0; list-style: none; }
+.shell-activity li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 2px; }
+.shell-activity details .button { display: block; width: 100%; margin-top: 4px; }
+.shell-activity summary { cursor: pointer; }
+.shell-rail.collapsed { width: 52px; }
+.shell-rail.collapsed .rail-label { display: none; }
+.shell-rail.collapsed .rail-count { padding-inline: 0; }
+.shell-rail.collapsed .nav-item { padding-inline: 3px; gap: 2px; }
+@media (width < 1100px) {
+  .shell-queue { display: none; }
+  .shell-queue.open { display: block; position: absolute; right: 0; z-index: 1; }
+  .shell-queue-tab, .shell-queue-close { display: inline-block; }
+  .shell-main { position: relative; }
+  .shell-queue-tab { grid-column: 3; grid-row: 3; align-self: start; margin: 12px 0; }
+  .shell-queue.open { grid-column: 2 / -1; grid-row: 3 / 4; top: 0; bottom: 0; }
+  .shell-queue-close { margin-bottom: 8px; }
+}
+@media (width < 800px) {
+  .shell-rail { width: 52px; }
+  .shell-rail .rail-label, .shell-rail [data-shell-action="rail"] { display: none; }
+  .shell-rail .nav-item { padding-inline: 3px; gap: 2px; }
+  .shell-rail .rail-count { padding-inline: 0; }
+  .shell-bar { gap: 6px; padding-inline: 8px; }
+  .shell-meter { width: 18px; }
+  .shell-chip { max-width: 265px; }
+}
+@media (width < 650px) {
+  .shell-brand span, .shell-meter { display: none; }
+  .shell-bar > .shell-actions { gap: 4px; flex-wrap: wrap; }
+}
 .surface.phone { max-width: 420px; }
 .placeholder { display: grid; gap: 8px; padding-block: 12px; }
 .muted { color: var(--text-2); }
@@ -301,14 +389,23 @@ function readHash() {
   Object.assign(app, { screen: screen.id, state: state.id, theme: Object.hasOwn(THEMES, theme) ? theme : 'mac', sub: sub ?? '' });
 }
 
-function writeHash() {
+function writeHash({ replace = false } = {}) {
   const route = [app.screen, app.state, app.theme];
   if (app.sub) route.push(app.sub);
-  location.hash = route.join('/');
+  if (replace) history.replaceState(null, '', '#' + route.join('/'));
+  else location.hash = route.join('/');
 }
 
 // ==== COMPONENTS ====
 const icons = {
+  brand: '<path d="M5 3h9l5 5v13H5zM14 3v5h5M8 14h2l2-3 2 6 2-3"/>',
+  home: '<path d="m3 11 9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>',
+  library: '<path d="M5 4h4v16H5zM9 4h4v16H9zM14 5l4-1 4 15-4 1z"/>',
+  edit: '<path d="m4 16 12-12 4 4L8 20H4zM13 7l4 4"/>',
+  settings: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/>',
+  panel: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>',
+  like: '<path d="M3 10h4v11H3zM7 11l5-8a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H7"/>',
+  dislike: '<path transform="rotate(180 12 12)" d="M3 10h4v11H3zM7 11l5-8a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H7"/>',
   todo: '<circle cx="12" cy="12" r="8"/>',
   running: '<path d="M12 4a8 8 0 1 1-8 8"/>',
   done: '<circle cx="12" cy="12" r="8" fill="currentColor"/><path d="m8.5 12 2.2 2.2 4.8-4.8" stroke="var(--bg)"/>',
@@ -384,6 +481,151 @@ function ago(value) {
 // ==== SHELL ====
 const viewport = document.getElementById('viewport');
 
+const railItems = [
+  ['D2', '추천', 'home'], ['D5', '라이브러리', 'library'],
+  ['D8', '프롬프트', 'edit'], ['D9', '설정', 'settings']
+];
+const currentItem = DATA.queue.find(item => item.group === 'running');
+const paperTitle = id => DATA.papers.find(paper => paper.id === id).title;
+const episode = DATA.episodes[0];
+const shellState = { railCollapsed: false, queueOpen: false, pause: '오늘 끝까지',
+  position: episode.positionSeconds, speed: '1', rating: '', engine: 'Claude', search: '' };
+
+function engineUsage() {
+  return DATA.engines.map(engine => ({
+    ...engine, usedPercent: app.chip === 'waiting' && engine.id === 'claude' ? 82 : engine.usedPercent
+  }));
+}
+
+function chipInfo() {
+  const waiting = engineUsage()[0];
+  const chips = {
+    idle: ['쉬는 중 · 다음 오디오 19:00', 'todo'],
+    running: [`리뷰 만드는 중 · ${paperTitle(currentItem.paperId)} (2/5)`, 'running', 'running'],
+    waiting: [`Claude 남은 사용량 ${100 - waiting.usedPercent}% (기준 ${waiting.minimumRemainingPercent}%) · 수 23:00에 풀려요`, 'blocked', 'blocked'],
+    stopped: ['사용자가 중지함 · 다음 실행 19:00', 'pause'],
+    paused: [`일시 정지 · ${shellState.pause}`, 'pause'],
+    disconnected: [CHIPS.disconnected, 'warning', 'failed'],
+    'notebooklm-expired': [CHIPS['notebooklm-expired'], 'warning', 'failed'],
+    watchdog: ['워치독 알림 1', 'warning', 'failed'],
+    external: ['launchd에서 실행 중', 'link']
+  };
+  return chips[app.chip];
+}
+
+function activity(ctx) {
+  const [label, glyph, status] = chipInfo();
+  const running = app.chip === 'running';
+  const locked = ctx.global.offline || ctx.global.sessionExpired;
+  const results = { done: '완료', blocked: '사용량 대기', failed: '실패' };
+  const action = (name, type, disabled = false) => button(name, {
+    attributes: `data-shell-action="${type}"`, disabled
+  });
+  return `<button class="button shell-chip ${status ?? ''}" type="button" popovertarget="shell-activity"
+      aria-label="활동 · ${label}">${icon(glyph)}<span>${label}</span></button>
+    <div class="popover shell-activity" id="shell-activity" popover aria-labelledby="shell-activity-title">
+      <h2 id="shell-activity-title">활동</h2>
+      <section><h3>지금 일</h3>
+        <p>${running ? paperTitle(currentItem.paperId) : '하는 일이 없어요'}</p>
+        ${running ? `<p>리뷰 · ${shellState.engine} · 2분 경과 · ${currentItem.progress}%</p>` : ''}
+        ${action('중지', 'stop', !running || locked)}
+      </section>
+      <section><h3>다음 실행</h3><p>19:00 · 이번 실행에 ${DATA.queue.filter(item => item.group === 'next').length}편 남았어요</p></section>
+      <section><h3>엔진 남은 사용량</h3><ul>
+        ${engineUsage().map(engine => `<li><strong>${engine.name}</strong><span>5시간 ${100 - engine.usedPercent}% · 주간 ${100 - engine.weeklyUsedPercent}% · 기준 ${engine.minimumRemainingPercent}%</span></li>`).join('')}
+      </ul></section>
+      ${['stopped', 'waiting', 'paused'].includes(app.chip) ? `<section><h3>멈춘 이유</h3><p>${label}</p>
+        ${app.chip === 'waiting' ? `${button('기준 바꾸기', { attributes: 'data-route="D9" data-sub="engine"' })}
+          ${action('Codex로 지금 하기', 'run-codex', locked)}` : ''}</section>` : ''}
+      <section><h3>최근 실행</h3><ul>
+        ${DATA.runs.map(run => `<li><span>${ago(run.startedAt)}</span>${badge(results[run.status], run.status)}</li>`).join('')}
+      </ul></section>
+      ${status === 'failed' ? `<section><h3>열린 경고</h3><p>${label}</p>
+        ${button('고치기', { attributes: `data-route="D9" data-sub="${app.chip === 'watchdog' ? 'watchdog' : 'connection'}"` })}</section>` : ''}
+      <section><div class="shell-actions">${action('지금 실행', 'run', locked || running || ['waiting', 'external'].includes(app.chip))}
+        <details><summary>일시 정지</summary>
+          ${['1시간', '오늘 끝까지', '다시 켤 때까지'].map((period, index) => action(period, `pause-${index}`, locked || app.chip === 'external')).join('')}
+        </details></div></section>
+      ${button('닫기', { attributes: 'popovertarget="shell-activity" popovertargetaction="hide"' })}
+    </div>`;
+}
+
+function usageMeter(engine) {
+  const limit = 100 - engine.minimumRemainingPercent;
+  const status = engine.usedPercent >= limit ? 'failed' : engine.usedPercent >= limit - 5 ? 'blocked' : '';
+  const note = { failed: '한도 도달', blocked: '한도 근접' }[status];
+  return `<div class="shell-usage ${status}" title="5시간 사용률 · 기준 ${limit}%${note ? ` · ${note}` : ''}">
+    <span>${engine.name} ${engine.usedPercent}%</span>
+    <span class="shell-meter" aria-hidden="true" style="--used:${engine.usedPercent}%;--limit:${limit}%"><span></span></span>
+    ${note ? `<span role="img" aria-label="${note}">${icon(status === 'failed' ? 'warning' : 'blocked')}</span>` : ''}
+  </div>`;
+}
+
+const playbackTime = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+function miniPlayer() {
+  if (app.player === 'hidden') return '';
+  const playing = app.player === 'playing';
+  return `<section class="shell-player" aria-label="미니 플레이어 · ${PLAYERS[app.player]}">
+    <strong>${paperTitle(episode.paperId)}</strong>
+    <div class="shell-actions">
+      ${button('15초 뒤로', { attributes: 'data-seek="-15"' })}
+      ${button(`${icon(playing ? 'pause' : 'play')} ${playing ? '일시 정지' : '재생'}`, { attributes: 'data-shell-action="play" aria-keyshortcuts="Space"' })}
+      ${button('30초 앞으로', { attributes: 'data-seek="30"' })}
+    </div>
+    <label class="shell-seek"><output id="shell-position" for="shell-seek">${playbackTime(shellState.position)}</output>
+      <input id="shell-seek" type="range" min="0" max="${episode.durationSeconds}" value="${shellState.position}"
+        aria-label="재생 위치" aria-valuetext="${playbackTime(shellState.position)}">
+      <span>${playbackTime(episode.durationSeconds)}</span></label>
+    <select id="shell-speed" aria-label="재생 배속">${['1', '1.25', '1.5', '2'].map(speed =>
+      `<option value="${speed}" ${speed === shellState.speed ? 'selected' : ''}>${speed}×</option>`).join('')}</select>
+    <div class="shell-actions">
+      ${button('대본', { attributes: 'data-route="D6" data-sub="script"' })}
+      ${button('리뷰', { attributes: 'data-route="D6" data-sub="review"' })}
+      ${[['like', '좋아요'], ['dislike', '별로예요']].map(([rating, label]) => button(icon(rating), {
+        attributes: `data-rating="${rating}" aria-label="${label}" title="${label}" aria-pressed="${shellState.rating === rating}"`
+      })).join('')}
+    </div>
+  </section>`;
+}
+
+function shell(ctx, mainHtml, queueHtml = '<p class="muted">큐 사이드바는 D3에서 채워요</p>') {
+  const collapsed = shellState.railCollapsed || app.state === 'rail-collapsed';
+  const warning = chipInfo()[2] === 'failed';
+  const current = { D1: 'D2', D3: 'D2', D4: 'D2', D6: 'D5', D7: 'D5' }[ctx.screen.id] ?? ctx.screen.id;
+  return `<header class="shell-bar">
+      <strong class="shell-brand">${icon('brand')}<span>Papercast</span></strong>
+      <label class="shell-search"><input id="shell-search" type="search" placeholder="논문 찾기" aria-label="논문 찾기" aria-keyshortcuts="Meta+K"><kbd>⌘K</kbd></label>
+      ${activity(ctx)}
+      <div class="shell-actions">${engineUsage().map(usageMeter).join('')}</div>
+      ${button('+ 논문 넣기', { variant: 'primary', disabled: ctx.global.offline || ctx.global.sessionExpired,
+        attributes: 'data-route="D11" aria-keyshortcuts="Meta+N"' })}
+    </header>
+    <div class="shell-notices">${ctx.notices.trim()}</div>
+    <nav class="shell-rail ${collapsed ? 'collapsed' : ''}" aria-label="주 메뉴">
+      ${railItems.map(([id, name, glyph], index) => {
+        const count = DATA.queue.filter(item => item.group === 'done').length;
+        const suffix = id === 'D5' ? `, 새 결과 ${count}개` : id === 'D9' && warning ? ', 연결 또는 일꾼 경고' : '';
+        return `<button class="button nav-item" type="button" data-route="${id}" title="${name}" aria-label="${name}${suffix}"
+          aria-keyshortcuts="Meta+${index + 1}" ${current === id ? 'aria-current="page"' : ''}>
+          ${icon(glyph)}<span class="rail-label">${name}</span>
+          ${id === 'D5' ? `<span class="rail-count" aria-hidden="true">${count}</span>` : ''}
+          ${id === 'D9' && warning ? '<span class="rail-warning" aria-hidden="true"></span>' : ''}
+        </button>`;
+      }).join('')}
+      ${button(`${icon('panel')}<span class="rail-label">${collapsed ? '펼치기' : '접기'}</span>`, {
+        attributes: `data-shell-action="rail" aria-label="${collapsed ? '레일 펼치기' : '레일 접기'}" aria-expanded="${!collapsed}"`
+      })}
+    </nav>
+    <main class="shell-main">${mainHtml}</main>
+    ${button(`큐 ${DATA.queue.length}`, { variant: 'shell-queue-tab', attributes: `data-shell-action="queue" aria-controls="shell-queue" aria-expanded="${shellState.queueOpen}"` })}
+    <aside id="shell-queue" class="shell-queue ${shellState.queueOpen ? 'open' : ''}" aria-label="큐">
+      ${button('큐 닫기', { variant: 'shell-queue-close', attributes: 'data-shell-action="queue"' })}
+      ${queueHtml}
+    </aside>
+    ${miniPlayer()}`;
+}
+
 function placeholder({ screen, state }) {
   return `<div class="placeholder"><h1>${screen.name}</h1><p>${state.label}</p>
     <p class="muted">이 화면은 다음 작업에서 채워요</p></div>`;
@@ -402,19 +644,33 @@ function render() {
   const ctx = { app, screen, state, global, data: DATA };
   const view = SCREENS[screen.id];
   document.documentElement.dataset.theme = app.theme;
-  viewport.innerHTML = `<section class="surface ${screen.kind}" aria-label="${screen.name}">
-    ${global.offline ? `<div class="banner" role="status">${icon('warning')}오프라인 — 마지막 동기화 ${ago(DATA.devices[1].lastSeen)}</div>` : ''}
+  ctx.notices = `${global.offline ? `<div class="banner" role="status">${icon('warning')}오프라인 — 마지막 동기화 ${ago(DATA.devices[1].lastSeen)}</div>` : ''}
     ${global.sessionExpired ? `<div class="banner" role="status">${icon('warning')}세션이 만료됐어요. 다시 로그인해 주세요.</div>` : ''}
     ${global.loading ? skeleton() : ''}
     ${state.id === 'error' ? `<div class="banner" role="status">${icon('warning')}이 영역을 불러오지 못했어요.
       ${button('다시 시도', { attributes: 'data-retry' })}</div>` : ''}
-    ${view.render(ctx)}
+  `;
+  const content = view.render(ctx);
+  viewport.innerHTML = `<section class="surface ${screen.kind}" aria-label="${screen.name}">
+    ${screen.kind === 'desktop' ? shell(ctx, content, view.queue?.(ctx)) : ctx.notices + content}
   </section>`;
+  const search = control('shell-search');
+  if (search) search.value = shellState.search;
+  positionActivity();
   syncDock(screen);
   view.after?.(ctx);
 }
 
 // ==== SCREEN: D0–D13, M1–M7 ====
+
+SCREENS.D1 = {
+  render() {
+    return '<h1>메인 셸</h1><p class="muted">여기에 C 메인 영역이 들어가요</p>';
+  },
+  after(ctx) {
+    if (ctx.state.id === 'activity') control('shell-activity').showPopover();
+  }
+};
 
 // ==== SCREEN: _kit ====
 SCREENS._kit = {
@@ -483,11 +739,12 @@ control('dock').addEventListener('change', ({ target }) => {
     render();
     return;
   }
-  app[key] = target.value;
   if (key === 'chip' || key === 'player') {
+    setShellMode(key, target.value);
     render();
     return;
   }
+  app[key] = target.value;
   if (key === 'screen') {
     app.state = 'normal';
     app.sub = '';
@@ -509,8 +766,130 @@ viewport.addEventListener('click', ({ target }) => {
   }
 });
 
+function positionActivity() {
+  const panel = control('shell-activity');
+  if (!panel) return;
+  const chip = viewport.querySelector('.shell-chip').getBoundingClientRect();
+  panel.style.top = `${chip.bottom + 6}px`;
+  panel.style.left = `${Math.max(12, Math.min(chip.left, innerWidth - 392))}px`;
+}
+
+function navigate(screen, sub = '') {
+  Object.assign(app, { screen, sub, state: 'normal' });
+  shellState.queueOpen = false;
+  writeHash();
+}
+
+function setShellMode(key, value) {
+  app[key] = value;
+  if (app.screen === 'D1' && app.state.startsWith(`${key}-`)) {
+    app.state = `${key}-${value}`;
+    writeHash({ replace: true });
+  }
+}
+
+function updatePosition(value) {
+  shellState.position = Math.max(0, Math.min(episode.durationSeconds, value));
+  const time = playbackTime(shellState.position);
+  const slider = control('shell-seek');
+  slider.value = shellState.position;
+  slider.setAttribute('aria-valuetext', time);
+  control('shell-position').value = time;
+}
+
+viewport.addEventListener('input', ({ target }) => {
+  if (target.id === 'shell-seek') updatePosition(Number(target.value));
+  if (target.id === 'shell-speed') shellState.speed = target.value;
+  if (target.id === 'shell-search') shellState.search = target.value;
+});
+
+viewport.addEventListener('click', ({ target }) => {
+  const trigger = target.closest('[data-route], [data-shell-action], [data-seek], [data-rating]');
+  if (!trigger) return;
+  const { route, sub, shellAction, seek, rating } = trigger.dataset;
+  if (route) navigate(route, sub);
+  if (seek) updatePosition(shellState.position + Number(seek));
+  if (rating) {
+    shellState.rating = shellState.rating === rating ? '' : rating;
+    viewport.querySelectorAll('[data-rating]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.rating === shellState.rating));
+    });
+  }
+  if (!shellAction) return;
+  if (shellAction === 'queue') {
+    shellState.queueOpen = !shellState.queueOpen;
+    control('shell-queue').classList.toggle('open', shellState.queueOpen);
+    const tab = viewport.querySelector('.shell-queue-tab');
+    tab.setAttribute('aria-expanded', String(shellState.queueOpen));
+    (shellState.queueOpen ? viewport.querySelector('.shell-queue-close') : tab).focus();
+    return;
+  }
+  const activityWasOpen = control('shell-activity').matches(':popover-open');
+  switch (shellAction) {
+    case 'rail':
+      shellState.railCollapsed = !viewport.querySelector('.shell-rail').classList.contains('collapsed');
+      if (app.state === 'rail-collapsed') {
+        app.state = 'normal';
+        writeHash({ replace: true });
+      }
+      break;
+    case 'play':
+      setShellMode('player', app.player === 'playing' ? 'paused' : 'playing');
+      break;
+    case 'stop':
+      setShellMode('chip', 'stopped');
+      break;
+    case 'run':
+    case 'run-codex':
+      shellState.engine = shellAction === 'run' ? 'Claude' : 'Codex';
+      setShellMode('chip', 'running');
+      break;
+    default:
+      shellState.pause = ['1시간', '오늘 끝까지', '다시 켤 때까지'][Number(shellAction.slice(-1))];
+      setShellMode('chip', 'paused');
+  }
+  render();
+  const nextTrigger = viewport.querySelector(`[data-shell-action="${shellAction}"]`);
+  if (activityWasOpen) {
+    const panel = control('shell-activity');
+    if (!panel.matches(':popover-open')) panel.showPopover();
+    if (nextTrigger && !nextTrigger.disabled && !nextTrigger.closest('details')) nextTrigger.focus();
+    else panel.querySelector('[popovertargetaction="hide"]').focus();
+  } else {
+    nextTrigger?.focus();
+  }
+});
+
+window.addEventListener('resize', positionActivity);
+window.addEventListener('keydown', event => {
+  const search = control('shell-search');
+  if (!search || event.defaultPrevented || event.repeat) return;
+  const key = event.key.toLowerCase();
+  if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey) {
+    if (key === 'k') {
+      event.preventDefault();
+      search.focus();
+    } else if (/^[1-4]$/.test(key) || key === ',' || key === 'n') {
+      event.preventDefault();
+      if (key === 'n') viewport.querySelector('[data-route="D11"]').click();
+      else navigate(key === ',' ? 'D9' : railItems[Number(key) - 1][0]);
+    }
+  } else if (key === ' ' && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey &&
+    !event.target.closest('input, select, textarea, button, summary, a, [contenteditable]')) {
+    const play = viewport.querySelector('[data-shell-action="play"]');
+    if (play) {
+      event.preventDefault();
+      play.click();
+    }
+  }
+});
+
 function renderRoute() {
   readHash();
+  if (app.screen === 'D1') {
+    if (app.state.startsWith('chip-')) app.chip = app.state.slice(5);
+    if (app.state.startsWith('player-')) app.player = app.state.slice(7);
+  }
   render();
 }
 
