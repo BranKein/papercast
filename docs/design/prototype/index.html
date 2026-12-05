@@ -129,7 +129,7 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .rail-count { margin-left: auto; padding-inline: 3px; border-radius: 6px; background: var(--bg); font-size: 12px; }
 .rail-warning { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--fail); }
 .shell-main { grid-area: 3 / 2; padding: 24px; }
-.shell-queue { grid-area: 3 / 3; width: 250px; padding: 16px; background: var(--side); border-left: 1px solid var(--line); }
+.shell-queue { grid-area: 3 / 3; width: 250px; padding: 16px; display: flex; flex-direction: column; overflow: hidden; background: var(--side); border-left: 1px solid var(--line); }
 .shell-queue-tab, .shell-queue-close { display: none; }
 .shell-player { grid-row: 4; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .shell-player strong { flex: 1; min-width: 140px; max-width: 340px; }
@@ -153,12 +153,12 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .shell-rail.collapsed .nav-item { padding-inline: 3px; gap: 2px; }
 @media (width < 1100px) {
   .shell-queue { display: none; }
-  .shell-queue.open { display: block; position: absolute; right: 0; z-index: 1; }
+  .shell-queue.open { display: flex; position: absolute; right: 0; z-index: 1; }
   .shell-queue-tab, .shell-queue-close { display: inline-block; }
   .shell-main { position: relative; }
   .shell-queue-tab { grid-column: 3; grid-row: 3; align-self: start; margin: 12px 0; }
   .shell-queue.open { grid-column: 2 / -1; grid-row: 3 / 4; top: 0; bottom: 0; }
-  .shell-queue-close { margin-bottom: 8px; }
+  .shell-queue-close { margin-bottom: 8px; align-self: start; }
 }
 @media (width < 800px) {
   .shell-rail { width: 52px; }
@@ -173,6 +173,36 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
   .shell-brand span, .shell-meter { display: none; }
   .shell-bar > .shell-actions { gap: 4px; flex-wrap: wrap; }
 }
+/* ==== QUEUE ==== */
+.queue-scroll { min-height: 0; overflow: auto; padding: 3px; margin-inline: -3px; }
+.queue-drop {
+  padding: 10px; margin-bottom: 10px; border: 1px dashed var(--off); border-radius: 6px;
+  color: var(--text-2); text-align: center;
+}
+.queue-drop.active { border-color: var(--status, var(--accent)); background: var(--selection); color: var(--text); }
+.queue-drop svg { color: var(--status, var(--accent)); }
+.queue-group { border-top: 1px solid var(--line); }
+.queue-group summary { cursor: pointer; padding: 8px 3px; font-weight: var(--label-weight); }
+.queue-count { float: right; color: var(--text-2); font-size: 12px; }
+.queue-lane summary { padding-left: 10px; color: var(--text-2); }
+.queue-lane summary svg { margin-right: 4px; }
+.queue-item {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start;
+  gap: 3px 6px; padding: 7px 3px; border-top: 1px solid var(--line);
+}
+.queue-item.featured { background: var(--selection); }
+.queue-item-link { display: grid; gap: 3px; color: var(--text-2); text-decoration: none; font-size: 12px; }
+.queue-item-link strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; }
+.queue-item-link:hover strong { text-decoration: underline; }
+.queue-stages { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.queue-tools { display: flex; align-items: center; color: var(--text-2); }
+.queue-tools .button { padding: 2px; border-color: transparent; background: transparent; }
+.queue-stop { grid-column: 2; justify-self: start; font-size: 12px; }
+.queue-menu { margin: auto; overflow: auto; min-width: 170px; max-height: calc(100dvh - 32px); }
+.queue-menu .button { display: block; width: 100%; text-align: left; }
+.queue-menu .button + .button { margin-top: 4px; }
+.queue-footer { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; color: var(--text-2); font-size: 12px; }
+.queue-empty { padding: 8px 3px; }
 .surface.phone { max-width: 420px; }
 .placeholder { display: grid; gap: 8px; padding-block: 12px; }
 .muted { color: var(--text-2); }
@@ -398,6 +428,10 @@ function writeHash({ replace = false } = {}) {
 
 // ==== COMPONENTS ====
 const icons = {
+  pin: '<path d="m15 3 6 6-4 1-4 5v3l-7-7h3l5-4zM9 15l-5 5"/>',
+  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
+  more: '<circle cx="5" cy="12" r=".5"/><circle cx="12" cy="12" r=".5"/><circle cx="19" cy="12" r=".5"/>',
+  upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
   brand: '<path d="M5 3h9l5 5v13H5zM14 3v5h5M8 14h2l2-3 2 6 2-3"/>',
   home: '<path d="m3 11 9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>',
   library: '<path d="M5 4h4v16H5zM9 4h4v16H9zM14 5l4-1 4 15-4 1z"/>',
@@ -589,7 +623,7 @@ function miniPlayer() {
   </section>`;
 }
 
-function shell(ctx, mainHtml, queueHtml = '<p class="muted">큐 사이드바는 D3에서 채워요</p>') {
+function shell(ctx, mainHtml, queueHtml = queueSidebar(ctx)) {
   const collapsed = shellState.railCollapsed || app.state === 'rail-collapsed';
   const warning = chipInfo()[2] === 'failed';
   const current = { D1: 'D2', D3: 'D2', D4: 'D2', D6: 'D5', D7: 'D5' }[ctx.screen.id] ?? ctx.screen.id;
@@ -618,7 +652,7 @@ function shell(ctx, mainHtml, queueHtml = '<p class="muted">큐 사이드바는 
       })}
     </nav>
     <main class="shell-main">${mainHtml}</main>
-    ${button(`큐 ${DATA.queue.length}`, { variant: 'shell-queue-tab', attributes: `data-shell-action="queue" aria-controls="shell-queue" aria-expanded="${shellState.queueOpen}"` })}
+    ${button(`큐 ${ctx.screen.id === 'D3' && ctx.state.id === 'empty' ? 0 : DATA.queue.length + Number(ctx.screen.id === 'D3' && ctx.state.id === 'uploading')}`, { variant: 'shell-queue-tab', attributes: `data-shell-action="queue" aria-controls="shell-queue" aria-expanded="${shellState.queueOpen}"` })}
     <aside id="shell-queue" class="shell-queue ${shellState.queueOpen ? 'open' : ''}" aria-label="큐">
       ${button('큐 닫기', { variant: 'shell-queue-close', attributes: 'data-shell-action="queue"' })}
       ${queueHtml}
@@ -651,8 +685,9 @@ function render() {
       ${button('다시 시도', { attributes: 'data-retry' })}</div>` : ''}
   `;
   const content = view.render(ctx);
-  viewport.innerHTML = `<section class="surface ${screen.kind}" aria-label="${screen.name}">
-    ${screen.kind === 'desktop' ? shell(ctx, content, view.queue?.(ctx)) : ctx.notices + content}
+  const desktop = screen.kind === 'desktop' || screen.id === '_kit';
+  viewport.innerHTML = `<section class="surface ${desktop ? 'desktop' : screen.kind}" aria-label="${screen.name}">
+    ${desktop ? shell(ctx, content) : ctx.notices + content}
   </section>`;
   const search = control('shell-search');
   if (search) search.value = shellState.search;
@@ -669,6 +704,109 @@ SCREENS.D1 = {
   },
   after(ctx) {
     if (ctx.state.id === 'activity') control('shell-activity').showPopover();
+  }
+};
+
+// ==== SCREEN: D3 ====
+function queueSidebar(ctx) {
+  const state = ctx.screen.id === 'D3' ? ctx.state.id : '';
+  const limit = state === 'audio-limit';
+  const items = DATA.queue.map((item, index) => ({
+    ...item,
+    lane: ['', 'pinned', 'manual', 'recommended'][index],
+    status: ['running', 'audio-queued', 'queued', 'queued', 'blocked', 'pdf-needed', 'failed', 'done', 'done', 'done'][index]
+  }));
+  if (state === 'uploading') {
+    items.unshift({ id: 'item-upload', order: items.length + 1, title: 'adaptive-relay-notes.pdf',
+      group: 'next', lane: 'manual', status: 'uploading', goal: 'audio' });
+  }
+  const featured = items.find(item => item.status === (limit ? 'audio-queued' : state));
+  const dropMessage = {
+    'drop-target': '여기에 놓으세요',
+    'invalid-file': 'PDF만 넣을 수 있어요',
+    'file-too-large': '50MB를 넘는 파일은 넣을 수 없어요'
+  }[state];
+  const rejected = state === 'invalid-file' || state === 'file-too-large';
+  const locked = ctx.global.offline || ctx.global.sessionExpired;
+  const groups = [
+    ['running', '지금 하는 중'], ['next', '다음'], ['blocked', '기다림'],
+    ['failed', '실패'], ['done', '방금 끝남']
+  ];
+  const featuredGroup = groups.find(([group]) => group === featured?.group);
+  if (featuredGroup) groups.unshift(...groups.splice(groups.indexOf(featuredGroup), 1));
+
+  function row(item) {
+    const title = item.title ?? paperTitle(item.paperId);
+    const { status, goal, id } = item;
+    const running = status === 'running';
+    const uploading = status === 'uploading';
+    const retryable = status === 'failed' || status === 'blocked';
+    const pending = status === 'queued' || status === 'audio-queued';
+    const detailState = ['queued', 'running', 'blocked', 'pdf-needed', 'failed', 'done'].includes(status) ? status : 'queued';
+    const detail = `#D4/${detailState}/${app.theme}/${id}`;
+    const messages = {
+      queued: '다음 실행 19:00 예상',
+      running: `리뷰 ${item.progress}% · Claude Opus`,
+      'audio-queued': limit ? '오늘 오디오 한도 · 내일 0시' : '대본 준비됨 · 오디오 19:00',
+      blocked: 'Claude 한도 · Codex로 하기',
+      'pdf-needed': 'PDF 필요 · 올리기',
+      failed: '리뷰 실패(3회) · 보기',
+      done: goal === 'audio' ? '방금 끝남 · 듣기' : '리뷰 준비됨 · 읽기',
+      uploading: '올리는 중 62%'
+    };
+    const actions = [
+      ['지금 바로', pending], ['지금 리뷰 돌리기', status === 'queued'],
+      ['지금 목표까지', pending && goal !== 'review'], ['목표 바꾸기', !uploading],
+      ['다시 시도', status === 'failed'], ['다른 엔진으로', retryable], ['빼기', !running && !uploading]
+    ];
+    return `<article class="queue-item ${item === featured ? 'featured' : ''}">
+      ${orderBadge(item.order)}
+      <a class="queue-item-link" href="${detail}" title="${title}">
+        <strong>${title}</strong>
+        <span class="queue-stages">${uploading ? '' : stageDots(item)} <span>${GOALS[goal]}</span></span>
+        <span>${messages[status]}</span>
+      </a>
+      <div class="queue-tools">
+        <span aria-hidden="true">${icon('grip')}</span>
+        ${button(icon('more'), { variant: 'queue-more', attributes: `popovertarget="queue-menu-${id}" aria-label="${title} 메뉴"` })}
+      </div>
+      <div class="popover queue-menu" id="queue-menu-${id}" popover aria-label="${title} 메뉴">
+        ${actions.map(([label, enabled]) => button(label, {
+          disabled: locked || !enabled, attributes: `data-route="D4" data-sub="${id}"`
+        })).join('')}
+      </div>
+      ${running ? button('중지', { variant: 'queue-stop', disabled: locked, attributes: 'data-shell-action="stop"' }) : ''}
+    </article>`;
+  }
+
+  return `<div class="queue-scroll"><div class="queue-drop ${dropMessage ? 'active' : ''} ${rejected ? 'failed' : ''}" ${rejected ? 'role="status"' : ''}>
+      ${icon(rejected ? 'warning' : 'upload')} ${dropMessage ?? 'PDF를 여기에 끌어 놓으세요'}
+    </div>
+    ${state === 'empty' ? '<p class="muted queue-empty">큐가 비었어요. 추천을 끌어 오거나 PDF를 놓으세요</p>' :
+      groups.map(([group, label]) => {
+        const members = items.filter(item => item.group === group);
+        if (members.includes(featured)) members.unshift(...members.splice(members.indexOf(featured), 1));
+        const lanes = [['pinned', '지금 바로'], ['manual', '내가 넣은 것'], ['recommended', '추천에서 온 것']];
+        if (group === 'next' && featured?.group === group) {
+          const index = lanes.findIndex(([lane]) => lane === featured.lane);
+          lanes.unshift(...lanes.splice(index, 1));
+        }
+        return `<details class="queue-group" ${group === 'running' || group === 'next' || group === featured?.group ? 'open' : ''}>
+          <summary>${label}<span class="queue-count">${members.length}편</span></summary>
+          ${group === 'next' ? lanes.map(([lane, name]) => {
+            const entries = members.filter(item => item.lane === lane);
+            return `<details class="queue-lane" open><summary>${lane === 'pinned' ? icon('pin') : ''}${name}
+              <span class="queue-count">${entries.length}편</span></summary>${entries.map(row).join('')}</details>`;
+          }).join('') : members.map(row).join('')}
+        </details>`;
+      }).join('')}
+    </div><footer class="queue-footer">${limit ? '오늘 오디오 4/4편(등급 한도) · 리뷰와 대본은 계속 진행돼요' :
+      '다음 오디오 19:00 · 오늘 오디오 2/4편(등급 한도)'}</footer>`;
+}
+
+SCREENS.D3 = {
+  render() {
+    return '<section class="placeholder"><h1>추천</h1><p class="muted">추천과 라이브러리는 다른 화면에서 볼 수 있어요.</p></section>';
   }
 };
 
@@ -849,7 +987,8 @@ viewport.addEventListener('click', ({ target }) => {
       setShellMode('chip', 'paused');
   }
   render();
-  const nextTrigger = viewport.querySelector(`[data-shell-action="${shellAction}"]`);
+  const nextTrigger = viewport.querySelector(trigger.matches('.queue-stop')
+    ? '.queue-stop' : `[data-shell-action="${shellAction}"]`);
   if (activityWasOpen) {
     const panel = control('shell-activity');
     if (!panel.matches(':popover-open')) panel.showPopover();
