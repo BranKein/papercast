@@ -318,6 +318,25 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d5-row svg { width: 16px; height: 16px; }
 .d5-row .badge { color: inherit; }
 .d5-empty { padding: 20px 0; }
+/* ==== SCREEN: D7 ==== */
+.d7 { max-width: 76ch; color: var(--text); }
+.d7 h1 { margin: 4px 0 8px; font-size: 24px; overflow-wrap: anywhere; }
+.d7 h2 { margin: 0 0 8px; font-size: 20px; }
+.d7 header p, .d7 dd { margin: 0; }
+.d7 section, .d7 nav { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.d7 nav a { color: var(--accent); }
+.d7 nav ol { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-block: 0; padding-inline-start: 22px; }
+.d7-copy { font-size: 16px; line-height: 1.7; }
+.d7-copy h2 { scroll-margin-top: 16px; }
+.d7 blockquote { margin-inline: 0; padding: 10px 14px; background: var(--rail); }
+.d7 blockquote p { margin: 0; }
+.d7-controls, .d7-related li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.d7 button svg { width: 16px; height: 16px; }
+.d7 [aria-pressed="true"] { background: var(--selection); font-weight: 700; }
+.d7-related { list-style: none; padding: 0; }
+.d7-related li { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 8px 0; }
+.d7 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+.d7-state { padding-block: 12px; }
 </style>
 </head>
 <body>
@@ -1352,6 +1371,130 @@ SCREENS.D5 = {
       fields.query.focus();
     });
     update();
+  }
+};
+
+// ==== SCREEN: D7 ====
+const reviewRatings = new Map();
+const reviewGoals = new Map();
+const reviewSections = [
+  ['핵심 아이디어', `<p>이 예시 논문은 검색을 반복하는 시스템이 언제 멈춰야 하는지 살펴봐요. 같은 출처를 여러 번 찾아오는 동안 새 증거는 거의 늘지 않지만, 응답 시간은 계속 길어질 수 있어요.</p>
+    <p>저자들은 매 단계에서 새로 찾은 출처의 수와 기존 결론이 달라졌는지를 함께 기록해요. 두 신호가 연속으로 안정되면 검색을 끝내요.</p>`],
+  ['실험과 결과', `<p>평가는 인용 관계를 따라 답을 찾는 문항으로 구성했어요. 비교군은 정해진 횟수만큼 검색하거나, 매 단계에서 새 출처 수만 확인해요.</p>
+    <ul><li>검색 비용은 문항당 호출 횟수로 비교해요.</li><li>답의 품질은 각 주장에 연결된 출처를 확인해 평가해요.</li></ul>
+    <p>초반에 근거가 모이는 문항은 검색을 일찍 마쳐도 품질이 유지됐어요. 근거가 여러 갈래로 흩어진 문항에서는 새 출처 수만 보는 방식이 너무 일찍 멈췄어요.</p>`],
+  ['한계와 적용', `<p>실험은 인용을 따라갈 수 있는 문서로 범위를 좁혔어요. 출처에 링크가 없거나 문서가 자주 바뀌는 환경에서 같은 규칙이 통할지는 추가 확인이 필요해요.</p>
+    <blockquote><p>검색을 멈추더라도, 결론을 바꿀 증거를 아직 찾지 못했을 수 있어요.</p></blockquote>
+    <p>실제로 적용한다면 예산이 줄었을 때의 평균 점수와 함께, 너무 일찍 멈춰 근거를 놓친 문항도 따로 살펴볼 만해요.</p>`]
+];
+
+function reviewTarget(ctx) {
+  const fallback = { reviewing: 'item-1', 'review-failed': 'item-7' }[ctx.state.id] ?? 'item-9';
+  const episode = DATA.episodes.find(entry => entry.id === ctx.app.sub);
+  const item = DATA.queue.find(entry => episode ? entry.paperId === episode.paperId : entry.id === ctx.app.sub)
+    ?? (!episode ? DATA.queue.find(entry => entry.id === fallback) : undefined);
+  const id = episode?.id ?? item.id;
+  const paper = DATA.papers.find(entry => entry.id === (episode ?? item).paperId);
+  return { id, item, paper, row: libraryRows.find(entry => entry.id === id) };
+}
+
+SCREENS.D7 = {
+  render(ctx) {
+    if (ctx.global.loading) return '';
+    const { id, item, paper, row } = reviewTarget(ctx);
+    const locked = ctx.global.offline || ctx.global.sessionExpired;
+    const state = ctx.state.id;
+    const goal = detailGoals.get(item?.id) ?? reviewGoals.get(id) ?? item?.goal ?? 'audio';
+    const timeline = button('타임라인 보기', { attributes: `data-route="D4" data-sub="${item?.id ?? ''}"` });
+    const createdAt = row?.createdAt ?? new Date(NOW - 3 * 3600000).toISOString();
+    const action = (label, attributes, disabled = locked) => button(label, { disabled, attributes });
+    return `<article id="d7" class="d7">
+      <header>${button('라이브러리로', { attributes: 'data-route="D5"' })}
+        <h1>${paper.title}</h1><p class="muted">${recommendationMeta(paper)}</p>
+      </header>
+      ${state === 'reviewing' || state === 'review-failed' ? `
+        <section class="d7-state"><h2>${state === 'reviewing' ? '리뷰 만드는 중' : '리뷰 실패'}</h2>
+          <p role="status">${badge(state === 'reviewing' ? '준비되면 여기서 읽을 수 있어요' : detailError,
+            'todo', state === 'reviewing' ? 'running' : 'failed')}</p>
+          <div class="d7-controls">
+            ${state === 'review-failed' ? action('다시 시도', 'data-d7-retry') : ''}${timeline}
+          </div></section>` : `
+        <nav aria-label="리뷰 목차"><h2>목차</h2><ol>${reviewSections.map(([title], index) =>
+          `<li><a href="#review-part-${index}" data-d7-outline>${title}</a></li>`).join('')}
+          <li><a href="#review-related" data-d7-outline>더 읽을거리</a></li></ol></nav>
+        <div class="d7-copy">
+          <p class="muted">예시 리뷰 · ${DATA.papers[8].title}</p>
+          ${reviewSections.map(([title, body], index) =>
+            `<section><h2 id="review-part-${index}" tabindex="-1">${title}</h2>${body}</section>`).join('')}
+        </div>
+        <section><h2 id="review-related" tabindex="-1">더 읽을거리</h2>
+          <ul class="d7-related">${[DATA.papers[10], DATA.papers[13]].map(related => `<li>
+            <span>${related.title}</span>${action(queuedRecommendations.has(related.id) ? '큐에 넣음' : '+큐',
+              `data-d7-queue="${related.id}"`, locked || queuedRecommendations.has(related.id))}</li>`).join('')}</ul>
+        </section>
+        <section><h2>만든 정보</h2><dl>
+          <dt>프롬프트</dt><dd>리뷰 지침 v${row?.version ?? 7}</dd>
+          <dt>엔진</dt><dd>${row?.engine ?? 'Codex'}</dd>
+          <dt>모델</dt><dd>${row?.engine === 'Claude' ? 'Claude Sonnet' : 'GPT-5'}</dd>
+          <dt>만든 시각</dt><dd><time datetime="${createdAt}">${ago(createdAt)}</time></dd>
+        </dl></section>
+        <section><h2>리뷰 평가</h2><div class="d7-controls">
+          ${['like', 'dislike'].map(rating => action(`${icon(rating)}${rating === 'like' ? '좋아요' : '아쉬워요'}`,
+            `data-d7-rating="${rating}" aria-pressed="${reviewRatings.get(id) === rating}"`)).join('')}
+        </div></section>
+        <section><h2>목표 단계</h2><p>현재 목표는 ${GOALS[goal]}예요.</p>
+          <div class="d7-controls">
+            ${action('대본도 만들기', 'data-d7-goal="script"', locked || goal !== 'review')}
+            ${action('팟캐스트도 만들기', 'data-d7-goal="audio"', locked || goal === 'audio')}
+          </div></section>`}
+    </article>`;
+  },
+  after(ctx) {
+    const panel = control('d7');
+    if (!panel) return;
+    const { id, item } = reviewTarget(ctx);
+    panel.addEventListener('click', event => {
+      const target = event.target.closest('button, [data-d7-outline]');
+      if (!target) return;
+      if (target.matches('[data-d7-outline]')) {
+        event.preventDefault();
+        const heading = control(target.hash.slice(1));
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'start' });
+        return;
+      }
+      const { d7Queue, d7Rating, d7Goal } = target.dataset;
+      if (target.hasAttribute('data-d7-retry')) {
+        app.state = 'reviewing';
+        app.sub = id;
+        writeHash();
+      }
+      if (d7Queue) {
+        queuedRecommendations.set(d7Queue, 'audio');
+        target.textContent = '큐에 넣음';
+        target.disabled = true;
+        const message = document.createElement('div');
+        message.innerHTML = toast('큐에 넣었어요 · 다음 실행 19:00 예상');
+        target.closest('li').append(message);
+      }
+      if (d7Rating) {
+        reviewRatings.set(id, reviewRatings.get(id) === d7Rating ? '' : d7Rating);
+        panel.querySelectorAll('[data-d7-rating]').forEach(choice =>
+          choice.setAttribute('aria-pressed', String(choice.dataset.d7Rating === reviewRatings.get(id))));
+      }
+      if (d7Goal) {
+        if (item) detailGoals.set(item.id, d7Goal);
+        else reviewGoals.set(id, d7Goal);
+        const main = panel.closest('main');
+        const scroll = main.scrollTop;
+        render();
+        viewport.querySelector('.shell-main').scrollTop = scroll;
+        const section = control('d7').querySelector('section:last-child');
+        section.insertAdjacentHTML('beforeend', toast(`목표를 ${GOALS[d7Goal]}로 바꿨어요`));
+        section.tabIndex = -1;
+        section.focus({ preventScroll: true });
+      }
+    });
   }
 };
 
