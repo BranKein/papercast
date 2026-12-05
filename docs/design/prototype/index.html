@@ -464,7 +464,7 @@ const DATA = {
   papers, queue,
   episodes: [7, 10, 11, 12, 13, 7].map((paperIndex, index) => ({
     id: `episode-${index + 1}`, paperId: papers[paperIndex].id,
-    method: index % 2 ? 'notebooklm' : 'tts', durationSeconds: 1390 - index * 76,
+    method: 'tts', durationSeconds: 1390 - index * 76,
     positionSeconds: [724, 0, 1238, 0, 85, 0][index],
     createdAt: new Date(NOW - (3 + index * 12) * 3600000).toISOString()
   })),
@@ -499,7 +499,7 @@ const THEMES = { mac: 'macOS', line: '노선도' };
 const CHIPS = {
   idle: '쉬는 중', running: '리뷰 만드는 중', waiting: '사용량 한도를 기다리는 중',
   stopped: '중지됨', paused: '일시 정지', disconnected: 'Codex 연결 끊김',
-  'notebooklm-expired': 'NotebookLM 로그인 만료', watchdog: '워치독 알림',
+  watchdog: '워치독 알림',
   external: '다른 곳에서 실행 중'
 };
 const PLAYERS = { hidden: '숨김', playing: '재생 중', paused: '일시 정지' };
@@ -537,7 +537,7 @@ const SCREEN_LIST = [
     ['empty', '빈 상태'], ['no-results', '검색 결과 없음'], ['filtered', '프롬프트 버전 필터 적용']
   ]],
   ['D6', '에피소드', 'desktop', [
-    ['fetching-audio', '오디오 받는 중'], ['no-script', '대본 없음'], ['audio-failed', '오디오 파일 못 받음']
+    ['fetching-audio', '오디오 받는 중'], ['audio-failed', '오디오 파일 못 받음']
   ]],
   ['D7', '리뷰 보기', 'desktop', [['reviewing', '리뷰 만드는 중'], ['review-failed', '리뷰 실패']]],
   ['D8', '프롬프트', 'desktop', [
@@ -722,7 +722,6 @@ function chipInfo() {
     stopped: ['사용자가 중지함 · 다음 실행 19:00', 'pause'],
     paused: [`일시 정지 · ${shellState.pause}`, 'pause'],
     disconnected: [CHIPS.disconnected, 'warning', 'failed'],
-    'notebooklm-expired': [CHIPS['notebooklm-expired'], 'warning', 'failed'],
     watchdog: ['워치독 알림 1', 'warning', 'failed'],
     external: ['launchd에서 실행 중', 'link']
   };
@@ -1321,7 +1320,7 @@ const libraryRows = [
     paper: DATA.papers.find(entry => entry.id === source.paperId),
     createdAt: episode?.createdAt ?? new Date(NOW - (index === 8 ? 96 : 8 + index) * 3600000).toISOString() };
 });
-const libraryMethods = { tts: 'TTS', notebooklm: 'NotebookLM', review: '리뷰만' };
+const libraryMethods = { tts: 'TTS', review: '리뷰만' };
 const libraryRatings = { 1: '좋아요', '-1': '아쉬워요', 0: '평점 없음' };
 
 SCREENS.D5 = {
@@ -1346,7 +1345,6 @@ SCREENS.D5 = {
         </p>
         <details><summary>필터</summary><div class="d5-controls">
           ${select('rating', '평점', [['', '전체'], ...Object.entries(libraryRatings)])}
-          ${select('method', '오디오 방식', [['', '전체'], ...Object.entries(libraryMethods)])}
           ${select('version', '프롬프트 버전', [['', '전체'], ...[7, 6, 5].map(v => [v, `v${v}`])])}
           ${select('engine', '엔진', [['', '전체'], ['Claude', 'Claude'], ['Codex', 'Codex']])}
         </div></details>
@@ -1365,13 +1363,12 @@ SCREENS.D5 = {
     if (ctx.state.id === 'filtered') fields.version.value = '7';
     if (ctx.state.id === 'no-results') fields.query.value = '검색 예시 없음';
     const update = () => {
-      const { query, sort, rating, method, version, engine } = Object.fromEntries(new FormData(form));
+      const { query, sort, rating, version, engine } = Object.fromEntries(new FormData(form));
       const term = query.trim().toLowerCase();
       const rows = libraryRows.filter(row =>
         (kind === 'all' || (kind === 'episode') === Boolean(row.episode)) &&
         `${row.paper.title} ${row.paper.authors.join(' ')}`.toLowerCase().includes(term) &&
         (!rating || Number(rating) === row.rating) &&
-        (!method || method === (row.episode?.method ?? 'review')) &&
         (!version || Number(version) === row.version) && (!engine || engine === row.engine)
       ).sort((a, b) => {
         if (sort === 'rating' && a.rating !== b.rating) return b.rating - a.rating;
@@ -1584,9 +1581,8 @@ SCREENS.D6 = {
     if (ctx.global.loading) return '';
     const { state, app, global } = ctx;
     const row = libraryRows.find(entry => entry.episode && entry.id === app.sub)
-      ?? libraryRows[state.id === 'no-script' ? 5 : 0];
+      ?? libraryRows[0];
     const { episode, paper, version, engine, createdAt } = row;
-    const notebook = state.id === 'no-script' || episode.method === 'notebooklm';
     const tab = Object.hasOwn(episodeTabs, app.sub) ? app.sub : 'script';
     const fetching = state.id === 'fetching-audio';
     const failed = state.id === 'audio-failed';
@@ -1598,7 +1594,7 @@ SCREENS.D6 = {
     return `<article id="d6" class="d6">
       <header>${button('← 라이브러리로', { attributes: 'data-route="D5"' })}
         <h1>${paper.title}</h1><p class="muted">${recommendationMeta(paper)}</p>
-        ${badge(notebook ? 'NotebookLM' : 'TTS')}
+        ${badge('TTS')}
       </header>
       ${global.offline ? '<div class="banner" role="status">저장된 것만 들을 수 있어요</div>' : ''}
       <section class="d6-player" aria-label="에피소드 플레이어">
@@ -1622,11 +1618,11 @@ SCREENS.D6 = {
           })).join('')}
         </div>
         <div id="d6-panel-script" role="tabpanel" aria-labelledby="d6-tab-script" tabindex="0" ${tab === 'script' ? '' : 'hidden'}>
-          ${notebook ? '<p>NotebookLM 오디오는 대본이 없어요</p>' : `<ol class="d6-script">${episodeScript.map((line, index) => {
+          <ol class="d6-script">${episodeScript.map((line, index) => {
             const seconds = Math.floor(index * episode.durationSeconds / episodeScript.length);
             return `<li>${button(`<span>${playbackTime(seconds)}</span><strong>화자 ${index % 2 ? 'B' : 'A'}</strong>
               <span>${line} <span data-d6-current></span></span>`, { attributes: `data-d6-seek="${seconds}"` })}</li>`;
-          }).join('')}</ol>`}
+          }).join('')}</ol>
         </div>
         <div id="d6-panel-review" role="tabpanel" aria-labelledby="d6-tab-review" tabindex="0" ${tab === 'review' ? '' : 'hidden'}>
           <p class="muted">예시 리뷰 · ${DATA.papers[8].title}</p>${reviewSections[0][1]}
@@ -1635,7 +1631,7 @@ SCREENS.D6 = {
         <div id="d6-panel-info" role="tabpanel" aria-labelledby="d6-tab-info" tabindex="0" ${tab === 'info' ? '' : 'hidden'}>
           <dl><dt>프롬프트</dt><dd>대본 작가 v${version}</dd><dt>엔진·모델</dt>
             <dd>${engine} · ${engine === 'Claude' ? 'Claude Sonnet' : 'GPT-5'}</dd>
-            <dt>폴백</dt><dd>사용 안 함</dd><dt>오디오</dt><dd>${notebook ? 'NotebookLM' : '로컬 TTS · Qwen3 · 지윤, 도현'}</dd>
+            <dt>폴백</dt><dd>사용 안 함</dd><dt>오디오</dt><dd>로컬 TTS · Qwen3 · 지윤, 도현</dd>
             <dt>만든 시각</dt><dd><time datetime="${createdAt}">${ago(createdAt)}</time></dd></dl>
         </div>
       </div>
