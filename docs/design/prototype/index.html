@@ -557,6 +557,32 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 @media (prefers-reduced-motion: no-preference) {
   .phone-buffering svg { animation: rotate 1.6s linear infinite; }
 }
+/* ==== SCREEN: M4–M6 ==== */
+.phone-recs { display: grid; gap: 12px; }
+.phone-recs h2 { overflow-wrap: anywhere; }
+.phone-goal-sheet {
+  inset: auto 0 max(44px, calc((100dvh + 40px - 846px) / 2)) 0;
+  width: min(390px, calc(100vw - 14px)); max-width: none;
+  max-height: calc(100dvh - 96px); overflow: auto;
+  margin: 0 auto; padding: 18px; border-radius: 18px 18px 0 0;
+}
+.phone-goal-sheet fieldset { border: 0; margin: 12px 0; padding: 0; }
+.phone-goal-sheet label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.phone-goal-sheet input, .phone-usage progress { accent-color: var(--accent); }
+.phone-goal-sheet .phone-controls { justify-content: flex-end; }
+@media (prefers-reduced-motion: no-preference) {
+  .phone-goal-sheet[open] { animation: phone-sheet-rise 180ms ease-out; }
+}
+@keyframes phone-sheet-rise { from { transform: translateY(18px); } }
+.phone-status-panel section + section, .phone-review section { margin-top: 18px; }
+.phone-status-panel h1, .phone-status-panel .banner { margin-bottom: 14px; }
+.phone-status-panel li > p { margin-top: 4px; }
+.phone-usage label { display: grid; grid-template-columns: 52px minmax(0, 1fr) 40px; align-items: center; gap: 8px; font-size: 14px; }
+.phone-usage progress { width: 100%; }
+.phone-review { line-height: 1.65; }
+.phone-review h1 { margin-top: 12px; line-height: 1.25; overflow-wrap: anywhere; }
+.phone-review p + p, .phone-review h2 + p, .phone-review .skeleton { margin-top: 8px; }
+.phone-review .banner { margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -728,8 +754,15 @@ const SCREEN_LIST = [
     ['buffering', '버퍼링'], ['url-expired', '주소 만료 후 이어 재생'],
     ['offline-not-downloaded', '오프라인 · 안 받은 에피소드']
   ]],
-  ['M3', '큐', 'phone', []], ['M4', '추천', 'phone', []],
-  ['M5', '상태', 'phone', []], ['M6', '리뷰 읽기', 'phone', []],
+  ['M3', '큐', 'phone', []],
+  ['M4', '추천', 'phone', [['empty', '추천 없음'], ['goal-sheet', '목표 단계 선택']]],
+  ['M5', '상태', 'phone', [
+    ['watchdog-alert', '워치독 알림'], ['worker-offline', '일꾼 연결 끊김'], ['usage-high', '사용률 높음']
+  ]],
+  ['M6', '리뷰 읽기', 'phone', [
+    ['review-only', '리뷰만'], ['with-podcast', '팟캐스트 있음'],
+    ['reviewing', '리뷰 만드는 중'], ['review-failed', '리뷰 실패']
+  ]],
   ['M7', '다운로드', 'phone', [
     ['empty', '받은 에피소드가 없어요'], ['storage-near-limit', '용량 거의 참'],
     ['hash-mismatch', '받기 실패 · 해시 불일치'], ['no-space', '받기 실패 · 공간 부족'],
@@ -1030,7 +1063,7 @@ function render() {
   const desktop = ['desktop', 'overlay'].includes(screen.kind) || screen.id === '_kit';
   viewport.innerHTML = `<section class="surface ${desktop ? 'desktop' : screen.kind}" aria-label="${screen.name}">
     ${desktop ? shell(libraryContext ?? ctx, content) : screen.kind === 'phone'
-      ? phoneShell(ctx, content, ({ M2: 'M1', M6: 'M4' })[screen.id] ?? screen.id)
+      ? phoneShell(ctx, content, ({ M2: 'M1' })[screen.id] ?? screen.id)
       : ctx.notices + content}
   </section>`;
   const search = control('shell-search');
@@ -3375,6 +3408,154 @@ function refreshPhoneQueue(focus) {
   control('phone-main').scrollTop = scroll;
   viewport.querySelector(focus)?.focus();
 }
+
+// ==== SCREEN: M4–M6 ====
+const phoneRecommendations = recommendations.slice(10);
+const phoneAdded = new Map();
+
+SCREENS.M4 = {
+  render(ctx) {
+    if (ctx.state.id === 'empty') {
+      return '<h1>추천</h1><p>오늘은 추천이 없어요. Mac이 새 논문을 찾으면 보여 줘요</p>';
+    }
+    const locked = ctx.global.offline || ctx.global.sessionExpired;
+    return `<h1>추천</h1><div class="phone-recs">${phoneRecommendations.map(paper => {
+      const added = phoneAdded.get(paper.id);
+      return `<article class="phone-continue">
+        <h2>${paper.title}</h2>
+        <small class="muted">${paper.authors.join(', ')} · ${paper.year}</small>
+        <p>${paper.reason}</p>
+        <div class="phone-row">${badge(recommendationFilters[paper.strategy], 'todo', 'search')}
+          ${added ? `<small tabindex="-1" role="status" data-phone-added="${paper.id}">큐에 넣었어요</small>`
+            : button('큐에 넣기', { disabled: locked, attributes: `data-phone-add="${paper.id}"` })}</div>
+      </article>`;
+    }).join('')}</div>
+    <dialog class="dialog phone-goal-sheet" aria-labelledby="phone-goal-title">
+      <h2 id="phone-goal-title">목표 단계 고르기</h2>
+      <p class="muted" data-phone-goal-paper></p>
+      <form method="dialog"><fieldset aria-labelledby="phone-goal-title">
+        ${Object.entries(GOALS).map(([goal, label]) => `<label><input type="radio" name="goal" value="${goal}"
+          ${goal === 'audio' ? 'checked' : ''}> ${label}</label>`).join('')}
+      </fieldset><div class="phone-controls">
+        <button class="button" value="cancel">취소</button>
+        <button class="button primary" value="add" ${locked ? 'disabled' : ''}>넣기</button>
+      </div></form>
+    </dialog>`;
+  },
+  after(ctx) {
+    const sheet = viewport.querySelector('.phone-goal-sheet');
+    if (!sheet) return;
+    const form = sheet.querySelector('form');
+    let paper;
+    const open = id => {
+      paper = phoneRecommendations.find(entry => entry.id === id);
+      sheet.querySelector('[data-phone-goal-paper]').textContent = paper.title;
+      form.reset();
+      sheet.returnValue = '';
+      sheet.showModal();
+    };
+    viewport.querySelectorAll('[data-phone-add]').forEach(trigger => {
+      trigger.onclick = () => open(trigger.dataset.phoneAdd);
+    });
+    sheet.onclose = () => {
+      if (sheet.returnValue === 'add') {
+        const goal = form.elements.goal.value;
+        phoneAdded.set(paper.id, goal);
+        const cutoff = Object.keys(STAGES).indexOf(goal);
+        phoneQueue.push({ id: `phone-${paper.id}`, paperId: paper.id, group: 'next', goal,
+          stages: Object.fromEntries(Object.keys(STAGES).map((stage, index) => [stage, index <= cutoff ? 'todo' : 'skip']))
+        });
+      }
+      if (ctx.state.id === 'goal-sheet') {
+        app.state = 'normal';
+        writeHash({ replace: true });
+        refreshPhone(sheet.returnValue === 'add' ? `[data-phone-added="${paper.id}"]` : `[data-phone-add="${paper.id}"]`);
+      } else if (sheet.returnValue === 'add') {
+        refreshPhone(`[data-phone-added="${paper.id}"]`);
+      }
+    };
+    if (ctx.state.id === 'goal-sheet') viewport.querySelector('[data-phone-add]:enabled')?.click();
+  }
+};
+
+SCREENS.M5 = {
+  render({ state }) {
+    const watchdog = state.id === 'watchdog-alert';
+    const offline = state.id === 'worker-offline' || watchdog;
+    const high = state.id === 'usage-high';
+    return `<div class="phone-status-panel"><h1>상태</h1>
+      ${watchdog ? `<div class="banner" role="status">${icon('warning')}워치독 알림 1개가 열려 있어요</div>` : ''}
+      <section><h2>Mac 일꾼</h2><ul class="phone-list">
+        ${DATA.devices.filter(device => device.kind === 'mac').map(device => {
+          const connected = device.current && !offline;
+          const seen = device.current && offline ? NOW - 4 * 3600000 : device.lastSeen;
+          return `<li><div class="phone-row"><strong>${device.name}</strong>
+            ${badge(connected ? '연결됨' : '끊김', connected ? 'done' : 'todo', connected ? 'done' : 'failed')}</div>
+            <p class="muted">마지막 연결 ${ago(seen)}</p>
+            ${device.current ? `<p>${connected ? `리뷰 만드는 중 · ${paperTitle(currentItem.paperId)}`
+              : 'Mac이 꺼져 있거나 인터넷에 안 닿아요.'}</p>` : '<p class="muted">진행 중인 일이 없어요</p>'}</li>`;
+        }).join('')}
+      </ul></section>
+      <section><h2>열린 워치독 알림</h2><ul class="phone-list"><li>
+        ${watchdog ? '연구실 Mac이 4시간째 응답이 없어요' : '열린 알림이 없어요'}
+      </li></ul></section>
+      <section><h2>엔진 사용률</h2>
+        ${high ? `<div class="banner" role="status">${icon('warning')}Claude 사용률이 높아요</div>` : ''}
+        <ul class="phone-list phone-usage">${DATA.engines.map(engine => {
+          const elevated = high && engine.id === 'claude';
+          return `<li><strong>${engine.name}</strong>
+            ${[['5시간', elevated ? 82 : engine.usedPercent], ['주간', elevated ? 91 : engine.weeklyUsedPercent]]
+              .map(([period, percent]) => `<label>${period}<progress aria-label="${engine.name} ${period} 사용률"
+                max="100" value="${percent}"></progress><span>${percent}%</span></label>`).join('')}</li>`;
+        }).join('')}</ul>
+      </section></div>`;
+  }
+};
+
+const phonePodcastsQueued = new Set();
+SCREENS.M6 = {
+  render(ctx) {
+    const state = ctx.state.id;
+    const episode = state === 'with-podcast' ? phoneEpisode() : null;
+    const { item, paper } = episode ? { paper: phonePaper(episode) } : reviewTarget(ctx);
+    const locked = ctx.global.offline || ctx.global.sessionExpired;
+    let body;
+    if (state === 'reviewing') {
+      body = `<section aria-busy="true"><h2>리뷰 만드는 중</h2>${skeleton()}</section>`;
+    } else if (state === 'review-failed') {
+      body = `<section><h2>리뷰를 만들지 못했어요</h2>
+        <p>Mac에서 다시 시도해 주세요</p>${button('다시 시도', { disabled: true })}</section>`;
+    } else {
+      const sections = episode ? [
+        ['핵심 아이디어', '<p>여러 사람이 붙인 라벨이 서로 다를 때, 저자들은 라벨을 뒷받침하는 근거부터 비교해요. 근거가 충분한 사례부터 다시 검토해 라벨을 고쳐요.</p>'],
+        ['실험과 한계', '<p>가짜 오류를 넣은 자료에서는 정확도가 올랐어요. 같은 오류가 반복되는 실제 자료에서도 효과가 있는지는 더 확인해야 해요.</p>']
+      ] : reviewSections;
+      body = sections.map(([title, copy]) => `<section><h2>${title}</h2>${copy}</section>`).join('');
+      if (!episode) body += `<section>${phonePodcastsQueued.has(item.id)
+        ? '<p role="status" tabindex="-1" data-phone-podcast-queued>큐에 넣었어요</p>'
+        : button('팟캐스트도 만들기', { variant: 'primary', disabled: locked, attributes: 'data-phone-podcast' })}</section>`;
+    }
+    return `<article class="phone-review">
+      ${button('← 뒤로가기', { attributes: 'data-route="M1"' })}
+      <h1>${paper.title}</h1><p class="muted">${recommendationMeta(paper)}</p>
+      ${episode ? button(`${icon('play')} 듣기`, { variant: 'primary',
+        attributes: `data-route="M2" data-sub="${episode.id}"` }) : ''}
+      ${body}</article>`;
+  },
+  after(ctx) {
+    const enqueue = viewport.querySelector('[data-phone-podcast]');
+    if (!enqueue) return;
+    enqueue.onclick = () => {
+      const { item } = reviewTarget(ctx);
+      const queued = phoneQueue.find(entry => entry.id === item.id);
+      const update = { goal: 'audio', group: 'next', stages: { ...item.stages, script: 'todo', audio: 'todo' } };
+      if (queued) Object.assign(queued, update);
+      else phoneQueue.push({ ...item, ...update });
+      phonePodcastsQueued.add(item.id);
+      refreshPhone('[data-phone-podcast-queued]');
+    };
+  }
+};
 
 // ==== SCREEN: _kit ====
 SCREENS._kit = {
