@@ -50,8 +50,8 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
   - 한 커밋에는 한 가지 목적만. 여러 기능을 한 번에 커밋하지 않아요.
 - 커밋 끝의 `Co-Authored-By` 줄은 넣어도 돼요(예: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`). 안 넣어도 돼요.
 - **PR 설명에는 "Generated with Claude Code" 같은 AI 표시 줄을 넣지 않아요.**
-- 브랜치 전략은 아직 정하지 않았어요(다음 세션에서 정해 이 절에 적어요). 그 전까지는 `main` + 작업별 브랜치, 병합은 `--no-ff`.
-- 브랜치에서 일하고, `main`에는 리드가 검토 후 병합해요. 강제 push 금지. 원격 저장소는 아직 없어요.
+- **브랜치 전략(2026-12-06 확정)**: `main` + 이슈별 브랜치. 이슈마다 `pc-<id>` 브랜치(예: `pc-x9b.3`)를 워크트리로 만들고, `main`에는 리드가 검토 후 `--no-ff`로 병합해요. 분야별 통합 브랜치는 두지 않아요.
+- 강제 push 금지. 원격 저장소는 아직 없어요(로컬에서만 병합).
 - 필요한 만큼만 코드를 써요(ponytail 플러그인 설치됨). 새 의존성은 꼭 필요할 때만.
 - 프롬프트(리뷰·랭킹·대본·NotebookLM 지시문)의 원본은 **백엔드**예요. 저장소의 `worker/prompts/`는 처음 값·비상용 기본값이에요([docs/architecture/prompts.md](docs/architecture/prompts.md)).
 - `ANTHROPIC_API_KEY`를 실행 환경에 두지 않아요(Claude Code가 API 과금으로 바뀜).
@@ -97,7 +97,7 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 
 - 큰 단계 전에 확인: Claude `node ~/.claude/scripts/claude-usage.mjs --json`, Codex `node ~/.claude/scripts/codex-usage.mjs --json`.
 - 일 배분과 한도별 대응(Claude 높음 → 리뷰도 Codex로, Codex 높음 → Claude 서브세션, 둘 다 높음 → 커밋·노트 갱신 후 멈춤)은 Team Harness 절을 따라요.
-- 이 프로젝트의 주간 상한은 아직 정하지 않았어요. 사용자가 정하면 여기에 적어요.
+- 이 프로젝트의 Claude 주간 상한은 **80%**(2026-12-06 확정). 닿으면 커밋하고 남은 일은 Codex로 넘겨요.
 
 ## 하지 말 것
 
