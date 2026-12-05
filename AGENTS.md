@@ -52,7 +52,7 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 - **PR 설명에는 "Generated with Claude Code" 같은 AI 표시 줄을 넣지 않아요.**
 - **브랜치 전략(2026-12-06 확정)**: `main` + 이슈별 브랜치. 이슈마다 `pc-<id>` 브랜치(예: `pc-x9b.3`)를 워크트리로 만들고, `main`에는 리드가 검토 후 `--no-ff`로 병합해요. 분야별 통합 브랜치는 두지 않아요.
 - 강제 push 금지. 원격 저장소는 아직 없어요(로컬에서만 병합).
-- 필요한 만큼만 코드를 써요(ponytail 플러그인 설치됨). 새 의존성은 꼭 필요할 때만.
+- 필요한 만큼만 코드를 써요(ponytail 플러그인: Claude는 이 프로젝트에만, Codex는 전역 설치, 2026-12-06. Codex에서 `/hooks` 승인 필요). 새 의존성은 꼭 필요할 때만.
 - 프롬프트(리뷰·랭킹·대본·NotebookLM 지시문)의 원본은 **백엔드**예요. 저장소의 `worker/prompts/`는 처음 값·비상용 기본값이에요([docs/architecture/prompts.md](docs/architecture/prompts.md)).
 - `ANTHROPIC_API_KEY`를 실행 환경에 두지 않아요(Claude Code가 API 과금으로 바뀜).
 

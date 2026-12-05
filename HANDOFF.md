@@ -30,5 +30,5 @@
 ## 이 Mac에 설치·설정된 것
 
 - Beads `bd`·`bv`, ponytail 플러그인(로컬), Impeccable 스킬(Claude·Codex 모두 저장소에 커밋), Qwen3-TTS·OmniVoice(POC용, `poc/.venv`).
-- **사용자가 직접 할 일**: Codex에서 `/hooks`로 `.codex/hooks.json`(Impeccable 검사 훅) 한 번 승인.
+- **사용자가 직접 할 일**: Codex에서 `/hooks`로 `.codex/hooks.json`(Impeccable 검사 훅)과 ponytail 훅 2개를 한 번 승인.
 - `~/vibe-coding-playground`의 papercast 아이디어 문서 커밋(318c3fb)은 **로컬에만 있고 push 안 함**.

@@ -43,4 +43,5 @@
 | 2026-12-06 | **오디오 POC 마무리**: 대본(Codex 심층분석, 채우기 루프) + 로컬 Qwen3 TTS 경로로 진행. 목소리는 지윤 v2(또렷한 라디오 진행자 톤) + 도현 v1로 확정. 20분 전체 렌더는 하지 않음. NotebookLM 스파이크·Gemini TTS 비교는 보류 | [poc/README.md](../../poc/README.md), Beads pc-jcl |
 | 2026-12-06 | **브랜치 전략**: `main` + 이슈별 `pc-<id>` 브랜치(워크트리), 리드가 검토 후 `--no-ff` 병합, 분야별 통합 브랜치 없음 | [AGENTS.md](../../AGENTS.md) "작업 규칙" |
 | 2026-12-06 | 이 프로젝트의 Claude 주간 사용량 상한은 80% | [AGENTS.md](../../AGENTS.md) "사용량 한도" |
+| 2026-12-06 | ponytail을 Codex에도 전역 설치(`codex plugin add ponytail@ponytail`, v5.3.3). Codex `/hooks` 승인은 사용자 몫 | [AGENTS.md](../../AGENTS.md) "작업 규칙" |
 | 2026-12-06 | 사용자에게 하는 **답변은 반드시 한국어**(Claude·Codex 모두, 보고·질문 카드 포함). 코드·식별자·커밋 메시지는 영어 | [AGENTS.md](../../AGENTS.md) "작업 규칙" |
