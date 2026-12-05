@@ -43,7 +43,7 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 
 ## 작업 규칙
 
-- 설명·대화·사용자용 문서는 **한국어**. 코드·식별자·커밋 키워드는 영어.
+- **사용자에게 하는 답변은 반드시 한국어**로 해요(Claude·Codex 모두, 보고·요약·질문 카드 포함). 사용자용 문서도 한국어. 코드·식별자·커밋 메시지는 영어(2026-12-06 사용자 요청).
 - **커밋 메시지**: `- <keyword>: <message>` (예: `- feat: add queue claim endpoint`, `- docs: ...`). 키워드는 `feat`, `bug`, `refactor`, `chore`, `docs`, `test` 등.
   - 메시지는 반드시 `- `(하이픈+공백)으로 시작하고, 그 뒤에 키워드와 콜론. 제목은 영어로 짧게, 필요하면 본문을 빈 줄 뒤에.
   - 관련 Beads 이슈가 있으면 제목 끝에 붙여요: `- feat: add expander pass (pc-jcl.1)`.
