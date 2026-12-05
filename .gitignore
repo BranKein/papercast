@@ -1,0 +1,12 @@
+# local notes for AI sessions
+TEAM_STATUS.md
+MANAGER_NOTES.md
+# local data
+*.pdf
+library/
+poc/inputs/
+poc/out/
+.venv/
+__pycache__/
+.claude/settings.local.json
+.DS_Store
