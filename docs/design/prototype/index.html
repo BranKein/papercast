@@ -355,6 +355,38 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d6 dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
 .d6 dd { margin: 0; }
 .d6 [hidden] { display: none; }
+/* ==== SCREEN: D8 ==== */
+.d8 { display: grid; gap: 16px; }
+.d8-layout { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 20px; }
+.d8-kinds, .d8-editor { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.d8-kinds .button { display: grid; justify-items: start; text-align: left; border-color: var(--line); }
+.d8-kinds [aria-current="true"] { background: var(--selection); font-weight: 700; }
+.d8-kind-meta, .d8-dirty { color: var(--text-2); font-size: 12px; }
+.d8-dirty::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px;
+  border-radius: 50%; background: var(--wait);
+}
+.d8-editor textarea, .d8-note {
+  width: 100%; background: var(--bg); color: var(--text);
+  border: 1px solid var(--off); border-radius: 6px; padding: 8px;
+}
+.d8-editor textarea, .d8-preview, .d8-slots { font: 13px/1.5 ui-monospace, monospace; }
+.d8-editor textarea { min-height: 106px; resize: vertical; }
+.d8-preview {
+  margin: 0; padding: 8px 10px 8px 36px; background: var(--side);
+  border: 1px solid var(--line); border-radius: 6px;
+}
+.d8-preview li { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 4px; }
+.d8-preview mark { background: var(--selection); color: var(--text); font-weight: 700; }
+.d8-slots, .d8-save { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.d8-save { border-top: 1px solid var(--line); padding-top: 12px; align-items: center; }
+.d8-save > label:first-child { flex: 1 1 160px; }
+.d8 [hidden], .d8 [data-dialog="d8-leave"] { display: none; }
+@media (max-width: 800px) {
+  .d8-layout { grid-template-columns: minmax(0, 1fr); }
+  .d8-kinds { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .d8-kinds h2 { grid-column: 1 / -1; }
+}
 </style>
 </head>
 <body>
@@ -620,11 +652,11 @@ function popover(id, title, content) {
     </div>`;
 }
 
-function dialog(id, title, content) {
+function dialog(id, title, content, closeLabel = '닫기') {
   return `${button(title, { attributes: `data-dialog="${id}"` })}
     <dialog class="dialog" id="${id}" aria-labelledby="${id}-title">
       <h2 id="${id}-title">${title}</h2>${content}
-      <form method="dialog"><button class="button">닫기</button></form>
+      <form method="dialog"><button class="button">${closeLabel}</button></form>
     </dialog>`;
 }
 
@@ -1688,6 +1720,176 @@ SCREENS.D6 = {
   }
 };
 
+// ==== SCREEN: D8 ====
+const d8Examples = [
+  ['논문의 핵심 주장과 근거를 한국어로 설명해요.\n실험의 한계와 더 읽을거리를 정리해요.', [], []],
+  ['아래 지침을 따라 한국어 리뷰를 작성해요.\n{{review_guide}}\n{{paper_text}}', ['review_guide', 'paper_text'], ['research_profile', 'paper_meta']],
+  ['두 화자가 논문의 핵심을 설명하는 대본을 써요.\n리뷰를 참고해요. {{review}}\n논문 근거를 확인해요. {{paper_text}}', ['review', 'paper_text'], ['target_minutes', 'paper_title']],
+  ['소리 내어 읽기 쉽게 문장을 다듬어요.\n{{script}}', ['script'], ['target_minutes']],
+  ['연구 관심사에 잘 맞는 논문을 먼저 골라요.\n{{research_profile}}\n{{papers}}', ['papers'], ['research_profile']],
+  ['두 화자가 핵심 결과와 한계를 대화로 설명해요.\n{{paper_text}}', ['paper_text'], ['paper_title']]
+];
+const d8Prompts = DATA.prompts.map((prompt, index) => {
+  const [body, required, optional] = d8Examples[index];
+  const currentVersion = index === 0 ? 7 : prompt.currentVersion;
+  return { ...prompt, currentVersion, required, optional, draft: null,
+    pin: index === 0 ? 6 : null,
+    versions: [{ ...prompt.versions[0], version: currentVersion, body }, ...prompt.versions.slice(1)] };
+});
+
+function d8Prompt(ctx) {
+  return d8Prompts.find(prompt => prompt.id === ctx.app.sub) ??
+    d8Prompts[ctx.state.id === 'validation-failed' ? 1 : 0];
+}
+
+function d8Escape(value) {
+  return value.replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
+}
+
+SCREENS.D8 = {
+  render(ctx) {
+    if (ctx.global.loading) return `<div class="d8"><h1>프롬프트</h1>${skeleton()}</div>`;
+    const prompt = d8Prompt(ctx);
+    const locked = ctx.global.offline || ctx.global.sessionExpired;
+    const saved = prompt.versions.find(version => version.version === prompt.currentVersion).body;
+    let body = prompt.draft?.body ?? saved;
+    if (ctx.state.id === 'empty-review' && prompt.id === 'review') body = '';
+    if (!prompt.draft && ctx.state.id === 'unsaved') body += '\n결론에 근거를 덧붙여요.';
+    if (!prompt.draft && ctx.state.id === 'validation-failed' && prompt.required.includes('paper_text')) {
+      body = body.replaceAll('{{paper_text}}', '논문 본문을 참고해요.');
+    }
+    return `<div class="d8"><h1>프롬프트</h1>
+      ${locked ? `<div class="banner" role="status">${icon('warning')}${ctx.global.offline ? '오프라인이라 고칠 수 없어요' : '다시 로그인하면 고칠 수 있어요'}</div>` : ''}
+      <div class="d8-layout">
+        <nav class="d8-kinds" aria-label="프롬프트 종류"><h2>종류</h2>
+          ${d8Prompts.map(kind => {
+            const selected = kind === prompt;
+            return button(`<span>${selected ? icon('done') : ''} ${kind.name}</span>
+              <span class="d8-kind-meta">v${kind.currentVersion}${kind.pin ? ` · v${kind.pin}으로 고정` : ''}</span>
+              <span class="d8-dirty" ${kind.draft ? '' : 'hidden'}>저장 안 함</span>`, {
+              attributes: `data-d8-kind="${kind.id}" ${selected ? 'aria-current="true"' : ''}`
+            });
+          }).join('')}
+        </nav>
+        <section class="d8-editor" aria-labelledby="d8-title">
+          <h2 id="d8-title">${prompt.name}</h2>
+          <p id="d8-empty" class="muted" hidden>리뷰 지침이 비어 있어 규칙만으로 리뷰해요</p>
+          <label for="d8-body">본문</label>
+          <textarea id="d8-body" rows="4" aria-describedby="d8-error" ${locked ? 'readonly' : ''}>
+${d8Escape(body)}</textarea>
+          <p id="d8-error" role="status" class="banner" hidden></p>
+          <div id="d8-available" ${prompt.required.length + prompt.optional.length ? '' : 'hidden'}>
+            <p>쓸 수 있는 자리</p>
+            <div class="d8-slots">${[...prompt.required, ...prompt.optional].map(slot =>
+              button(`{{${slot}}}`, { disabled: locked, attributes: `data-d8-slot="${slot}"` })).join('')}</div>
+          </div>
+          <div id="d8-used" hidden><p>이 프롬프트의 자리</p><div id="d8-used-slots" class="d8-slots"></div></div>
+          <p id="d8-preview-label">본문 미리보기</p>
+          <ol id="d8-preview" class="d8-preview" aria-labelledby="d8-preview-label"></ol>
+          <div class="d8-save">
+            <label>메모<input id="d8-note" class="d8-note" type="text" value="${d8Escape(prompt.draft?.note ?? '')}" ${locked ? 'readonly' : ''}></label>
+            <label><input id="d8-apply" type="checkbox" role="switch" ${prompt.draft?.apply === false ? '' : 'checked'} ${locked ? 'disabled' : ''}> 바로 쓰기</label>
+            ${button('저장', { variant: 'primary', disabled: locked, attributes: 'id="d8-save"' })}
+          </div>
+          <div id="d8-toast"></div>
+        </section>
+      </div>
+      ${dialog('d8-leave', '저장 안 한 변경이 있어요. 나갈까요?',
+        button('나가기', { attributes: 'id="d8-discard"' }), '계속 고치기')}
+    </div>`;
+  },
+  after(ctx) {
+    const editor = control('d8-body');
+    if (!editor) return;
+    const prompt = d8Prompt(ctx);
+    const locked = ctx.global.offline || ctx.global.sessionExpired;
+    const note = control('d8-note');
+    const apply = control('d8-apply');
+    const save = control('d8-save');
+    const error = control('d8-error');
+    const dirty = viewport.querySelector('[aria-current="true"] .d8-dirty');
+    const allowed = [...prompt.required, ...prompt.optional];
+    let changed = Boolean(prompt.draft) || ['unsaved', 'validation-failed'].includes(ctx.state.id);
+
+    function update() {
+      const slots = [...editor.value.matchAll(/\{\{([^{}]*)\}\}/g)];
+      const used = [...new Set(slots.map(match => match[0]))];
+      const unknown = slots.find(match => !allowed.includes(match[1]));
+      const missing = prompt.required.find(slot => !used.includes(`{{${slot}}}`));
+      const lines = editor.value.split('\n');
+      const near = unknown ? editor.value.slice(0, unknown.index).split('\n').length : lines.length;
+      const message = unknown ? `${near}번째 줄의 ${unknown[0]} 자리는 쓸 수 없어요` :
+        missing ? `${near}번째 줄 근처에 {{${missing}}}가 없어요` : '';
+      error.textContent = message;
+      error.hidden = !message;
+      editor.setAttribute('aria-invalid', String(Boolean(message)));
+      control('d8-empty').hidden = prompt.id !== 'review' || Boolean(editor.value.trim());
+      control('d8-used').hidden = !used.length;
+      control('d8-used-slots').innerHTML = used.map(slot => badge(d8Escape(slot))).join('');
+      control('d8-preview').innerHTML = lines.map(line =>
+        `<li>${d8Escape(line).replace(/\{\{[^{}]*\}\}/g, '<mark>$&</mark>') || ' '}</li>`).join('');
+      dirty.hidden = !changed;
+      save.disabled = locked || Boolean(message) || !changed;
+    }
+
+    function setState(state) {
+      if (locked) return;
+      Object.assign(app, { state, sub: prompt.id });
+      writeHash({ replace: true });
+      control('state').value = state;
+    }
+
+    function edit() {
+      changed = true;
+      prompt.draft = { body: editor.value, note: note.value, apply: apply.checked };
+      control('d8-toast').replaceChildren();
+      update();
+      setState(error.hidden ? 'unsaved' : 'validation-failed');
+    }
+
+    update();
+    editor.addEventListener('input', edit);
+    note.addEventListener('input', edit);
+    apply.addEventListener('change', edit);
+    viewport.querySelectorAll('[data-d8-slot]').forEach(chip => chip.addEventListener('click', () => {
+      editor.setRangeText(`{{${chip.dataset.d8Slot}}}`, editor.selectionStart, editor.selectionEnd, 'end');
+      editor.focus();
+      edit();
+    }));
+    save.addEventListener('click', () => {
+      const version = prompt.versions[0].version + 1;
+      prompt.versions.unshift({ version, body: editor.value, note: note.value });
+      if (apply.checked) prompt.currentVersion = version;
+      prompt.draft = null;
+      setState('normal');
+      render();
+      control('d8-body').focus();
+      control('d8-toast').innerHTML = toast(`버전 ${version}로 저장했어요`);
+    });
+
+    const leave = control('d8-leave');
+    let nextKind;
+    function switchKind() {
+      app.sub = nextKind;
+      if (!['offline', 'session-expired'].includes(app.state)) app.state = 'normal';
+      writeHash();
+    }
+    viewport.querySelectorAll('[data-d8-kind]').forEach(kind => kind.addEventListener('click', () => {
+      nextKind = kind.dataset.d8Kind;
+      if (nextKind === prompt.id) return;
+      if (changed) {
+        leave.showModal();
+        leave.querySelector('form button').focus();
+      } else switchKind();
+    }));
+    control('d8-discard').addEventListener('click', () => {
+      prompt.draft = null;
+      leave.close();
+      switchKind();
+    });
+  }
+};
+
 // ==== SCREEN: D3 ====
 function queueSidebar(ctx) {
   const state = ctx.screen.id === 'D3' ? ctx.state.id : '';
@@ -1883,7 +2085,8 @@ control('dock').addEventListener('change', ({ target }) => {
     return;
   }
   app[key] = target.value;
-  if (key === 'state' && app.screen === 'D4') app.sub = '';
+  if (key === 'state' && (app.screen === 'D4' ||
+      (app.screen === 'D8' && ['empty-review', 'validation-failed'].includes(app.state)))) app.sub = '';
   if (key === 'screen') {
     app.state = 'normal';
     app.sub = '';
