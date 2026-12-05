@@ -1732,6 +1732,17 @@ function queueSidebar(ctx) {
     const pending = status === 'queued' || status === 'audio-queued';
     const detailState = ['queued', 'running', 'blocked', 'pdf-needed', 'failed', 'done'].includes(status) ? status : 'queued';
     const detail = `#D4/${detailState}/${app.theme}/${id}`;
+    let result = detail;
+    if (status === 'done') {
+      if (goal === 'audio') {
+        const episode = DATA.episodes.find(entry => entry.paperId === item.paperId);
+        result = `#D6/normal/${app.theme}/${episode?.id ?? 'episode-1'}`;
+      } else if (goal === 'script') {
+        result = `#D6/normal/${app.theme}/script`;
+      } else {
+        result = `#D7/normal/${app.theme}/${id}`;
+      }
+    }
     const messages = {
       queued: '다음 실행 19:00 예상',
       running: `리뷰 ${item.progress}% · Claude Opus`,
@@ -1739,7 +1750,7 @@ function queueSidebar(ctx) {
       blocked: 'Claude 한도 · Codex로 하기',
       'pdf-needed': 'PDF 필요 · 올리기',
       failed: '리뷰 실패(3회) · 보기',
-      done: goal === 'audio' ? '방금 끝남 · 듣기' : '리뷰 준비됨 · 읽기',
+      done: { audio: '방금 끝남 · 듣기', review: '리뷰 준비됨 · 읽기', script: '대본 준비됨 · 읽기' }[goal],
       uploading: '올리는 중 62%'
     };
     const actions = [
@@ -1749,7 +1760,7 @@ function queueSidebar(ctx) {
     ];
     return `<article class="queue-item ${item === featured ? 'featured' : ''}">
       ${orderBadge(item.order)}
-      <a class="queue-item-link" href="${detail}" title="${title}">
+      <a class="queue-item-link" href="${result}" title="${title}">
         <strong>${title}</strong>
         <span class="queue-stages">${uploading ? '' : stageDots(item)} <span>${GOALS[goal]}</span></span>
         <span>${messages[status]}</span>
