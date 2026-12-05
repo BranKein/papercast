@@ -337,6 +337,24 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d7-related li { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 8px 0; }
 .d7 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
 .d7-state { padding-block: 12px; }
+/* ==== SCREEN: D6 ==== */
+.d6 { display: grid; gap: 16px; max-width: 760px; }
+.d6 h1 { font-size: 24px; overflow-wrap: anywhere; }
+.d6 h2 { font-size: 16px; }
+.d6 section { border-top: 1px solid var(--line); padding-top: 12px; }
+.d6-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.d6-player input, .d6-player progress { width: 100%; }
+.d6-tabs { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.d6 [aria-selected="true"], .d6 [aria-pressed="true"] { font-weight: 700; border-color: var(--accent); }
+.d6-script { list-style: none; padding: 0; margin: 0; }
+.d6-script button { width: 100%; display: grid; grid-template-columns: auto auto minmax(0, 1fr);
+  justify-content: start; align-items: baseline; gap: 8px; text-align: left; white-space: normal; }
+.d6-script [aria-current="true"] { font-weight: 700; background: var(--bg); }
+.d6-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.d6-versions p { margin: 4px 0; }
+.d6 dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+.d6 dd { margin: 0; }
+.d6 [hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -1494,6 +1512,178 @@ SCREENS.D7 = {
         section.tabIndex = -1;
         section.focus({ preventScroll: true });
       }
+    });
+  }
+};
+
+// ==== SCREEN: D6 ====
+const episodeTabs = { script: '대본', review: '리뷰', info: '만든 정보' };
+const episodeScript = [
+  '오늘은 불완전한 라벨을 고치는 방법을 살펴봐요.',
+  '여러 규칙이 같은 샘플에 서로 다른 답을 줄 수 있어요.',
+  '저자들은 규칙이 자주 어긋나는 샘플을 먼저 모았어요.',
+  '그 샘플 전체에 새 라벨을 붙이는 건가요?',
+  '일부만 사람이 확인하고, 확인한 결과로 규칙의 신뢰도를 다시 계산해요.',
+  '틀린 규칙의 영향이 줄어들면 다른 샘플에도 도움이 되겠네요.',
+  '예시 실험에서는 같은 검토 예산으로 오류가 더 많이 줄었어요.',
+  '드물게 등장하는 유형에도 같은 효과가 있었나요?',
+  '그 유형에서는 확인할 사례가 적어서 결과의 변동이 컸어요.',
+  '적용할 때는 평균 정확도와 유형별 오류를 함께 보는 게 좋겠어요.'
+];
+const episodeReasons = ['너무 길어요', '내용이 틀려요', '목소리가 별로예요', '너무 쉬워요'];
+
+SCREENS.D6 = {
+  render(ctx) {
+    if (ctx.global.loading) return '';
+    const { state, app, global } = ctx;
+    const row = libraryRows.find(entry => entry.episode && entry.id === app.sub)
+      ?? libraryRows[state.id === 'no-script' ? 5 : 0];
+    const { episode, paper, version, engine, createdAt } = row;
+    const notebook = state.id === 'no-script' || episode.method === 'notebooklm';
+    const tab = Object.hasOwn(episodeTabs, app.sub) ? app.sub : 'script';
+    const fetching = state.id === 'fetching-audio';
+    const failed = state.id === 'audio-failed';
+    const locked = global.offline || global.sessionExpired;
+    const disabled = fetching || failed || (global.offline && row.id !== 'episode-1');
+    const position = episode.positionSeconds;
+    const related = libraryRows.filter(entry => entry.episode && entry.paper.id === paper.id);
+    const remake = '다른 버전으로 다시 만들기';
+    return `<article id="d6" class="d6">
+      <header>${button('← 라이브러리로', { attributes: 'data-route="D5"' })}
+        <h1>${paper.title}</h1><p class="muted">${recommendationMeta(paper)}</p>
+        ${badge(notebook ? 'NotebookLM' : 'TTS')}
+      </header>
+      ${global.offline ? '<div class="banner" role="status">저장된 것만 들을 수 있어요</div>' : ''}
+      <section class="d6-player" aria-label="에피소드 플레이어">
+        ${fetching ? '<p role="status">오디오를 받는 중이에요</p><progress aria-label="오디오 받기 진행률" max="100" value="62"></progress>' : ''}
+        ${failed ? `<p role="status">오디오를 받지 못했어요</p>${button('다시 받기', { disabled: locked, attributes: 'data-d6-retry' })}` : ''}
+        ${position ? `<p class="muted">이어듣기: ${playbackTime(position)}부터</p>` : ''}
+        <div class="d6-controls">
+          ${button(`${icon('play')}재생`, { disabled, attributes: 'id="d6-play" aria-pressed="false"' })}
+          <span><output id="d6-time">${playbackTime(position)}</output> / ${playbackTime(episode.durationSeconds)}</span>
+          <label>배속 <select ${disabled ? 'disabled' : ''}>
+            ${[0.75, 1, 1.25, 1.5, 2].map(speed => `<option ${speed === 1 ? 'selected' : ''}>${speed}×</option>`).join('')}
+          </select></label>
+        </div>
+        <input id="d6-seek" type="range" aria-label="재생 위치" min="0" max="${episode.durationSeconds}"
+          value="${position}" aria-valuetext="${playbackTime(position)}" ${disabled ? 'disabled' : ''}>
+      </section>
+      <div>
+        <div class="d6-controls d6-tabs" role="tablist" aria-label="에피소드 내용">
+          ${Object.entries(episodeTabs).map(([key, label]) => button(label, {
+            attributes: `id="d6-tab-${key}" role="tab" aria-controls="d6-panel-${key}" aria-selected="${key === tab}" tabindex="${key === tab ? 0 : -1}"`
+          })).join('')}
+        </div>
+        <div id="d6-panel-script" role="tabpanel" aria-labelledby="d6-tab-script" tabindex="0" ${tab === 'script' ? '' : 'hidden'}>
+          ${notebook ? '<p>NotebookLM 오디오는 대본이 없어요</p>' : `<ol class="d6-script">${episodeScript.map((line, index) => {
+            const seconds = Math.floor(index * episode.durationSeconds / episodeScript.length);
+            return `<li>${button(`<span>${playbackTime(seconds)}</span><strong>화자 ${index % 2 ? 'B' : 'A'}</strong>
+              <span>${line} <span data-d6-current></span></span>`, { attributes: `data-d6-seek="${seconds}"` })}</li>`;
+          }).join('')}</ol>`}
+        </div>
+        <div id="d6-panel-review" role="tabpanel" aria-labelledby="d6-tab-review" tabindex="0" ${tab === 'review' ? '' : 'hidden'}>
+          <p class="muted">예시 리뷰 · ${DATA.papers[8].title}</p>${reviewSections[0][1]}
+          ${button('전체 리뷰 보기', { attributes: `data-route="D7" data-sub="${row.id}"` })}
+        </div>
+        <div id="d6-panel-info" role="tabpanel" aria-labelledby="d6-tab-info" tabindex="0" ${tab === 'info' ? '' : 'hidden'}>
+          <dl><dt>프롬프트</dt><dd>대본 작가 v${version}</dd><dt>엔진·모델</dt>
+            <dd>${engine} · ${engine === 'Claude' ? 'Claude Sonnet' : 'GPT-5'}</dd>
+            <dt>폴백</dt><dd>사용 안 함</dd><dt>오디오</dt><dd>${notebook ? 'NotebookLM' : '로컬 TTS · Qwen3 · 지윤, 도현'}</dd>
+            <dt>만든 시각</dt><dd><time datetime="${createdAt}">${ago(createdAt)}</time></dd></dl>
+        </div>
+      </div>
+      <section aria-label="에피소드 평가">
+        <div class="d6-controls">${['like', 'dislike'].map(rating => button(
+          `${icon(rating)}${rating === 'like' ? '좋아요' : '아쉬워요'}`,
+          { disabled: locked, attributes: `data-d6-rating="${rating}" aria-pressed="false"` })).join('')}</div>
+        <div id="d6-reasons" class="d6-controls" hidden>${episodeReasons.map(reason =>
+          button(reason, { attributes: 'data-d6-reason aria-pressed="false"' })).join('')}</div>
+      </section>
+      <div class="d6-controls">
+        ${locked ? button(remake, { disabled: true }) : popover('d6-remake', remake,
+          [7, 6, 5].map(number => button(`대본 작가 v${number}`, { attributes: 'data-d6-version' })).join(' '))}
+        ${button('다운로드', { disabled: locked || fetching || failed, attributes: 'data-d6-download' })}
+      </div>
+      <div id="d6-toast" aria-live="polite"></div>
+      ${related.length > 1 ? `<section><h2>같은 논문의 다른 에피소드</h2>
+        <div class="d6-versions">${related.map(entry => `<div>
+          <p>대본 v${entry.version} · ${libraryMethods[entry.episode.method]}</p>
+          <p class="muted">${playbackTime(entry.episode.durationSeconds)} · ${ago(entry.createdAt)}</p>
+          ${entry === row ? badge('현재 에피소드') : button('에피소드 열기', {
+            attributes: `data-route="D6" data-sub="${entry.id}"` })}
+        </div>`).join('')}</div></section>` : ''}
+    </article>`;
+  },
+  after(ctx) {
+    const panel = control('d6');
+    if (!panel) return;
+    const seek = control('d6-seek');
+    const tabs = [...panel.querySelectorAll('[role="tab"]')];
+    const lines = [...panel.querySelectorAll('[data-d6-seek]')];
+    const notify = message => { control('d6-toast').innerHTML = toast(message); };
+    const selectTab = selected => {
+      for (const tab of tabs) {
+        const active = tab === selected;
+        tab.tabIndex = active ? 0 : -1;
+        tab.setAttribute('aria-selected', String(active));
+        control(tab.getAttribute('aria-controls')).hidden = !active;
+      }
+      selected.focus();
+    };
+    const setPosition = position => {
+      seek.value = position;
+      const time = playbackTime(position);
+      seek.setAttribute('aria-valuetext', time);
+      control('d6-time').value = time;
+      const current = lines.findLast(line => Number(line.dataset.d6Seek) <= position);
+      for (const line of lines) {
+        line.setAttribute('aria-current', String(line === current));
+        line.querySelector('[data-d6-current]').textContent = line === current ? '지금' : '';
+      }
+    };
+    setPosition(Number(seek.value));
+    seek.addEventListener('input', () => setPosition(Number(seek.value)));
+    panel.addEventListener('keydown', event => {
+      const index = tabs.indexOf(event.target);
+      if (index < 0) return;
+      const next = { ArrowRight: (index + 1) % tabs.length,
+        ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectTab(tabs[next]);
+    });
+    panel.addEventListener('click', event => {
+      const target = event.target.closest('button');
+      if (!target) return;
+      if (tabs.includes(target)) selectTab(target);
+      if (target.id === 'd6-play') {
+        const playing = target.getAttribute('aria-pressed') !== 'true';
+        target.setAttribute('aria-pressed', String(playing));
+        target.innerHTML = playing ? `${icon('pause')}일시정지` : `${icon('play')}재생`;
+      }
+      if (lines.includes(target)) setPosition(Number(target.dataset.d6Seek));
+      if (target.hasAttribute('data-d6-retry')) {
+        ctx.app.state = 'fetching-audio';
+        writeHash();
+      }
+      if (target.dataset.d6Rating) {
+        for (const choice of panel.querySelectorAll('[data-d6-rating], [data-d6-reason]')) {
+          choice.setAttribute('aria-pressed', String(choice === target));
+        }
+        control('d6-reasons').hidden = target.dataset.d6Rating === 'like';
+        if (target.dataset.d6Rating === 'like') notify('평가를 남겼어요');
+      }
+      if (target.hasAttribute('data-d6-reason')) {
+        for (const choice of panel.querySelectorAll('[data-d6-reason]')) {
+          choice.setAttribute('aria-pressed', String(choice === target));
+        }
+        notify('평가를 남겼어요');
+      }
+      if (target.hasAttribute('data-d6-version')) {
+        control('d6-remake').hidePopover();
+        notify('다시 만들기를 큐에 넣었어요');
+      }
+      if (target.hasAttribute('data-d6-download')) notify('다운로드를 시작했어요');
     });
   }
 };
