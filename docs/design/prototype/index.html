@@ -219,6 +219,36 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
   color-scheme: dark; font-size: 12px;
 }
 #dock :focus-visible { outline-color: var(--dock-focus); }
+/* ==== SCREEN: D11–D13 ==== */
+.paper-dialog { width: min(480px, calc(100vw - 32px)); max-width: none; }
+.paper-dialog label { display: grid; gap: 4px; }
+.paper-dialog :is(input:not([type="radio"]), select) { width: 100%; }
+.paper-dialog form { display: grid; gap: 12px; margin-block: 12px; }
+.paper-dialog form[method="dialog"] { display: flex; justify-content: end; margin-bottom: 0; }
+.paper-dialog fieldset { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.paper-dialog .paper-choice {
+  display: flex; align-items: center; gap: 10px; padding: 9px;
+  border: 1px solid var(--line); border-radius: 6px;
+}
+.paper-choice:has(:checked) { border-color: var(--accent); }
+.paper-choice small { display: block; }
+.paper-dialog .paper-drop { padding: 12px; border: 1px dashed var(--line); border-radius: 6px; }
+.paper-progress { display: flex; align-items: center; gap: 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  .paper-progress svg { animation: rotate 1.6s linear infinite; }
+}
+.paper-notification, .paper-toast {
+  position: absolute; z-index: 4; inset-inline-end: 16px; width: min(340px, calc(100% - 32px));
+}
+.paper-notification {
+  top: 54px; height: auto; display: grid; gap: 4px; padding: 12px 16px;
+  text-align: start; white-space: normal; background: var(--bar);
+  border: 1px solid var(--line); border-radius: 8px; color: var(--text);
+}
+.paper-notification-meta { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.paper-notification time { margin-inline-start: auto; }
+.paper-toast { bottom: 16px; width: auto; }
+
 /* ==== SCREEN: D0–D13, M1–M7 ==== */
 /* ==== D2 RECOMMENDATIONS ==== */
 .d2 { display: grid; gap: 16px; }
@@ -937,15 +967,19 @@ function render() {
     ${state.id === 'error' ? `<div class="banner" role="status">${icon('warning')}이 영역을 불러오지 못했어요.
       ${button('다시 시도', { attributes: 'data-retry' })}</div>` : ''}
   `;
-  const content = view.render(ctx);
-  const desktop = screen.kind === 'desktop' || screen.id === '_kit';
+  const libraryContext = screen.kind === 'overlay'
+    ? { ...ctx, screen: SCREEN_LIST.find(entry => entry.id === 'D5'), state: { id: 'normal' } }
+    : null;
+  const content = (libraryContext ? SCREENS.D5.render(libraryContext) : '') + view.render(ctx);
+  const desktop = ['desktop', 'overlay'].includes(screen.kind) || screen.id === '_kit';
   viewport.innerHTML = `<section class="surface ${desktop ? 'desktop' : screen.kind}" aria-label="${screen.name}">
-    ${desktop ? shell(ctx, content) : ctx.notices + content}
+    ${desktop ? shell(libraryContext ?? ctx, content) : ctx.notices + content}
   </section>`;
   const search = control('shell-search');
   if (search) search.value = shellState.search;
   positionActivity();
   syncDock(screen);
+  if (libraryContext) SCREENS.D5.after(libraryContext);
   view.after?.(ctx);
 }
 
@@ -2842,6 +2876,176 @@ SCREENS.D10 = {
         toggle.focus();
       }
     };
+  }
+};
+
+// ==== SCREEN: D11–D13 ====
+const addCandidates = DATA.papers.slice(10, 13);
+const savedPaper = DATA.papers.find(paper => paper.id === DATA.episodes[0].paperId);
+let addQuery = '';
+let selectedPaper = addCandidates[0];
+
+function paperSelect(label, name, options) {
+  return `<label>${label}<select name="${name}">${options.map(([value, text]) =>
+    `<option value="${value}">${text}</option>`).join('')}</select></label>`;
+}
+
+function paperDialog(title, content, closeLabel) {
+  return dialog('paper-dialog', title, content, closeLabel)
+    .replace('class="dialog"', 'class="dialog paper-dialog"')
+    .replace('<button', '<button hidden');
+}
+
+function showPaperDialog() {
+  const modal = control('paper-dialog');
+  modal.addEventListener('close', () => {
+    navigate('D5');
+    window.addEventListener('hashchange', () => viewport.querySelector('.shell-bar [data-route="D11"]')?.focus(),
+      { once: true });
+  });
+  modal.showModal();
+}
+
+function queuePaperForm(ctx, fields, label) {
+  const disabled = ctx.global.offline || ctx.global.sessionExpired;
+  return `<form id="paper-queue-form">${fields}
+    ${ctx.global.offline ? '<span class="muted">오프라인이라 큐에 넣을 수 없어요.</span>' : ''}
+    ${ctx.global.sessionExpired ? '<span class="muted">다시 로그인해 주세요.</span>' : ''}
+    <button class="button primary" ${disabled ? 'disabled' : ''}>${label}</button>
+  </form>`;
+}
+
+function showAddedToast() {
+  control('paper-queue-form').addEventListener('submit', event => {
+    event.preventDefault();
+    Object.assign(app, { screen: 'D13', state: 'added-toast', sub: '' });
+    writeHash();
+  });
+}
+
+SCREENS.D11 = {
+  render(ctx) {
+    const state = ctx.state.id;
+    const queued = DATA.queue[0];
+    const views = {
+      searching: `<p class="paper-progress" role="status">${icon('running')}논문을 찾는 중이에요</p>`,
+      candidates: `<form id="paper-candidates"><fieldset><legend>논문을 골라 주세요</legend>
+        ${addCandidates.map((paper, index) => `<label class="paper-choice">
+          <input type="radio" name="paper" value="${paper.id}" ${index === 0 ? 'checked' : ''}>
+          <span>${paper.title}<small class="muted">${recommendationMeta(paper)}</small></span>
+        </label>`).join('')}</fieldset><button class="button primary">다음</button></form>`,
+      details: queuePaperForm(ctx, `<p>${selectedPaper.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;')} <span class="muted">· ${selectedPaper.year}</span></p>
+        ${paperSelect('목표 단계', 'goal', Object.entries(GOALS))}
+        ${paperSelect('구역', 'group', [['now', '지금 바로'], ['mine', '내가 넣은 것']])}
+        <label>메모<input name="note"></label>`, '넣기'),
+      'not-found': `<p>논문을 찾지 못했어요. PDF를 끌어 놓아도 돼요.</p>
+        <label class="paper-drop">${icon('upload')}PDF를 끌어 놓거나 선택하세요
+          <input id="paper-pdf" type="file" accept=".pdf,application/pdf"></label>`,
+      'already-queued': `<p>${icon('clock')} 이미 큐에 있어요 · ${queued.order}번째</p>
+        ${button('큐에서 보기', { attributes: 'data-route="D3"' })}`,
+      'already-saved': `<p>이미 라이브러리에 있어요. 다시 만들기로 갈까요?</p>
+        ${button('다시 만들기', { variant: 'primary', attributes: 'data-route="D12"' })}`
+    };
+    return paperDialog('논문 넣기', `<form id="paper-search">
+      <label>arXiv ID·DOI·URL·제목<input name="query" type="search" required autofocus
+        placeholder="arXiv:2601.01234 또는 제목"></label>
+      ${state === 'normal' ? '<button class="button primary">찾기</button>' : ''}
+    </form>${views[state] ?? ''}`);
+  },
+  after(ctx) {
+    const form = control('paper-search');
+    const query = form.elements.query;
+    query.value = addQuery || (ctx.state.id === 'normal' ? '' : 'arXiv:2601.01234');
+    const move = state => {
+      app.state = state;
+      writeHash();
+    };
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      addQuery = query.value.trim();
+      if (!addQuery) return;
+      move('searching');
+      setTimeout(() => {
+        if (app.screen !== 'D11' || app.state !== 'searching') return;
+        const title = addQuery.toLowerCase();
+        if (title === savedPaper.title.toLowerCase()) move('already-saved');
+        else if (title === DATA.papers[0].title.toLowerCase()) move('already-queued');
+        else move(title === 'arxiv:2601.01234' || addCandidates.some(paper => paper.title.toLowerCase().includes(title))
+          ? 'candidates' : 'not-found');
+      }, 450);
+    });
+    control('paper-candidates')?.addEventListener('submit', event => {
+      event.preventDefault();
+      selectedPaper = addCandidates.find(paper => paper.id === event.target.elements.paper.value);
+      move('details');
+    });
+    const pdfInput = control('paper-pdf');
+    if (pdfInput) {
+      const pick = file => {
+        if (!file || !/\.pdf$/i.test(file.name)) return;
+        selectedPaper = { title: file.name.replace(/\.pdf$/i, ''), year: 'PDF' };
+        move('details');
+      };
+      pdfInput.addEventListener('change', () => pick(pdfInput.files[0]));
+      pdfInput.parentElement.addEventListener('dragover', event => event.preventDefault());
+      pdfInput.parentElement.addEventListener('drop', event => {
+        event.preventDefault();
+        pick(event.dataTransfer.files[0]);
+      });
+    }
+    if (ctx.state.id === 'details') showAddedToast();
+    showPaperDialog();
+  }
+};
+
+SCREENS.D12 = {
+  render(ctx) {
+    const prompts = DATA.prompts.filter(prompt => ['review', 'script-writer', 'script-editor'].includes(prompt.id));
+    const versions = prompts.map(prompt => paperSelect(prompt.name, prompt.id, [
+      ['', `현재(v${prompt.currentVersion})`],
+      ...prompt.versions.filter(entry => entry.version < prompt.currentVersion)
+        .map(entry => [entry.version, `v${entry.version}`])
+    ])).join('');
+    return paperDialog('다시 만들기', `<p>${savedPaper.title}</p>
+      ${queuePaperForm(ctx, `${versions}
+        ${paperSelect('엔진', 'engine', [['', '기본값 유지'], ...DATA.engines.map(engine => [engine.id, engine.name])])}
+        ${paperSelect('목표 단계', 'goal', Object.entries(GOALS).reverse())}
+        <output id="paper-version-summary" hidden></output>`, '큐에 넣기')}`, '취소');
+  },
+  after() {
+    const form = control('paper-queue-form');
+    const summary = control('paper-version-summary');
+    form.addEventListener('change', () => {
+      const versions = [...form.querySelectorAll('select')].slice(0, 3).filter(select => select.value);
+      summary.hidden = versions.length === 0;
+      summary.textContent = versions.length
+        ? `${versions.map(select => `${select.labels[0].firstChild.textContent} v${select.value}`).join(' · ')}로 만들어요.`
+        : '';
+    });
+    showAddedToast();
+    showPaperDialog();
+  }
+};
+
+SCREENS.D13 = {
+  render(ctx) {
+    const state = ctx.state.id;
+    if (state.endsWith('-toast')) {
+      return `<div class="paper-toast">${toast(state === 'added-toast' ? '큐에 넣었어요' : '저장했어요')}</div>`;
+    }
+    const notifications = {
+      done: ['done', '논문 A 팟캐스트 준비됨', savedPaper.title, 'D6', 'episode-1'],
+      failed: ['failed', '논문 B 만들기에 실패했어요 · 대본 단계', '큐에서 자세히 볼 수 있어요.', 'D4', 'item-7'],
+      disconnected: ['warning', 'Claude Code 연결이 끊겼어요', '설정에서 연결을 확인해 주세요.', 'D9', 'connection'],
+      'usage-wait': ['clock', '사용량 한도에 닿아 21:00까지 쉬어요', '한도가 풀리면 큐를 다시 확인해요.']
+    };
+    const [glyph, title, detail, route, sub] = notifications[state] ?? notifications.done;
+    const content = `<span class="paper-progress-label">${icon(glyph)} <strong>${title}</strong></span>
+      <span class="muted">${detail}</span>`;
+    const header = `<span class="paper-notification-meta">${icon('brand')} Papercast <time datetime="17:00">17:00</time></span>`;
+    return route
+      ? `<button type="button" class="paper-notification button" data-route="${route}" data-sub="${sub}">${header}${content}</button>`
+      : `<div class="paper-notification" role="status">${header}${content}</div>`;
   }
 };
 
