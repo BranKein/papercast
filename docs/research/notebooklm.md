@@ -1,4 +1,4 @@
-# 02. NotebookLM 외부 호출 조사 (2026-12-05 기준)
+# NotebookLM 외부 호출 조사 (2026-12-05 기준)
 
 > 참고: 구글이 2026년 7월 NotebookLM 이름을 **Gemini Notebook**으로 바꿨다는 보도가 있어요.
 > 이 문서에서는 익숙한 이름 NotebookLM을 같이 씁니다.
@@ -15,7 +15,7 @@
 
 **추천: ④ `notebooklm-py`로 시작하고, ①에 팟캐스트 생성이 열리면 갈아탄다.**
 업로드 같은 부분은 지금도 ① 공식 API로 할 수 있지만, 생성은 결국 ④로 해야 해서 처음엔 ④ 하나로 통일하는 게 단순해요.
-코드는 `NotebookBackend` 인터페이스로 감싸서 나중에 백엔드만 바꾸면 되게 만들어요(03 문서).
+코드는 `NotebookBackend` 인터페이스로 감싸서 나중에 백엔드만 바꾸면 되게 만들어요([worker-pipeline](../architecture/worker-pipeline.md)).
 
 ---
 
@@ -51,7 +51,7 @@
 - 문서: https://docs.cloud.google.com/agentspace/notebooklm-enterprise/docs/podcast-api
 - 노트북 없이 텍스트 컨텍스트를 넣으면 **MP3를 돌려주는** 배치용 API. 정확히 우리 용도에 맞음.
 - 단, 문서에 **"일부 Google Cloud 고객에게만 제공"** 이라고 되어 있고 과금됨.
-- → 접근 신청이 된다면 가장 깔끔한 대안. **열린 질문으로 남김**(08 문서).
+- → 접근 신청이 된다면 가장 깔끔한 대안. **열린 질문으로 남김**([roadmap](../product/roadmap.md)).
 
 ## ④ notebooklm-py — 비공식 Python 라이브러리 ★ 추천
 

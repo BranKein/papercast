@@ -1,0 +1,81 @@
+# Papercast — 에이전트 지침
+
+Claude Code와 Codex가 함께 읽는 **단 하나의 지침 파일**이에요. `CLAUDE.md`는 이 파일을 불러오기만 해요. 규칙을 바꿀 때는 여기만 고쳐요.
+
+## 프로젝트 요약
+
+논문을 큐에 쌓아 두면 내 Mac이 주기적으로 **PDF 받기 → Claude 한국어 리뷰 → 팟캐스트 오디오(NotebookLM 또는 Codex 대본 + TTS) → 휴대폰에서 듣기**까지 해 주는 개인용 도구(사용자 1명).
+- 무거운 일(Claude·Codex·NotebookLM·TTS)은 **Mac 일꾼에서만**. 클라우드(AWS 서버리스)는 저장·조회·감시만 하고 **LLM을 부르지 않아요.**
+- 클라우드가 2시간마다 일꾼이 살아 있는지 확인하고, 늦으면 휴대폰(ntfy)에 알려요.
+- 문서 색인: [README.md](README.md). 결정: [docs/adr/](docs/adr/README.md), [docs/product/decisions.md](docs/product/decisions.md).
+
+## 저장소 구조
+
+```
+AGENTS.md / CLAUDE.md   에이전트 지침 (CLAUDE.md = @AGENTS.md)
+README.md               문서 색인
+docs/product/           PRD, 로드맵·리스크·열린 질문, 결정 기록
+docs/architecture/      전체 구조, 일꾼, 백엔드, API, 데이터 모델, 데스크톱 앱, iPhone 앱, 전달
+docs/research/          NotebookLM, 대본+TTS, 논문 탐색 조사
+docs/ops/               스케줄링, 워치독, 배포
+docs/adr/               결정 하나에 파일 하나 (NNNN-제목.md)
+docs/dev/               개발 도구 추천
+poc/                    오디오 POC (POC팀 담당, 다른 팀은 건드리지 않음)
+worker/   (예정)        Mac 일꾼 — Python 3.12 + uv
+backend/  (예정)        Lambda — Python, 인프라는 vibe-infra(Terraform)
+desktop/  (예정)        PC 앱 — Rust + GPUI
+mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometeku 구조)
+```
+
+## 구성요소별 언어와 명령
+
+코드가 생기면 각 폴더의 실제 명령으로 이 표를 고쳐요.
+
+| 구성요소 | 언어 | 확인 명령 (완료 조건) |
+|---|---|---|
+| worker, poc | Python 3.12 + uv | `uv run ruff check . && uv run pytest` |
+| backend | Python (Lambda) | `uv run ruff check . && uv run pytest` |
+| desktop | Rust + GPUI (Zed git 의존성, 커밋 고정) | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` |
+| mobile | Flutter / Dart | `flutter analyze && flutter test` |
+| docs | 마크다운 (한국어) | 상대 링크가 깨지지 않았는지 확인 |
+
+## 작업 규칙
+
+- 설명·대화·사용자용 문서는 **한국어**. 코드·식별자·커밋 키워드는 영어.
+- **커밋 메시지**: `- <keyword>: <message>` (예: `- feat: add queue claim endpoint`, `- docs: ...`). 키워드는 `feat`, `bug`, `refactor`, `chore`, `docs`, `test` 등.
+- 커밋 끝의 `Co-Authored-By` 줄은 넣어도 돼요. PR 설명에는 AI 표시 줄을 넣지 않아요.
+- 브랜치에서 일하고, `main`에는 리드가 검토 후 병합해요. 강제 push 금지. 원격 저장소는 아직 없어요.
+- 필요한 만큼만 코드를 써요(ponytail 플러그인 설치됨). 새 의존성은 꼭 필요할 때만.
+- `ANTHROPIC_API_KEY`를 실행 환경에 두지 않아요(Claude Code가 API 과금으로 바뀜).
+
+## 문서 갱신 규칙
+
+- 설계가 바뀌면 같은 커밋에서 관련 문서(`docs/architecture/…`)도 고쳐요.
+- 사용자가 새로 정한 것 → `docs/product/decisions.md`에 한 줄. 구조를 바꾸는 결정이면 `docs/adr/NNNN-제목.md`를 새로 쓰고 `docs/adr/README.md` 표에 추가. 옛 ADR은 고치지 말고 상태를 "대체됨"으로.
+- 열린 질문이 풀리면 `docs/product/roadmap.md` 3절에서 지우거나 취소선 + 결과.
+- 문서를 옮기거나 이름을 바꾸면 상대 링크와 `README.md` 색인을 같이 고쳐요.
+- 기획·명세 변경은 기획팀을 거쳐요.
+
+## Team Harness
+
+여러 세션으로 일할 때는 사용자 전역 지침(`~/.claude/CLAUDE.md`)의 **Team Harness** 절을 따라요.
+- 매니저 1명 + 분야별 리드(기획·디자인·개발·검증 등, 필요할 때만 만듦) + 이슈별 워크트리 서브세션.
+- 리드는 Claude, 구현은 기본으로 Codex(`/codex:rescue`). Codex 브리프에는 7항목(이슈·목표, 파일 경로, 따를 패턴 file:line, 건드리면 안 되는 것, 완료 명령, 커밋 규칙, 막히면 멈추고 보고)을 꼭 넣어요.
+- 리드는 자기 워크트리에 `TEAM_STATUS.md`(커밋하지 않음)를 두고, 매니저는 `MANAGER_NOTES.md`(커밋하지 않음)를 둬요.
+- 사용자 결정이 필요하면 바로 질문 카드로, 한 카드에 한 질문, 내용을 말로 설명해요.
+
+## 사용량 한도
+
+- 큰 단계 전에 확인: Claude `node ~/.claude/scripts/claude-usage.mjs --json`, Codex `node ~/.claude/scripts/codex-usage.mjs --json`.
+- 일 배분과 한도별 대응(Claude 높음 → 리뷰도 Codex로, Codex 높음 → Claude 서브세션, 둘 다 높음 → 커밋·노트 갱신 후 멈춤)은 Team Harness 절을 따라요.
+- 이 프로젝트의 주간 상한은 아직 정하지 않았어요. 사용자가 정하면 여기에 적어요.
+
+## 하지 말 것
+
+- 다른 팀·세션이 맡은 폴더를 고치기 (특히 `poc/`는 POC팀만).
+- 같은 파일을 두 세션이 동시에 고치기.
+- 클라우드 코드에서 LLM(Claude·Codex·Gemini 등) 부르기.
+- 원격 저장소 만들기, push, 배포, AWS 리소스 직접 변경(변경은 vibe-infra Terraform으로), 계정·결제·비밀 키 입력 — 사용자 몫.
+- 비밀 값(토큰, ntfy 토픽, Google 클라이언트 비밀, 쿠키) 커밋. `.gitignore`의 `library/`, `*.pdf`, `poc/inputs/`, `poc/out/`를 지켜요.
+- 연구 노트(`research/`)를 클라우드에 올리기.
+- 사용자가 안 정한 것을 정한 것처럼 문서에 쓰기 — "제안" 또는 "미정"으로 표시.

@@ -1,4 +1,4 @@
-# 08. 로드맵·리스크·결정할 것
+# 로드맵·리스크·열린 질문
 
 ## 1. 단계별 계획
 
@@ -10,7 +10,7 @@
 - [ ] 5시간 안에 몇 편까지 되는지 쿼터 체감 측정
 - [ ] `claude -p`로 리뷰 1편 생성, 기존 claude.ai 프로젝트 결과와 품질 비교, 사용량 확인
 
-- [ ] 같은 논문으로 **대본(Codex) + Qwen3-TTS 로컬**, **같은 대본 + Gemini TTS** 오디오도 만들어 NotebookLM과 나란히 들어 보기 (09 문서)
+- [ ] 같은 논문으로 **대본(Codex) + Qwen3-TTS 로컬**, **같은 대본 + Gemini TTS** 오디오도 만들어 NotebookLM과 나란히 들어 보기 ([audio-script-tts](../research/audio-script-tts.md))
 - [ ] `codex exec`가 PDF를 직접 읽는지, 아니면 `pdftotext` 텍스트를 넘겨야 하는지 확인
 
 ### 1단계 — MVP 파이프라인 (1주)
@@ -24,17 +24,23 @@
 - 아침 추천 요약 알림, 👍/👎 피드백
 - launchd로 트리거 이전
 
-### 3단계 — 플랫폼 (2~3주, 10 문서)
-- vibe-coding-playground로 이전: `ideas/papercast.md`, 저장소 `vibe-papercast`, vibe-infra 스택 2개
-- API(Lambda + DynamoDB + S3) + Google 로그인, Mac 일꾼이 클라우드 큐를 따르도록 전환
-- 웹: 추천 카드 + 오른쪽 큐 사이드바(끌어 놓기, PDF 끌어 올리기), 에피소드 플레이어·대본 보기
+### 3단계 — 백엔드 + 워치독 (1~2주, [overview](../architecture/overview.md))
+- API(Lambda(Python) + DynamoDB + S3) + Google 로그인, Mac 일꾼이 클라우드 큐를 따르도록 전환
+- 일꾼 하트비트 + **2시간 워치독**(EventBridge Scheduler → Lambda → ntfy) ([watchdog](../ops/watchdog.md))
 - 개인 RSS 피드
-- 품질 자동 점검, 주간 리포트
+- vibe-coding-playground 연결: `ideas/papercast.md`(2026-12-05 작성), 저장소·vibe-infra 스택은 사용자가 정한 뒤
 
-### 3.5단계 — 휴대폰 앱 (필요할 때)
-- Expo 앱: 백그라운드 재생, 대본 보며 듣기, 오프라인 다운로드, 푸시
+### 4단계 — PC 데스크톱 앱 (2~3주, [desktop-app](../architecture/desktop-app.md))
+- 첫 1~2일 GPUI 스파이크(카드 → 큐 끌기, Finder PDF 끌어 놓기, 키체인). 막히면 Tauri 2 / egui
+- 추천 카드 + 오른쪽 큐 사이드바, 에피소드 플레이어·대본 보기, 설정·일꾼 상태
 
-### 4단계 — 공식 API 전환 (구글 발표 시)
+### 5단계 — iPhone 앱 (2주, [mobile-app](../architecture/mobile-app.md))
+- Flutter(yometeku 구조): 백그라운드 재생, 대본 보며 듣기, 오프라인 다운로드, 큐 보기
+- 유료 Apple Developer 계정이 생기면 FCM→APNs 앱 푸시로 ntfy 대체
+
+### (나중) 웹, 품질 자동 점검, 주간 리포트
+
+### 수시 — 공식 API 전환 (구글 발표 시)
 - Gemini Notebook API에 "Generating artifacts"가 열리면 `GeminiNotebookApiBackend` 구현, 업로드부터 단계적으로 이전
 
 ## 2. 리스크
@@ -52,6 +58,9 @@
 | 대본+TTS 품질이 NotebookLM보다 떨어짐 | 높음 | 중 | 편집 패스, few-shot 예시, 클라우드 TTS 비교, 평점으로 계속 조정 |
 | 로컬 TTS의 한국어 발음(영어 용어) 문제 | 중 | 중 | `tts_text`에 한글 발음 표기, 용어 사전 |
 | 클라우드 API 공개 노출 | 낮음 | 높음 | Google ID 토큰 + 허용 이메일 목록, 오디오는 서명 URL, RSS는 추측 불가능한 토큰 주소 |
+| GPUI가 1.0 전이라 깨지거나 AI가 코드를 잘 못 씀 | 중~높 | 중 | 커밋 고정, 스파이크 먼저, 막히면 Tauri 2 / egui ([desktop-app](../architecture/desktop-app.md)) |
+| 워치독 알림이 너무 시끄러움 | 중 | 낮음 | 중복 방지·12시간 재알림·조용한 시간·쿼터 대기 예외 ([watchdog](../ops/watchdog.md)) |
+| 공개 ntfy 토픽 이름이 새면 알림이 보임 | 낮음 | 낮음 | 추측 불가능한 토픽, 알림에 비밀 값 안 넣기, 필요하면 접근 토큰 |
 
 ## 3. 결정할 것 (열린 질문)
 
@@ -63,9 +72,11 @@
 6. 알림 채널: ntfy vs Telegram
 7. `research/` 폴더에 넣을 연구 자료의 범위 (초안·노트를 Claude에게 보여 줘도 되는지)
 8. (선택) Google Cloud Podcast API 접근 신청을 해 볼지 — 되면 가장 안정적인 대안
-9. 구현을 시작할 때 Team Harness(팀 리드 세션 분리)와 ponytail 플러그인을 이 프로젝트에 쓸지
+9. ~~Team Harness와 ponytail을 쓸지~~ → 둘 다 씀 (2026-12-05)
 10. 기본 오디오 방식: NotebookLM vs 대본+로컬 TTS vs 대본+클라우드 TTS (0단계 비교 후)
 11. 클라우드 TTS에 돈을 쓸지(한 편 수백 원~천 원), 로컬만 쓸지
-12. 클라우드 백엔드: 서버리스(추천) vs EC2
-13. vibe-coding-playground로 옮길 시점과 저장소 이름(`vibe-papercast`), 서비스를 나 혼자만 쓸지
-14. 휴대폰: 개인 RSS + 웹으로 시작할지, 처음부터 Expo 앱을 만들지
+12. ~~클라우드 백엔드~~ → AWS 서버리스 ([ADR 0004](../adr/0004-aws-serverless-backend.md))
+13. 코드 저장소를 지금 `~/papercast`에 둘지, `vibe-papercast`로 만들어 vibe-coding-playground 서브모듈로 연결할지 (아이디어 문서는 2026-12-05에 씀)
+14. ~~휴대폰 앱~~ → Flutter, iPhone만 ([ADR 0003](../adr/0003-flutter-ios-app.md)). 워치독 알림은 ntfy 먼저 (2026-12-05)
+15. 유료 Apple Developer 계정($99/년)을 만들지 — 앱 푸시·TestFlight에 필요
+16. 웹 화면을 언제 만들지 (지금은 낮은 우선순위)
