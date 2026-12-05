@@ -36,3 +36,5 @@
 | 2026-12-06 | 회원 등급 Free / Plus / Pro: Free 하루 1편, 위 등급은 더 많이(예: 4편), 저장 용량도 등급별(값은 제안). **결제는 지금 없음**, 운영자가 Google 이메일 기준으로 수동 부여(가입 전 이메일도 미리 지정) | [membership](membership.md), [ADR 0014](../adr/0014-open-signup-and-tiers.md) |
 | 2026-12-06 | 운영자용 회원 관리(목록·찾기·초대·등급 변경·사용량·정지·새 가입 막기), 관리자 권한·감사 로그 | [membership](membership.md) 4절, [security](../architecture/security.md) 4.9 |
 | 2026-12-06 | 지금은 **Pro 사용자 한 명** 기준으로 개발·테스트, 등급 한도 적용과 관리 도구는 자리만 잡고 배포 때 구현 | [membership](membership.md) 5절 |
+| 2026-12-06 | 하루 편수 한도는 **오디오(에피소드) 업로드에만**. 리뷰만·대본까지만인 논문은 세지 않음 | [membership](membership.md) 2절, [scheduling](../ops/scheduling.md) 2절 |
+| 2026-12-06 | 운영자 회원 관리 도구는 **별도 관리 웹**(운영자 전용, 관리자 역할 + 감사 로그). CLI는 만들지 않음 | [membership](membership.md) 4절, [ADR 0014](../adr/0014-open-signup-and-tiers.md) |

@@ -93,5 +93,5 @@
 20. 남에게 나눠 줄 때 운영자가 리뷰·오디오를 볼 수 있다는 점을 받아들일지, 종단 암호화를 할지 ([security](../architecture/security.md) 7절)
 21. ~~앞 단계 시점~~ → 별도 레인 없이 6시간 tick에서 이어서, 수동 실행은 유지 (2026-12-06). ([worker-pipeline](../architecture/worker-pipeline.md) 3.3)
 22. 남에게 줄 Mac 앱의 서명·공증(유료 Apple Developer 계정, 15번과 같은 계정)
-23. 등급 값(하루 편수·저장 용량·보관 기간)과 "리뷰만" 논문을 하루 편수에서 덜 셀지 ([membership](membership.md) 2절)
-24. 관리 도구를 CLI로 시작할지, 처음부터 작은 관리 웹으로 할지 ([membership](membership.md) 4절)
+23. ~~"리뷰만"을 하루 편수에서 덜 셀지~~ → 리뷰·대본만은 안 셈, 하루 한도는 오디오 업로드에만 (2026-12-06). 등급별 정확한 값은 아직 제안 ([membership](membership.md) 2절)
+24. ~~관리 도구 형태~~ → 운영자 전용 관리 웹 (2026-12-06). 배포 위치는 같은 스택 안 추가(A안) 제안 ([membership](membership.md) 4.1)
