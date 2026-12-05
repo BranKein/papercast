@@ -220,6 +220,46 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 }
 #dock :focus-visible { outline-color: var(--dock-focus); }
 /* ==== SCREEN: D0–D13, M1–M7 ==== */
+/* ==== D2 RECOMMENDATIONS ==== */
+.d2 { display: grid; gap: 16px; }
+.d2 header p, .d2 section p { margin-top: 6px; }
+.d2 a { color: var(--accent); text-underline-offset: 3px; }
+.d2-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.d2 [aria-pressed="true"] { background: var(--selection); font-weight: 700; border-color: var(--accent); }
+#d2-search {
+  width: min(100%, 320px); padding: 6px 9px; border: 1px solid var(--off);
+  border-radius: 6px; background: var(--bg);
+}
+#d2-search::placeholder { color: var(--text-2); }
+#d2-toast:empty { display: none; }
+.d2-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; align-items: start; }
+.d2-card { display: grid; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.d2-card h2 { line-height: 1.35; min-height: 2.7em; }
+.d2-card h2 a {
+  color: var(--text); text-decoration: none; display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.d2-card h2 a:hover { text-decoration: underline; }
+.d2-card .button { font-size: 12px; }
+.d2 .popover { position: fixed; inset: auto; margin: 0; }
+@media (max-width: 800px) { .d2-card h2 { min-height: 0; } }
+.d2-meta, .d2-queue-status { font-size: 12px; color: var(--text-2); }
+.d2-card .d2-meta, .d2-reason { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d2-queue-status { flex-basis: 100%; order: 1; }
+.d2-dragging { opacity: .82; }
+.d2-empty { display: grid; justify-items: start; gap: 12px; padding-block: 24px; border-top: 1px solid var(--line); }
+.d2-refresh { padding-bottom: 8px; border-bottom: 3px solid var(--line); position: relative; }
+.d2-refresh::after {
+  position: absolute; content: ''; bottom: -3px; left: 0; width: 25%; height: 3px;
+  background: var(--running); animation: d2-progress 1.8s ease-in-out 3 alternate;
+}
+@keyframes d2-progress { to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .d2-refresh::after { animation: none; } }
+.d2-detail { max-width: 70ch; }
+.d2-detail ul { margin: 6px 0 0; padding-left: 20px; }
+.d2-detail li + li { margin-top: 6px; }
+@media (max-width: 1100px) { .d2-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); } }
+@media (max-width: 800px) { .d2-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -707,6 +747,223 @@ SCREENS.D1 = {
   }
 };
 
+// ==== SCREEN: D2 ====
+const recommendationFilters = ['전체', '내 연구', '인용 따라가기', '비슷한 논문', '새 논문', '탐험'];
+const recommendationNotes = [
+  [1, '비동기 센서 융합 연구와 연결돼요', '성긴 릴레이 그래프에서 센서가 서로 다른 시각에 보낸 관측값을 합치는 방법을 살펴봐요.'],
+  [2, '다국어 검색 논문의 인용을 따라 찾았어요', '반사실적 각주를 붙인 문서로 검색 점수가 근거 변화에 반응하는지 측정해요.'],
+  [3, '압축 메모리 논문처럼 계산량을 줄여요', '반복되는 접두사를 재사용해 정해진 계산 예산 안에서 출력을 생성해요.'],
+  [5, '그래프 분석을 해안선 관측에 적용한 사례예요', '잡음이 섞인 해안선 관측으로 조수 경계를 추정하고 관측 오차의 영향을 비교해요.'],
+  [1, '그래프의 국소 갱신 연구와 연결돼요', '간선이 바뀔 때 그래프 색을 국소적으로 수정하고 인증서로 결과를 확인해요.'],
+  [3, '다국어 노트 논문과 비교 방식이 비슷해요', '대화 기록을 압축할 때 보존된 정보가 시간이 지나며 어떻게 달라지는지 측정해요.'],
+  [5, '센서 융합에 열 정보를 활용하는 사례예요', '조도가 낮은 장면을 재구성할 때 열 관측을 사전 정보로 사용하는 방법을 비교해요.'],
+  [4, '근거를 이용한 라벨 교정 분야의 올해 논문이에요', '근거를 순서대로 배열해 신뢰도가 낮은 라벨을 고치는 절차를 평가해요.'],
+  [2, '각주 검색 논문의 인용을 따라 찾았어요', '인용을 반복해서 찾는 과정에서 추가 검색을 멈출 조건을 비교해요.'],
+  [4, '스트림 요약 자료구조 분야의 올해 논문이에요', '오래 이어지는 데이터 스트림의 빈도를 작은 요약 자료구조로 추정해요.'],
+  [5, '비동기 정렬을 오디오에 적용한 사례예요', '패킷이 빠진 오디오 스트림을 대략적으로 정렬하는 방법을 평가해요.'],
+  [3, '각주 논문과 검색 평가 방식이 비슷해요', '언어가 다른 연구 노트를 공통 기준점으로 연결해 검색 결과의 순위를 매겨요.'],
+  [1, '늦게 도착하는 관측을 분석하는 연구와 연결돼요', '정답 피드백이 늦게 도착할 때 라벨 분포가 달라지는 시점을 탐지해요.'],
+  [2, '센서 융합 논문의 인용을 따라 찾았어요', '서로 다른 시계를 쓰는 노드에서 시각 오차의 상한을 고려해 표본을 모아요.']
+];
+const recommendations = DATA.papers.map((paper, index) => {
+  const [strategy, reason, abstract] = recommendationNotes[index];
+  return { ...paper, strategy, reason, abstract };
+});
+const hiddenRecommendations = new Set();
+const queuedRecommendations = new Map();
+let recommendationFilter = 0;
+let recommendationSearch = '';
+let lastRecommendationState = '';
+let emptyFilterDemo = false;
+
+function recommendationUrl(id) {
+  return `#D2/${id ? 'detail' : 'normal'}/${app.theme}${id ? '/' + id : ''}`;
+}
+
+function recommendationMeta(paper) {
+  return [paper.authors.join(', '), paper.venue, paper.year].join(' · ');
+}
+
+function recommendationQueue(paper, ctx, detail = false) {
+  const item = DATA.queue.find(item => item.paperId === paper.id);
+  const label = detail ? '+큐 ▾ 목표 단계' : '+큐';
+  const locked = ctx.global.offline || ctx.global.sessionExpired;
+  const status = item ? `큐 ${item.order}번째` :
+    queuedRecommendations.has(paper.id) ? `큐에 넣음 · ${GOALS[queuedRecommendations.get(paper.id)]}` : '';
+  if (locked || status) {
+    return button(label, { disabled: true }) + (status ? `<span class="d2-queue-status">${status}</span>` : '');
+  }
+  return popover(`d2-goal-${paper.id}`, label, `<p>목표 단계 · 기본값은 팟캐스트까지</p>
+    <div class="d2-actions">${Object.entries(GOALS).map(([goal, name]) =>
+      button(name, { attributes: `data-d2-goal="${goal}" data-paper="${paper.id}"` })).join('')}</div>`);
+}
+
+function recommendationCards(ctx) {
+  if (ctx.global.loading) return `<div class="d2-grid" aria-busy="true">${skeleton().repeat(6)}</div>`;
+  if (ctx.state.id === 'empty') {
+    return `<div class="d2-empty"><p>아직 추천이 없어요. 설정 &gt; 추천에서 키워드를 넣거나, 논문을 몇 편 넣으면 비슷한 논문을 찾아요.</p>
+      <div class="d2-actions">${button('설정 &gt; 추천으로 가기', { attributes: 'data-route="D9" data-sub="recommendations"' })}
+      ${button('논문 넣기', { disabled: ctx.global.offline || ctx.global.sessionExpired, attributes: 'data-route="D11"' })}</div></div>`;
+  }
+  const search = recommendationSearch.trim().toLowerCase();
+  const visible = recommendations.filter(paper => !hiddenRecommendations.has(paper.id) &&
+    !(ctx.state.id === 'empty-filter' && emptyFilterDemo) &&
+    (!recommendationFilter || paper.strategy === recommendationFilter) &&
+    `${paper.title} ${paper.authors.join(' ')}`.toLowerCase().includes(search));
+  if (!visible.length) {
+    return `<div class="d2-empty"><p>${recommendationFilter || search ? '이 필터에 맞는 추천이 없어요' : '표시할 추천이 없어요'}</p>
+      ${recommendationFilter || search ? button('필터 풀기', { attributes: 'data-d2-reset' }) : ''}</div>`;
+  }
+  if (ctx.state.id === 'dragging') {
+    const dragged = visible.findIndex(paper => paper.id === 'paper-11');
+    if (dragged > 0) visible.unshift(...visible.splice(dragged, 1));
+  }
+  return `<div class="d2-grid">${visible.map(paper => `<article class="d2-card ${ctx.state.id === 'dragging' && paper.id === 'paper-11' ? 'd2-dragging' : ''}">
+      <h2><a href="${recommendationUrl(paper.id)}">${paper.title}</a></h2>
+      <p class="d2-reason" title="${paper.reason}">${paper.reason}</p>
+      <p class="d2-meta" title="${recommendationMeta(paper)}">${recommendationMeta(paper)}</p>
+      <div class="d2-strategy">${badge(recommendationFilters[paper.strategy], 'todo', 'search')}</div>
+      <div class="d2-actions">
+        ${button('초록', { attributes: `aria-expanded="false" aria-controls="d2-abstract-${paper.id}" data-d2-abstract` })}
+        ${recommendationQueue(paper, ctx)}
+        ${button(`${icon('failed')} 관심 없음`, { attributes: `data-d2-hide="${paper.id}"` })}
+      </div>
+      <p class="d2-abstract" id="d2-abstract-${paper.id}" hidden>${paper.abstract}</p>
+    </article>`).join('')}</div>`;
+}
+
+SCREENS.D2 = {
+  render(ctx) {
+    const enteringEmptyFilter = ctx.state.id === 'empty-filter' && lastRecommendationState !== 'empty-filter';
+    if (ctx.state.id !== 'empty-filter' && emptyFilterDemo) {
+      recommendationFilter = 0;
+      emptyFilterDemo = false;
+    }
+    lastRecommendationState = ctx.state.id;
+    if (enteringEmptyFilter) {
+      recommendationFilter = 5;
+      recommendationSearch = '';
+      emptyFilterDemo = true;
+    }
+    if (ctx.global.loading) ctx.notices = ctx.notices.replace(skeleton(), '');
+    const { id: state } = ctx.state;
+    const offline = ctx.global.offline ?
+      '<p class="muted">오프라인이라 지금은 큐를 바꿀 수 없어요</p>' : '';
+    const paper = recommendations.find(entry => entry.id === app.sub) ?? recommendations[10];
+    if ((state === 'detail' || app.sub) && !ctx.global.loading) {
+      const related = recommendations.filter(entry => entry.id !== paper.id)
+        .sort((a, b) => Number(b.strategy === paper.strategy) - Number(a.strategy === paper.strategy)).slice(0, 3);
+      return `<article class="d2 d2-detail">
+        <a href="${recommendationUrl()}">← 돌아가기</a>
+        <h1>${paper.title}</h1><p class="d2-meta">${recommendationMeta(paper)}</p>
+        <div id="d2-results" class="d2-actions">${recommendationQueue(paper, ctx, true)}
+          <a href="#" data-d2-placeholder>arXiv</a><a href="#" data-d2-placeholder>DOI</a></div>
+        ${offline}<div id="d2-toast"></div>
+        <section><h2>초록</h2><p>${paper.abstract}</p></section>
+        <section><h2>추천 이유</h2><p>${paper.reason}. ${paper.abstract}</p></section>
+        <section><h2>관련 논문</h2><ul>${related.map(entry =>
+          `<li><a href="${recommendationUrl(entry.id)}">${entry.title}</a></li>`).join('')}</ul></section>
+      </article>`;
+    }
+    const failed = state === 'refresh-failed';
+    const refreshTime = failed ? '2026-12-05T14:02:00+09:00' : DATA.devices[1].lastSeen;
+    return `<section class="d2">
+      <header><h1>추천</h1><p class="muted">${state === 'empty' ? '오늘 추천 0편' :
+        `${failed ? '어제' : '오늘'} 추천 ${recommendations.length}편 · ${failed ? '어제 ' : ''}${ago(refreshTime)} 갱신`}</p></header>
+      ${state === 'refreshing' ? '<div class="d2-refresh" role="status">오늘 추천 고르는 중(랭킹: Claude)</div>' : ''}
+      ${failed ? `<div class="banner d2-actions" role="status">${icon('warning')}추천을 새로 못 받았어요(어제 것) · 이유: 백엔드에 닿지 않았어요
+        ${button('다시 시도', { attributes: 'data-d2-retry', disabled: ctx.global.offline })}</div>` : ''}
+      ${offline}
+      <div class="d2-actions" role="group" aria-label="전략 필터">${recommendationFilters.map((name, index) =>
+        button(name, { attributes: `data-d2-filter="${index}" aria-pressed="${recommendationFilter === index}"` })).join('')}</div>
+      <input id="d2-search" type="search" placeholder="제목·저자로 찾기" aria-label="추천 검색">
+      <div id="d2-toast"></div>
+      <div id="d2-results">${recommendationCards(ctx)}</div>
+    </section>`;
+  },
+  after(ctx) {
+    const panel = viewport.querySelector('.d2');
+    const results = control('d2-results');
+    const search = control('d2-search');
+    if (search) search.value = recommendationSearch;
+    const update = () => {
+      if (search) {
+        results.innerHTML = recommendationCards(ctx);
+        panel.querySelectorAll('[data-d2-filter]').forEach(chip => {
+          chip.setAttribute('aria-pressed', String(Number(chip.dataset.d2Filter) === recommendationFilter));
+        });
+      } else {
+        render();
+      }
+    };
+    search?.addEventListener('input', () => {
+      emptyFilterDemo = false;
+      recommendationSearch = search.value;
+      update();
+    });
+    const add = (id, goal) => {
+      if (!panel.isConnected || !control(`d2-goal-${id}`)?.matches(':popover-open')) return;
+      queuedRecommendations.set(id, goal);
+      update();
+      control('d2-toast').innerHTML = toast('큐에 넣었어요 · 다음 실행 19:00 예상');
+      focusResults();
+    };
+    const focusResults = () => {
+      const target = control('d2-results');
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+    };
+    results.addEventListener('toggle', event => {
+      if (!event.target.matches('.popover') || event.newState !== 'open') return;
+      const popup = event.target;
+      const anchor = panel.querySelector(`[popovertarget="${popup.id}"]`).getBoundingClientRect();
+      popup.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - popup.offsetWidth - 8))}px`;
+      popup.style.top = `${Math.max(8, anchor.bottom + popup.offsetHeight + 8 < innerHeight
+        ? anchor.bottom + 6 : anchor.top - popup.offsetHeight - 6)}px`;
+      const timer = setTimeout(() => add(popup.id.slice('d2-goal-'.length), 'audio'), 3000);
+      popup.addEventListener('beforetoggle', () => clearTimeout(timer), { once: true });
+    }, true);
+    panel.addEventListener('click', event => {
+      const trigger = event.target.closest('button, [data-d2-placeholder]');
+      if (!trigger) return;
+      const { d2Filter, d2Abstract, d2Hide, d2Undo, d2Goal, paper } = trigger.dataset;
+      if (d2Filter !== undefined) {
+        emptyFilterDemo = false;
+        recommendationFilter = Number(d2Filter);
+        update();
+      } else if (trigger.hasAttribute('data-d2-reset')) {
+        emptyFilterDemo = false;
+        recommendationFilter = 0;
+        recommendationSearch = search.value = '';
+        update();
+        panel.querySelector('[data-d2-filter="0"]').focus();
+      } else if (d2Abstract !== undefined) {
+        const abstract = control(trigger.getAttribute('aria-controls'));
+        abstract.hidden = !abstract.hidden;
+        trigger.setAttribute('aria-expanded', String(!abstract.hidden));
+      } else if (d2Hide) {
+        hiddenRecommendations.add(d2Hide);
+        update();
+        control('d2-toast').innerHTML = toast('관심 없음으로 표시했어요 · ' +
+          button('되돌리기', { attributes: `data-d2-undo="${d2Hide}"` }));
+        panel.querySelector('[data-d2-undo]').focus();
+      } else if (d2Undo) {
+        hiddenRecommendations.delete(d2Undo);
+        control('d2-toast').textContent = '';
+        update();
+        panel.querySelector(`[data-d2-hide="${d2Undo}"]`)?.focus();
+      } else if (d2Goal) {
+        add(paper, d2Goal);
+      } else if (trigger.hasAttribute('data-d2-retry')) {
+        app.state = 'refreshing';
+        writeHash();
+      } else if (trigger.hasAttribute('data-d2-placeholder')) {
+        event.preventDefault();
+      }
+    });
+  }
+};
+
 // ==== SCREEN: D3 ====
 function queueSidebar(ctx) {
   const state = ctx.screen.id === 'D3' ? ctx.state.id : '';
@@ -721,6 +978,7 @@ function queueSidebar(ctx) {
       group: 'next', lane: 'manual', status: 'uploading', goal: 'audio' });
   }
   const featured = items.find(item => item.status === (limit ? 'audio-queued' : state));
+  const recommendationDrop = ctx.screen.id === 'D2' && ctx.state.id === 'dragging';
   const dropMessage = {
     'drop-target': '여기에 놓으세요',
     'invalid-file': 'PDF만 넣을 수 있어요',
@@ -796,7 +1054,8 @@ function queueSidebar(ctx) {
           ${group === 'next' ? lanes.map(([lane, name]) => {
             const entries = members.filter(item => item.lane === lane);
             return `<details class="queue-lane" open><summary>${lane === 'pinned' ? icon('pin') : ''}${name}
-              <span class="queue-count">${entries.length}편</span></summary>${entries.map(row).join('')}</details>`;
+              <span class="queue-count">${entries.length}편</span></summary>${recommendationDrop && lane === 'manual' ? '<p class="queue-drop active">여기에 놓으면 3번째로 들어가요</p>' : ''}
+              ${entries.map(row).join('')}</details>`;
           }).join('') : members.map(row).join('')}
         </details>`;
       }).join('')}
