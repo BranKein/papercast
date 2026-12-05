@@ -39,6 +39,6 @@ papercast/
 | 구성요소 | 배포 방법 |
 |---|---|
 | backend | vibe-infra Terraform 스택 + `v*` 태그 push 시 GitHub Actions가 Lambda 코드 배포 (vibe-coding-playground `docs/deploy.md` 방식) |
-| worker | Mac에서 `uv sync` 후 launchd 등록 (또는 Claude Desktop 예약 작업), 버전은 하트비트로 보고 |
-| desktop | `cargo bundle` 등으로 `.app` 빌드, 혼자 쓰니 서명 없이 로컬 설치로 시작 (공증은 필요할 때) |
+| worker | 4단계부터 데스크톱 앱에 들어가 앱이 실행. 그 전엔 Mac에서 `uv sync` 후 launchd 등록(또는 Claude Desktop 예약 작업). 버전은 하트비트로 보고 |
+| desktop | `cargo bundle` 등으로 `.app` 빌드, 안에 `uv`·일꾼 wheel을 같이 넣음([runner](../architecture/runner.md) 5절). 혼자 쓸 때는 서명 없이 로컬 설치, 남에게 줄 때는 Developer ID 서명·공증 |
 | mobile | Xcode로 내 iPhone에 직접 설치(무료 계정은 7일마다 다시 설치) → 유료 개발자 계정이 생기면 TestFlight |

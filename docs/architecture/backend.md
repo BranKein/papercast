@@ -15,17 +15,15 @@
 
 결정 기록: [ADR 0004](../adr/0004-aws-serverless-backend.md). Lambda는 일꾼과 같은 **Python**으로 써서 데이터 모델 코드를 같이 써요.
 
-## 2. 로그인 (Google)
+## 2. 로그인과 토큰
 
-- 데스크톱 앱·iPhone 앱(나중엔 웹): Google 로그인으로 **ID 토큰**을 받아요.
-  - 데스크톱(GPUI): 시스템 브라우저를 열고 `127.0.0.1` 임시 포트로 돌려받는 OAuth 루프백 + PKCE (Google "데스크톱 앱" 클라이언트). 새로 고침 토큰은 macOS 키체인에.
-  - iPhone(Flutter): `google_sign_in` 패키지, iOS 클라이언트 ID.
-- API: Lambda authorizer가 Google 공개키로 토큰을 검증하고, **허용 이메일 목록**(처음엔 나 한 명)에 있는지 확인해요.
-  - Cognito까지 쓸 필요는 없어요. 사용자가 늘면 그때 붙여요.
-- warehouse-tycoon에서 이미 Google OAuth 클라이언트를 만들고 동의 화면을 게시한 경험이 있어서, 같은 Google Cloud 프로젝트에 **데스크톱 클라이언트 ID와 iOS 클라이언트 ID**(웹은 나중에)를 추가하면 돼요.
-- Mac 일꾼은 사람 로그인 대신 **일꾼 전용 토큰**(SSM에 저장, Mac에서는 키체인)으로 인증해요.
+2026-12-06: 여러 사용자에게 나눠 줄 수 있게 **Google 로그인 위에 자체 토큰**을 얹어요([ADR 0008](../adr/0008-multi-user-and-own-tokens.md)). 자세히는 [security](security.md) 4절.
 
-결정 기록: [ADR 0005](../adr/0005-google-login.md).
+- 데스크톱(GPUI): 시스템 브라우저 + `127.0.0.1` 루프백 OAuth(PKCE, Google "데스크톱 앱" 클라이언트). iPhone(Flutter): `google_sign_in`, iOS 클라이언트 ID.
+- 앱이 받은 Google ID 토큰을 `POST /auth/google`로 한 번 보내면, 백엔드가 검증(서명·`aud`·만료·`email_verified`)하고 **초대 목록**([ADR 0005](../adr/0005-google-login.md)의 허용 목록)을 확인한 뒤 자체 access(15분) + refresh(30일, 회전)를 줘요.
+- Lambda authorizer는 자체 JWT(KMS 비대칭 키 서명)만 검증해요. Cognito는 아직 안 써요.
+- Mac 일꾼은 **기기 등록**으로 받은 기기 비밀(키체인)로 짧은 기기 access를 받아요. 기기는 설정에서 폐기할 수 있어요.
+- warehouse-tycoon의 Google Cloud 프로젝트에 데스크톱·iOS 클라이언트 ID를 추가해요.
 
 ## 3. 워치독 (2시간마다)
 

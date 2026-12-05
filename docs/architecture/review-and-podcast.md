@@ -1,13 +1,14 @@
 # 리뷰 생성과 팟캐스트 만들기
 
 > 아래 `prompts/*.md`는 **기본값**이에요. 플랫폼 단계부터 프롬프트의 원본은 백엔드에 버전으로 저장되고 앱에서 고쳐요([prompts](prompts.md)).
+> 2026-12-06: 리뷰도 **Claude 또는 Codex**로 돌 수 있어요(엔진은 설정, [engines](engines.md)). 리뷰 프롬프트는 사용자 지침 `review`와 자동화 규칙 `review_rules`로 나눠요([prompts](prompts.md) 1.1).
 
-## 1. Claude 리뷰 (Reviewer)
+## 1. 리뷰 (Reviewer)
 
 ### 기존 리뷰 프로젝트 옮겨 오기
-- claude.ai 논문 리뷰 프로젝트의 **지침(Project instructions)** 과 참고 파일을 `prompts/review.md`로 그대로 복사해 와요.
+- claude.ai 논문 리뷰 프로젝트의 **지침(Project instructions)** 을 `worker/prompts/review.md`에 사용자가 직접 붙여 넣어요(진행 중). 이 파일이 `review` 프롬프트의 처음 값이에요.
   지금 결과물과 같은 품질을 유지하는 게 첫째 목표.
-- 거기에 자동화용 규칙 몇 가지만 덧붙임:
+- 자동화용 규칙은 사용자 지침에 섞지 않고 `review_rules`(감싸는 틀)에 둬요:
   - 출력은 정해진 마크다운 형식 하나만 (인사말·질문 없이)
   - 맨 끝에 **"더 읽을거리"** 섹션: 이 논문을 이해하는 데 중요한 선행 논문, 후속으로 볼 만한 논문 (제목 + arXiv/DOI) → 추천 엔진이 씀
   - `research/` 요약이 있으면 **"내 연구와의 연결점"** 섹션 추가
@@ -27,17 +28,19 @@
 ```
 
 ### 실행
-```bash
-claude -p "$(cat prompts/review.md)
 
-논문 PDF: library/<key>/paper.pdf
-연구 프로필: data/research_profile.md
-결과를 library/<key>/review.md 에 저장해." \
-  --allowedTools "Read,Write" --model <config의 모델>
+일꾼의 엔진 어댑터가 작업 폴더(`paper.pdf`, `paper.txt`, `research_profile.md`)에서 실행하고 표준 출력으로 받아요. 권한 제한은 [security](security.md) 3.1.
+```bash
+# Claude (예)
+claude -p "<review_rules에 review·논문 텍스트를 채운 프롬프트>" \
+  --allowedTools "Read" --model <설정의 모델> --output-format text
+# Codex (예)
+codex exec --sandbox read-only -C <작업 폴더> -m <설정의 모델> \
+  --output-last-message review.out "<같은 프롬프트>"
 ```
 - PDF는 Claude Code의 Read 도구가 페이지 단위로 읽음 (긴 논문은 20쪽씩 나눠 읽음)
-- 모델: 품질 우선이면 Opus, 사용량 아끼려면 Sonnet → `config.toml`에서 선택. 한 달쯤 둘 다 써 보고 결정
-- 완료 확인: 파일 존재 + 필수 섹션 헤더가 다 있는지 검사, 없으면 1회 재시도
+- 엔진·모델: 설정 > 엔진에서 단계마다 선택(품질이면 Opus, 사용량이면 Sonnet, 또는 Codex). 한 달쯤 같은 논문으로 비교해 보고 결정
+- 완료 확인: 필수 섹션 헤더가 다 있는지 검사, 없으면 같은 엔진 1회 → 폴백 엔진 1회 ([engines](engines.md) 5절)
 
 ## 2. NotebookLM 팟캐스트
 

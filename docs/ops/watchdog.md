@@ -2,6 +2,8 @@
 
 Mac이 잠들거나 꺼지거나 NotebookLM 로그인이 풀리면 일꾼은 조용히 멈춰요. 일꾼 스스로는 "내가 멈췄다"고 알릴 수 없으니, **클라우드가 2시간마다 확인하고 휴대폰에 알려요.** (2026-12-05 사용자 결정, [ADR 0006](../adr/0006-two-hour-watchdog.md))
 
+> 여러 사용자(2026-12-06): 워치독은 일꾼 기기가 등록된 **사용자마다** 같은 규칙으로 확인하고(GSI `WORKERS`로 하트비트를 훑음), 알림은 **그 사용자의** ntfy 토픽으로 보내요. `DAILY_SHORT`는 목표 단계가 `audio`인 항목만 세요. 엔진 쿼터 대기(`waiting_quota`)도 정상 대기로 봐요.
+
 ## 1. 구조
 
 ```
@@ -15,7 +17,7 @@ ntfy POST  (나중: FCM → APNs 앱 푸시)
 ```
 
 - Lambda가 실패하면 알림도 안 가요 → Lambda `Errors` CloudWatch 알람 → SNS 메일로 "감시가 고장" 알림.
-- 일꾼은 **하트비트**를 보내요: `POST /worker/heartbeat`를 매 tick 시작·끝, 그리고 launchd로 30분마다. 내용: `last_seen_at`, 일꾼 버전, 마지막 tick 결과, 다음 tick 예정 시각, 쿼터 상태(NotebookLM 막힘 여부, Claude 주간 사용률).
+- 일꾼은 **하트비트**를 보내요: `POST /worker/heartbeat`를 매 tick 시작·끝, 그리고 30분마다(데스크톱 앱 서비스가, 대안 트리거면 launchd가). 내용: `last_seen_at`, 일꾼 버전, 마지막 tick 결과, 다음 tick 예정 시각, 쿼터 상태(NotebookLM 막힘 여부, Claude 주간 사용률).
 
 ## 2. "늦었다"의 정의
 

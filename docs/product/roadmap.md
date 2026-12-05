@@ -14,8 +14,8 @@
 - [ ] `codex exec`가 PDF를 직접 읽는지, 아니면 `pdftotext` 텍스트를 넘겨야 하는지 확인
 
 ### 1단계 — MVP 파이프라인 (1주)
-- 큐(SQLite) + CLI(add/list/move/tick/status)
-- Fetcher(arXiv·OA PDF), Reviewer(`claude -p`), NotebookLMPyBackend, ntfy 알림
+- 큐(SQLite) + CLI(add/list/move/target/tick/status), **목표 단계·두 레인**
+- Fetcher(arXiv·OA PDF), Reviewer(**Claude·Codex 엔진 어댑터**, 작업 폴더 읽기 전용 실행), NotebookLMPyBackend, ntfy 알림
 - Claude Desktop 예약 작업으로 6시간마다 `papercast tick`
 - 성공 기준: 1주 동안 수동 큐 논문이 사람 손 없이 하루 2편 이상 생성
 
@@ -25,14 +25,21 @@
 - launchd로 트리거 이전
 
 ### 3단계 — 백엔드 + 워치독 (1~2주, [overview](../architecture/overview.md))
-- API(Lambda(Python) + DynamoDB + S3) + Google 로그인, Mac 일꾼이 클라우드 큐를 따르도록 전환
+- API(Lambda(Python) + DynamoDB + S3) + Google 로그인 → **자체 토큰·기기 등록**, 사용자별 데이터 분리와 다른 사용자 404 테스트, 서명 URL 업로드 + 해시 확인, 감사 로그·요청 한도 ([security](../architecture/security.md) 6절)
+- Mac 일꾼이 클라우드 큐를 따르도록 전환
 - 일꾼 하트비트 + **2시간 워치독**(EventBridge Scheduler → Lambda → ntfy) ([watchdog](../ops/watchdog.md))
 - 개인 RSS 피드
 - vibe-coding-playground 연결: `ideas/papercast.md`(2026-12-05 작성), 저장소·vibe-infra 스택은 사용자가 정한 뒤
 
-### 4단계 — PC 데스크톱 앱 (2~3주, [desktop-app](../architecture/desktop-app.md))
-- 첫 1~2일 GPUI 스파이크(카드 → 큐 끌기, Finder PDF 끌어 놓기, 키체인). 막히면 Tauri 2 / egui
-- 추천 카드 + 오른쪽 큐 사이드바, 에피소드 플레이어·대본 보기, 설정·일꾼 상태
+### 3.5단계 — 화면 설계 ([design](../design/README.md), [ADR 0013](../adr/0013-ui-design-docs-then-html-prototype.md))
+- [x] (a) 문서: 정보 구조·흐름·화면 목록·화면별 상태 (2026-12-06 초안)
+- [ ] (b) **HTML 프로토타입**: Codex가 클릭되는 HTML 파일 하나로(가짜 데이터, [screens](../design/screens.md)의 모든 화면·상태). 기획팀이 브리프 작성 → 사용자 확인 → 문서 고침
+- 백엔드·일꾼과 나란히 진행 가능(서로 안 막음)
+
+### 4단계 — PC 데스크톱 앱 (2~3주, [desktop-app](../architecture/desktop-app.md), [runner](../architecture/runner.md))
+- 첫 1~2일 GPUI 스파이크(카드 → 큐 끌기, Finder PDF 끌어 놓기, 키체인, 메뉴 막대 + 창 닫아도 살아 있기). 막히면 Tauri 2 / egui
+- (c) HTML 프로토타입을 GPUI로: 메인 셸, 큐 사이드바(단계 점·목표 단계), 항목 상세, 라이브러리·플레이어, 설정(엔진·연결·기기)
+- **실행 주체로 전환**: 백그라운드 서비스가 일꾼 실행·스케줄·하트비트, Claude·Codex 연결 버튼. launchd·예약 작업은 대안으로
 
 ### 5단계 — iPhone 앱 (2주, [mobile-app](../architecture/mobile-app.md))
 - Flutter(yometeku 구조): 백그라운드 재생, 대본 보며 듣기, 오프라인 다운로드, 큐 보기
@@ -64,10 +71,10 @@
 
 ## 3. 결정할 것 (열린 질문)
 
-1. **기존 Claude 리뷰 프로젝트 지침**을 `prompts/review.md`로 가져올 수 있는지 (붙여넣기 해 주면 됨)
+1. ~~기존 Claude 리뷰 프로젝트 지침~~ → 사용자가 `worker/prompts/review.md`에 직접 붙여 넣는 중 (2026-12-06)
 2. NotebookLM을 **메인 계정**으로 돌릴지, **팟캐스트 전용 계정**을 새로 만들지
 3. 기본 주기: **6시간 × 1편(하루 4편)** vs **12시간 × 2편**
-4. 리뷰 모델: Opus(품질) vs Sonnet(사용량)
+4. 리뷰 엔진·모델: Claude Opus / Sonnet / Codex — 설정에서 단계별로 고를 수 있게 됨([engines](../architecture/engines.md)). 기본값은 비교 후
 5. 듣는 곳: NotebookLM 앱으로 충분한지, 개인 RSS(외부 정적 저장소 업로드)까지 갈지
 6. 알림 채널: ntfy vs Telegram
 7. `research/` 폴더에 넣을 연구 자료의 범위 (초안·노트를 Claude에게 보여 줘도 되는지)
@@ -80,3 +87,9 @@
 14. ~~휴대폰 앱~~ → Flutter, iPhone만 ([ADR 0003](../adr/0003-flutter-ios-app.md)). 워치독 알림은 ntfy 먼저 (2026-12-05)
 15. 유료 Apple Developer 계정($99/년)을 만들지 — 앱 푸시·TestFlight에 필요
 16. 웹 화면을 언제 만들지 (지금은 낮은 우선순위)
+17. 엔진 설정의 **"파이프라인 실행" 단계**가 뜻하는 것: 대안 트리거(Claude Desktop 예약 작업 / Codex 자동화)에서 tick을 부르는 에이전트인지, 업로드 PDF 제목 읽기 같은 작은 보조 작업인지 ([engines](../architecture/engines.md) 1절)
+18. 일꾼 위치: Python 일꾼을 앱이 자식 프로세스로 실행(제안) vs Rust로 다시 짜서 앱 안에 ([ADR 0009](../adr/0009-desktop-app-runs-worker.md), 사용자 답 없음)
+19. 가입: 초대 목록만 vs 공개 가입 (공개면 WAF·이용 약관·개인정보 고지)
+20. 남에게 나눠 줄 때 운영자가 리뷰·오디오를 볼 수 있다는 점을 받아들일지, 종단 암호화를 할지 ([security](../architecture/security.md) 7절)
+21. 앞 단계 기본값: 큐에 넣으면 **바로** vs **여유 있을 때** ([worker-pipeline](../architecture/worker-pipeline.md) 3.3)
+22. 남에게 줄 Mac 앱의 서명·공증(유료 Apple Developer 계정, 15번과 같은 계정)
