@@ -11,7 +11,7 @@ POST   /auth/sessions/revoke-all          모든 세션 끊기
 POST   /auth/device                       {device_id, device_secret} → 기기 access(15분, /worker/* 만)
 GET    /me                                프로필, 저장 용량
 GET    /devices                           기기 목록 (이름, 종류, 마지막 연결, 상태)
-POST   /devices                           {name, kind} → {device_id, device_secret(한 번만)}
+POST   /devices                           {name, kind: worker|iphone} → worker면 {device_id, device_secret(한 번만)}, iphone이면 지금 세션을 기기에 묶음
 DELETE /devices/{id}                      폐기 (잡고 있던 작업 풀어 줌)
 GET    /audit?before=                     보안 기록
 
@@ -30,7 +30,8 @@ POST   /uploads/pdf                       {size, sha256} → 서명 URL (50MB, a
 # 결과
 GET    /items/{id}/review                 리뷰 마크다운 서명 URL (리뷰만 목표인 항목도)
 GET    /items/{id}/script                 대본 서명 URL
-GET    /episodes, /episodes/{id}          에피소드, 오디오·대본 서명 URL
+GET    /episodes, /episodes/{id}          에피소드, 대본 서명 URL
+GET    /episodes/{id}/audio?mode=stream|download   오디오 서명 GET URL(15분) + sha256·크기 (security.md 4.6a)
 POST   /episodes/{id}/rating | /progress  평점, 재생 위치
 POST   /episodes/{id}/regenerate          다른 프롬프트 버전·엔진으로 다시 만들기 {prompt_overrides, engine_overrides} → 큐에 추가
 

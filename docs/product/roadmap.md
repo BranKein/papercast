@@ -88,7 +88,7 @@
 15. 유료 Apple Developer 계정($99/년)을 만들지 — 앱 푸시·TestFlight에 필요
 16. 웹 화면을 언제 만들지 (지금은 낮은 우선순위)
 17. 엔진 설정의 **"파이프라인 실행" 단계**가 뜻하는 것: 대안 트리거(Claude Desktop 예약 작업 / Codex 자동화)에서 tick을 부르는 에이전트인지, 업로드 PDF 제목 읽기 같은 작은 보조 작업인지 ([engines](../architecture/engines.md) 1절)
-18. 일꾼 위치: Python 일꾼을 앱이 자식 프로세스로 실행(제안) vs Rust로 다시 짜서 앱 안에 ([ADR 0009](../adr/0009-desktop-app-runs-worker.md), 사용자 답 없음)
+18. ~~일꾼 위치~~ → Rust는 GUI에만, 파이프라인·일꾼은 Python (2026-12-06, [ADR 0009](../adr/0009-desktop-app-runs-worker.md))
 19. 가입: 초대 목록만 vs 공개 가입 (공개면 WAF·이용 약관·개인정보 고지)
 20. 남에게 나눠 줄 때 운영자가 리뷰·오디오를 볼 수 있다는 점을 받아들일지, 종단 암호화를 할지 ([security](../architecture/security.md) 7절)
 21. 앞 단계 기본값: 큐에 넣으면 **바로** vs **여유 있을 때** ([worker-pipeline](../architecture/worker-pipeline.md) 3.3)

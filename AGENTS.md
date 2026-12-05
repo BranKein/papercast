@@ -51,6 +51,19 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 - 프롬프트(리뷰·랭킹·대본·NotebookLM 지시문)의 원본은 **백엔드**예요. 저장소의 `worker/prompts/`는 처음 값·비상용 기본값이에요([docs/architecture/prompts.md](docs/architecture/prompts.md)).
 - `ANTHROPIC_API_KEY`를 실행 환경에 두지 않아요(Claude Code가 API 과금으로 바뀜).
 
+## 결정은 바로 파일에 (2026-12-06 사용자 요청)
+
+나중에도 기억해야 하는 결정(도구 도입, 언어·설계 선택, 작업 규칙)은 **정해진 그 자리에서 바로** `docs/product/decisions.md`에 날짜와 함께 적고, 에이전트 작업 방식이 바뀌면 이 AGENTS.md도 같이 고쳐요. 대화에만 남기지 않아요 — 세션은 지워지고 Codex는 커밋된 파일만 봐요.
+
+## 이슈 관리 (Beads)
+
+이슈는 Linear가 아니라 **Beads(`bd`)** 로 관리해요(앞이름 `pc`, 데이터는 저장소의 `.beads/`). 이 프로젝트에서 Linear는 쓰지 않아요.
+- 할 일 찾기 `bd ready`, 보기 `bd show <id>`, 시작 `bd update <id> --status in_progress`, 끝나면 `bd close <id>`. 전체 `bd list`, 터미널 화면 `bv`.
+- 하위 세션 이름·브랜치는 이슈 ID로 시작해요(예: 세션 `pc-x9b.2 화면 설계`). 커밋 메시지에 이슈 ID를 넣어도 돼요(예: `- docs: screen states (pc-x9b.2)`).
+- 사용자 결정은 `bd create … -t decision -l user`로 남기고 `decisions.md`에도 한 줄.
+- 일하다 새로 발견한 일은 `bd create … --deps discovered-from:<지금 이슈 id>`로 등록해요.
+- 워크트리에서도 `bd`가 상위 폴더를 찾아 같은 데이터를 써요.
+
 ## 문서 갱신 규칙
 
 - 설계가 바뀌면 같은 커밋에서 관련 문서(`docs/architecture/…`)도 고쳐요.

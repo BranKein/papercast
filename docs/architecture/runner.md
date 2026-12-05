@@ -20,7 +20,7 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
         papercast tick --lane early|audio --events jsonl
 ```
 
-- **일꾼은 Python 그대로**, 앱이 자식 프로세스로 띄워요(제안, [ADR 0001](../adr/0001-python-worker.md) 유지). TTS(Qwen3)·`notebooklm-py`가 Python이라 다시 짤 이유가 없어요.
+- **일꾼은 Python 그대로**, 앱이 자식 프로세스로 띄워요. 2026-12-06 사용자 확정: Rust는 GUI에만, 파이프라인·일꾼은 Python([ADR 0001](../adr/0001-python-worker.md) 유지). TTS(Qwen3)·`notebooklm-py`가 Python이라 다시 짤 이유가 없어요.
 - 앱과 일꾼은 **표준 출력 JSON 줄**로 이야기해요: `{"event":"stage","item":"…","stage":"review","state":"running","pct":40}` 등. 앱은 이걸로 진행 상태를 바로 보여 주고, 같은 내용은 일꾼이 백엔드에도 보고해요(iPhone이 봄).
 - 한 번에 일꾼 하나: 파일 잠금 `data/papercast.lock`. 다른 트리거(4절)와도 같은 잠금을 써요.
 

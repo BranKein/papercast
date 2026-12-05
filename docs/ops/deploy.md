@@ -12,7 +12,7 @@
 
 | 무엇 | 어디 |
 |------|------|
-| 아이디어 문서 | `vibe-coding-playground/ideas/papercast.md` (이 기획 문서 요약 + 링크, 2026-12-05 작성) |
+| 아이디어 문서 | `vibe-coding-playground/ideas/papercast.md` (이 기획 문서 요약 + 링크, 2026-12-05 작성, 그 저장소 커밋 318c3fb, **push 안 함**. 그 저장소의 추적 안 되는 `AGENTS.md`는 우리 것이 아니니 건드리지 않음) |
 | 코드 저장소 | `BranKein/vibe-papercast` (사용자가 생성) → `projects/papercast` 서브모듈 |
 | 저장소 안 구성 | `worker/`(Mac 일꾼, Python), `backend/`(Lambda, Python), `desktop/`(Rust + GPUI), `mobile/`(Flutter, iOS), `docs/`(이 문서들), 웹은 나중 |
 | 인프라 | vibe-infra `sites/vibe-papercast-api`(API Gateway + Lambda + DynamoDB + S3 + EventBridge Scheduler). 웹을 만들면 `sites/vibe-papercast`(정적) 추가 |
