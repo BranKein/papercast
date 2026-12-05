@@ -260,6 +260,39 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d2-detail li + li { margin-top: 6px; }
 @media (max-width: 1100px) { .d2-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); } }
 @media (max-width: 800px) { .d2-grid { grid-template-columns: 1fr; } }
+
+/* ==== SCREEN: D4 ==== */
+.d4 { display: grid; gap: 16px; max-width: 72ch; min-width: 0; }
+.d4 header, .d4 section { display: grid; gap: 6px; }
+.d4 h1, .d4 pre { overflow-wrap: anywhere; }
+.d4 a { color: var(--accent); text-underline-offset: 3px; }
+.d4-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.d4 fieldset { margin: 0; padding: 5px 10px 8px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
+.d4 legend { font-size: 16px; font-weight: 700; }
+.d4 input[type="radio"] { margin-inline-start: 0; vertical-align: middle; }
+.d4-timeline { list-style: none; margin: 0; padding: 0; }
+.d4-timeline li { position: relative; padding: 8px 0; border-top: 1px solid var(--line); }
+.d4-timeline li p { margin-top: 4px; }
+[data-theme="line"] .d4-timeline li { padding-inline-start: 24px; }
+[data-theme="line"] .d4-timeline li:not(:last-child)::before {
+  content: ''; position: absolute; inset: 24px auto -24px 5px; width: 2px; background: var(--line);
+}
+[data-theme="line"] .d4-timeline li::after {
+  content: ''; position: absolute; top: 15px; left: 0; width: 12px; height: 12px;
+  box-sizing: border-box; border: 2px solid var(--status, var(--off)); border-radius: 50%; background: var(--bg);
+}
+.d4 progress { display: block; width: min(100%, 240px); margin-top: 6px; }
+.d4 summary { cursor: pointer; }
+.d4 pre { white-space: pre-wrap; font-size: 12px; }
+.d4 textarea {
+  width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--bg);
+  padding: 8px; border: 1px solid var(--off); border-radius: 6px;
+}
+.d4-drop { padding: 12px; border: 1px dashed var(--off); border-radius: 6px; }
+.d4-drop[data-over] { background: var(--selection); }
+.d4-popover { position: fixed; inset: auto; margin: 0; }
+.d4-popover .button { margin: 2px; }
+#d4-toast:empty { display: none; }
 </style>
 </head>
 <body>
@@ -964,6 +997,203 @@ SCREENS.D2 = {
   }
 };
 
+
+// ==== SCREEN: D4 ====
+const detailExamples = {
+  queued: 'item-3', running: 'item-1', blocked: 'item-5',
+  failed: 'item-7', 'pdf-needed': 'item-6', done: 'item-8'
+};
+const detailGoals = new Map();
+const detailMemos = new Map();
+const detailPriority = new Set();
+const detailStages = Object.keys(STAGES);
+const detailError = '리뷰 엔진이 응답하지 않았어요';
+
+function detailItem(ctx) {
+  const example = detailExamples[ctx.state.id] ?? detailExamples.queued;
+  const item = DATA.queue.find(({ id }) => id === ctx.app.sub) ??
+    DATA.queue.find(({ id }) => id === example);
+  return item;
+}
+
+function detailTimeline(item, goal) {
+  const goalIndex = detailStages.indexOf(goal);
+  return `<ol class="d4-timeline">${detailStages.map((stage, index) => {
+    const original = item.stages[stage];
+    const status = index > goalIndex && original !== 'done' ? 'skip' :
+      original === 'skip' ? 'todo' : original;
+    const needsPdf = item.id === detailExamples['pdf-needed'] && stage === 'pdf';
+    const started = ['done', 'failed', 'running'].includes(status);
+    const start = new Date(NOW.getTime() - (24 - index * 6) * 60000);
+    const end = new Date(start.getTime() + 4 * 60000);
+    const fallback = stage === 'script' && status === 'done';
+    return `<li class="${status}"><div class="d4-controls">
+      <strong>${STAGES[stage]}</strong>${badge(needsPdf ? 'PDF 필요' : STAGE_STATUS[status], status)}
+      </div>
+      ${started ? `<p class="muted">시작 ${ago(start)}${status !== 'running' ? ` · 종료 ${ago(end)}` : ''}</p>` : ''}
+      ${started && stage !== 'pdf' ? `<p>${{ review: 'Claude Opus', script: 'Codex · GPT-5', audio: '로컬 TTS · Qwen3' }[stage]}
+        · 프롬프트 v7${fallback ? ' · Codex로 바꿔서 했어요' : ''}</p>` : ''}
+      ${status === 'running' ? `<progress max="100" value="${item.progress}" aria-label="${STAGES[stage]} 진행률"></progress>
+        <p class="muted">${item.progress}% · 일꾼 이벤트를 받으면 바로 갱신돼요</p>` : ''}
+      ${status === 'failed' ? `<p>${detailError}</p>
+        <details><summary>전문 보기</summary><pre>ReviewTimeout: no response from Claude after 120 seconds
+Attempts: 3 of 3</pre></details>` : ''}
+      </li>`;
+  }).join('')}</ol>`;
+}
+
+SCREENS.D4 = {
+  render(ctx) {
+    if (ctx.global.loading) return '';
+    const item = detailItem(ctx);
+    const state = item.id === detailExamples['pdf-needed'] ? 'pdf-needed' :
+      item.group === 'next' ? 'queued' : item.group;
+    const paper = DATA.papers.find(({ id }) => id === item.paperId);
+    const goal = detailGoals.get(item.id) ?? item.goal;
+    const lock = ctx.global.offline ? '오프라인이에요' : ctx.global.sessionExpired ? '다시 로그인해 주세요' : '';
+    const action = (label, message, available = true, variant = 'secondary', command = '') => button(label, {
+      disabled: Boolean(lock) || !available, variant,
+      attributes: `data-d4-message="${message}" data-d4-command="${command}" title="${lock || (!available ? '현재 상태에서는 사용할 수 없어요' : label)}"`
+    });
+    const result = (label, stage, route, sub = item.id) => button(label, {
+      disabled: item.stages[stage] !== 'done',
+      variant: state === 'done' && item.stages[stage] === 'done' ? 'primary' : 'secondary',
+      attributes: `data-route="${route}" data-sub="${sub}" title="${item.stages[stage] === 'done' ? label : '아직 결과가 없어요'}"`
+    });
+    const states = { queued: '대기', running: '진행 중', blocked: '기다림', failed: '실패', 'pdf-needed': 'PDF 필요', done: '끝남' };
+    return `<article class="d4" id="d4">
+      <header>
+        <div class="d4-controls"><a href="${recommendationUrl()}" id="d4-back">← 돌아가기</a>
+          ${badge(states[state], { queued: 'todo', 'pdf-needed': 'blocked' }[state] ?? state)}</div>
+        <h1>${paper.title}</h1><p class="muted">${recommendationMeta(paper)}</p>
+        <div class="d4-controls"><a href="#">arXiv</a><a href="#">DOI</a></div>
+      </header>
+      <div class="d4-controls">
+        ${action('지금 바로', '큐 맨 앞으로 옮겼어요', state === 'queued', 'secondary', 'prioritize')}
+        ${action('다시 시도', '다시 시도하도록 요청했어요', state === 'failed')}
+        ${!lock && ['failed', 'blocked'].includes(state)
+          ? popover('d4-engine', '다른 엔진으로', `<p>이번에 쓸 엔진을 골라 주세요</p>
+            ${['Claude', 'Codex'].map(engine => action(engine, `${engine}로 실행을 요청했어요`)).join('')}`)
+          : action('다른 엔진으로', '', false)}
+        ${!lock && !['running', 'done'].includes(state)
+          ? dialog('d4-remove', '빼기', `<p>이 항목을 큐에서 뺄까요?</p>${action('큐에서 빼기', '큐에서 뺐어요', true, 'danger')}`)
+          : action('빼기', '', false)}
+        ${state === 'queued' ? action('지금 리뷰 돌리기', '리뷰 실행을 요청했어요', true, 'primary') : ''}
+        ${state === 'running' ? action('중지', '중지를 요청했어요. 다음에 이 단계부터 다시 해요') : ''}
+        ${state === 'blocked' ? action('기다리기', '한도가 풀리면 다시 실행해요') : ''}
+      </div>
+      <div id="d4-toast"></div>
+      ${state === 'blocked' ? `<div class="banner" role="status">${icon('blocked')}Claude 5시간 한도에 닿았어요 · 19:20에 풀려요</div>` : ''}
+      ${state === 'pdf-needed' ? `<section id="d4-drop" class="d4-drop">
+        <h2>PDF를 여기에 끌어 놓으세요</h2>
+        <div>${button('파일 고르기', { disabled: Boolean(lock), attributes: 'id="d4-choose"' })}</div>
+        <input type="file" accept=".pdf,application/pdf" id="d4-file" hidden ${lock ? 'disabled' : ''}>
+      </section>` : ''}
+      <fieldset ${lock ? 'disabled' : ''}>
+        <legend>목표 단계</legend>
+        <div class="d4-controls">${Object.entries(GOALS).map(([id, label]) => `<label>
+          <input type="radio" name="d4-goal" value="${id}" ${goal === id ? 'checked' : ''}> ${label}</label>`).join('')}</div>
+      </fieldset>
+        ${!lock && state === 'running' ? dialog('d4-lower', '목표 단계 바꾸기',
+        '<p>지금 하는 단계가 중지돼요. 계속할까요?</p>' +
+        button('계속', { attributes: 'id="d4-confirm-goal"' })).replace('data-dialog="d4-lower"', 'data-dialog="d4-lower" hidden') : ''}
+      <section><h2>단계 타임라인</h2>${detailTimeline(item, goal)}</section>
+      <section><h2>결과</h2><div class="d4-controls">
+        ${result('리뷰 읽기', 'review', 'D7')}
+        ${result('대본 보기', 'script', 'D6', 'script')}
+        ${result('에피소드 듣기', 'audio', 'D6')}
+      </div></section>
+      <section><h2><label for="d4-memo">메모</label></h2>
+        <textarea id="d4-memo" rows="3" ${lock ? 'disabled' : ''}></textarea>
+        <div>${action('메모 저장', '메모를 저장했어요')}</div>
+      </section>
+    </article>`;
+  },
+
+  after(ctx) {
+    const panel = control('d4');
+    if (!panel) return;
+    const item = detailItem(ctx);
+    const memo = control('d4-memo');
+    memo.value = detailMemos.get(item.id) ?? '';
+    const notify = (message, status) => { control('d4-toast').innerHTML = toast(message, status); };
+    const lower = control('d4-lower');
+    const commitGoal = (goal, stop = false) => {
+      detailGoals.set(item.id, goal);
+      const timelineItem = stop ? { ...item, stages: { ...item.stages, [runningStage]: 'todo' } } : item;
+      panel.querySelector('.d4-timeline').outerHTML = detailTimeline(timelineItem, goal);
+      panel.querySelector(`[name="d4-goal"][value="${goal}"]`).checked = true;
+      if (stop) runningStage = undefined;
+    };
+    let runningStage = detailStages.find(stage => item.stages[stage] === 'running');
+    let pendingGoal;
+    panel.addEventListener('change', ({ target }) => {
+      if (target.name !== 'd4-goal') return;
+      if (runningStage && detailStages.indexOf(target.value) < detailStages.indexOf(runningStage)) {
+        pendingGoal = target.value;
+        panel.querySelector(`[name="d4-goal"][value="${detailGoals.get(item.id) ?? item.goal}"]`).checked = true;
+        lower.showModal();
+      } else {
+        commitGoal(target.value);
+      }
+    });
+
+    panel.querySelectorAll('header a[href="#"]').forEach(link =>
+      link.addEventListener('click', event => event.preventDefault()));
+    panel.addEventListener('click', ({ target }) => {
+      const trigger = target.closest('button');
+      if (trigger?.id === 'd4-confirm-goal') {
+        lower.close();
+        commitGoal(pendingGoal, true);
+        panel.querySelector('[name="d4-goal"]:checked').focus();
+        notify('지금 하는 단계의 중지를 요청했어요');
+      }
+      if (!trigger?.dataset.d4Message) return;
+      if (trigger.dataset.d4Command === 'prioritize') {
+        detailPriority.delete(item.id);
+        detailPriority.add(item.id);
+        render();
+        control('d4-memo').value = memo.value;
+        control('d4').querySelector('[data-d4-command="prioritize"]').focus();
+      }
+      if (trigger.dataset.d4Message === '메모를 저장했어요') detailMemos.set(item.id, memo.value);
+      trigger.closest('dialog')?.close();
+      trigger.closest('[popover]')?.hidePopover();
+      notify(trigger.dataset.d4Message);
+    });
+
+    const engine = control('d4-engine');
+    engine?.classList.add('d4-popover');
+    engine?.addEventListener('toggle', event => {
+      if (event.newState !== 'open') return;
+      const anchor = panel.querySelector('[popovertarget="d4-engine"]').getBoundingClientRect();
+      engine.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - engine.offsetWidth - 8))}px`;
+      engine.style.top = `${Math.max(8, Math.min(anchor.bottom + 6, innerHeight - engine.offsetHeight - 8))}px`;
+    });
+
+    const drop = control('d4-drop');
+    const file = control('d4-file');
+    if (!drop) return;
+    const receive = selected => {
+      if (!selected) return;
+      if (selected.type === 'application/pdf' || /\.pdf$/i.test(selected.name)) notify('PDF를 받았어요');
+      else notify('PDF만 넣을 수 있어요', 'failed');
+    };
+    control('d4-choose').addEventListener('click', () => file.click());
+    file.addEventListener('change', () => { receive(file.files[0]); file.value = ''; });
+    drop.addEventListener('dragover', event => {
+      event.preventDefault();
+      if (!file.disabled) drop.setAttribute('data-over', '');
+    });
+    drop.addEventListener('dragleave', () => drop.removeAttribute('data-over'));
+    drop.addEventListener('drop', event => {
+      event.preventDefault();
+      drop.removeAttribute('data-over');
+      if (!file.disabled) receive(event.dataTransfer.files[0]);
+    });
+  }
+};
+
 // ==== SCREEN: D3 ====
 function queueSidebar(ctx) {
   const state = ctx.screen.id === 'D3' ? ctx.state.id : '';
@@ -973,6 +1203,12 @@ function queueSidebar(ctx) {
     lane: ['', 'pinned', 'manual', 'recommended'][index],
     status: ['running', 'audio-queued', 'queued', 'queued', 'blocked', 'pdf-needed', 'failed', 'done', 'done', 'done'][index]
   }));
+  for (const id of detailPriority) {
+    const [priority] = items.splice(items.findIndex(item => item.id === id), 1);
+    priority.lane = 'pinned';
+    items.unshift(priority);
+  }
+  if (detailPriority.size) items.forEach((item, index) => { item.order = index + 1; });
   if (state === 'uploading') {
     items.unshift({ id: 'item-upload', order: items.length + 1, title: 'adaptive-relay-notes.pdf',
       group: 'next', lane: 'manual', status: 'uploading', goal: 'audio' });
@@ -1142,6 +1378,7 @@ control('dock').addEventListener('change', ({ target }) => {
     return;
   }
   app[key] = target.value;
+  if (key === 'state' && app.screen === 'D4') app.sub = '';
   if (key === 'screen') {
     app.state = 'normal';
     app.sub = '';
