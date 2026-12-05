@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="ko" data-theme="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Papercast</title>
+<style>
+/* ==== TOKENS ==== */
+:root {
+  --bg: #fff; --rail: #f2f2f4; --side: #f7f7f8; --bar: #fafafa;
+  --line: #e3e3e6; --text: #1d1d1f; --text-2: #5f6368; --accent: #0a60d0;
+  --running: #0a60d0; --done: #1a7f45; --wait: #8a5a00; --wait-fill: #f0b429;
+  --fail: #c62f25; --off: #767680; --selection: #dceaff; --label-weight: 500;
+  --dock: #22252b; --dock-control: #343943; --dock-text: #f5f7fc; --dock-focus: #acd0ff;
+}
+[data-theme="line"] {
+  --bg: #f7f9fd; --rail: #e9eff9; --side: #f1f5fc; --bar: #eef3fb;
+  --line: #d5deee; --text: #14233a; --text-2: #4d5b73; --accent: #0052a4;
+  --running: #0052a4; --done: #0a8f48; --wait-fill: #e8a200;
+  --fail: #d6342a; --off: #6f7b8f; --selection: #d8e6ff; --label-weight: 650;
+}
+/* ==== BASE ==== */
+* { box-sizing: border-box; }
+html { scrollbar-color: var(--off) var(--rail); }
+body {
+  margin: 0; background: var(--bg); color: var(--text); accent-color: var(--accent);
+  font: 13px/1.5 -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+button, select, input { font: inherit; color: inherit; }
+button, select, input[type="checkbox"] { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: var(--selection); color: var(--text); }
+h1, h2, p { margin: 0; }
+h1 { font-size: 24px; line-height: 1.25; }
+h2 { font-size: 16px; }
+svg { width: 16px; height: 16px; flex: none; vertical-align: middle; }
+/* ==== COMPONENTS ==== */
+.button, select {
+  border: 1px solid var(--off); border-radius: 6px; padding: 4px 9px;
+  background: var(--bg); font-weight: var(--label-weight);
+}
+.button { min-height: 30px; }
+.button:hover:not(:disabled) { text-decoration: underline; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+.button.danger { color: #a8251d; }
+.button:disabled { color: var(--text-2); background: var(--rail); cursor: default; }
+.badge, .order-badge {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px;
+  border-radius: 5px; background: var(--rail); font-weight: var(--label-weight);
+}
+.order-badge { justify-content: center; min-width: 24px; min-height: 24px; }
+[data-theme="line"] .order-badge { border-radius: 50%; background: var(--selection); }
+.badge svg, .stage-stop svg { color: var(--status, var(--off)); }
+.running { --status: var(--running); }
+.done { --status: var(--done); }
+.blocked { --status: var(--wait); }
+.failed { --status: var(--fail); }
+.stage-dots { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
+.stage-stop { position: relative; display: inline-grid; place-items: center; }
+.stage-stop svg { width: 20px; height: 20px; }
+[data-theme="line"] .stage-stop:not(:last-child)::after {
+  content: ""; position: absolute; left: 100%; width: 8px; top: calc(50% - 1px);
+  border-top: 3px solid var(--status, var(--line));
+}
+[data-theme="line"] :is(.blocked, .failed).stage-stop::after { border-top-style: dashed; }
+[data-theme="line"] .stage-stop.running svg { animation: rotate 1.6s linear infinite; }
+@keyframes rotate { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="line"] .stage-stop.running svg { animation: none; }
+}
+.dialog, .popover, .toast, .banner {
+  padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bar); color: var(--text);
+}
+.dialog, .popover { max-width: min(360px, calc(100vw - 24px)); }
+.dialog::backdrop { background: #14233a55; }
+.dialog p, .popover p { margin-block: 8px 12px; }
+.toast, .banner { display: flex; align-items: center; gap: 8px; }
+.skeleton { display: grid; gap: 8px; }
+.skeleton span { height: 12px; background: var(--line); border-radius: 4px; }
+.skeleton span:first-child { width: 65%; }
+.skeleton span:last-child { width: 80%; }
+/* ==== SHELL ==== */
+body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
+#viewport { overflow: auto; }
+.surface { max-width: 880px; margin-inline: auto; padding: 24px; display: grid; gap: 16px; }
+.surface.phone { max-width: 420px; }
+.placeholder { display: grid; gap: 8px; padding-block: 12px; }
+.muted { color: var(--text-2); }
+.kit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.kit-section { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+#dock {
+  display: flex; align-items: center; gap: 14px; padding: 8px 12px;
+  overflow: auto; white-space: nowrap; background: var(--dock); color: var(--dock-text);
+  scrollbar-width: thin; scrollbar-color: var(--dock-focus) var(--dock);
+}
+#dock label { display: inline-flex; align-items: center; gap: 5px; }
+#dock select {
+  max-width: 156px; padding: 2px 4px; background: var(--dock-control);
+  color-scheme: dark; font-size: 12px;
+}
+#dock :focus-visible { outline-color: var(--dock-focus); }
+/* ==== SCREEN: D0–D13, M1–M7 ==== */
+</style>
+</head>
+<body>
+<main id="viewport"></main>
+<div id="dock" role="group" aria-label="프로토타입 도구">
+  <strong>프로토타입 도구</strong>
+  <label>테마 <select id="theme"></select></label>
+  <label>화면 <select id="screen"></select></label>
+  <label>상태 <select id="state"></select></label>
+  <label><input type="checkbox" id="offline"> 오프라인</label>
+  <label><input type="checkbox" id="sessionExpired"> 로그인 만료</label>
+  <label><input type="checkbox" id="loading"> 불러오는 중</label>
+  <label>상태 칩 <select id="chip"></select></label>
+  <label>미니 플레이어 <select id="player"></select></label>
+</div>
+<script>
+// ==== DATA ====
+const NOW = new Date('2026-12-06T17:00:00+09:00');
+const STAGES = { pdf: 'PDF', review: '리뷰', script: '대본', audio: '오디오' };
+const GOALS = { review: '리뷰만', script: '대본까지', audio: '팟캐스트까지' };
+const STAGE_STATUS = {
+  todo: '대기', running: '진행 중', done: '완료', blocked: '기다림', failed: '실패', skip: '생략'
+};
+const papers = [
+  ['Sparse Relay Graphs for Asynchronous Sensor Fusion', 'Maelin Vossik', 'Tovan Ersil'],
+  ['Calibrating Retrieval with Counterfactual Footnotes', 'Yevra Pellin', 'Cadrin Mornel'],
+  ['Budgeted Decoding with Reusable Prefix Lattices', 'Sorven Talik', 'Nerai Voskel'],
+  ['Learning Tidal Boundaries from Noisy Shoreline Traces', 'Ivara Dolven', 'Pemric Austel'],
+  ['Local Certificates for Incremental Graph Coloring', 'Rellan Mirek', 'Delvia Corsen'],
+  ['Measuring Drift in Compressed Dialogue Memories', 'Navira Brast', 'Elvar Ossik'],
+  ['Thermal Priors for Low-Light Scene Reconstruction', 'Feyra Cardel', 'Othrin Melvek'],
+  ['Repairing Weak Labels with Ordered Evidence Sets', 'Polven Kerrel', 'Ylena Trostik'],
+  ['Halting Rules for Iterative Citation Retrieval', 'Terin Volsk', 'Zevra Lornik'],
+  ['Stable Sketches for Long-Horizon Stream Counts', 'Avelin Smarek', 'Keldor Marrik'],
+  ['Coarse Audio Alignment under Packet Loss', 'Nimra Ellisk', 'Olivet Rensk'],
+  ['Ranking Multilingual Notes with Shared Anchors', 'Helvia Troven', 'Medrin Pallik'],
+  ['Detecting Label Shift with Delayed Feedback', 'Sorell Venrik', 'Tavira Kolsen'],
+  ['Distributed Sampling with Bounded Clock Skew', 'Nolven Darsk', 'Veylin Omrek']
+].map(([title, ...authors], index) => ({
+  id: `paper-${index + 1}`, title, authors, venue: ['Relay Systems Forum', 'Evidence Methods Workshop'][index % 2],
+  year: index < 10 ? 2026 : 2025
+}));
+const queue = [
+  ['audio', 'running', ['done', 'running', 'todo', 'todo'], 40],
+  ['audio', 'next', ['done', 'done', 'done', 'todo']],
+  ['review', 'next', ['todo', 'todo']],
+  ['script', 'next', ['done', 'todo', 'todo']],
+  ['audio', 'blocked', ['done', 'blocked', 'todo', 'todo']],
+  ['review', 'blocked', ['blocked', 'todo']],
+  ['script', 'failed', ['done', 'failed', 'todo']],
+  ['audio', 'done', ['done', 'done', 'done', 'done']],
+  ['review', 'done', ['done', 'done']],
+  ['script', 'done', ['done', 'done', 'done']]
+].map(([goal, group, statuses, progress], index) => ({
+  id: `item-${index + 1}`, paperId: papers[index].id, order: index + 1, goal, group, progress,
+  stages: Object.fromEntries(Object.keys(STAGES).map((stage, i) => [stage, statuses[i] ?? 'skip']))
+}));
+const DATA = {
+  papers, queue,
+  episodes: [7, 10, 11, 12, 13, 7].map((paperIndex, index) => ({
+    id: `episode-${index + 1}`, paperId: papers[paperIndex].id,
+    method: index % 2 ? 'notebooklm' : 'tts', durationSeconds: 1390 - index * 76,
+    positionSeconds: [724, 0, 1238, 0, 85, 0][index],
+    createdAt: new Date(NOW - (3 + index * 12) * 3600000).toISOString()
+  })),
+  engines: [
+    { id: 'claude', name: 'Claude', usedPercent: 34, weeklyUsedPercent: 52, minimumRemainingPercent: 20 },
+    { id: 'codex', name: 'Codex', usedPercent: 8, weeklyUsedPercent: 26, minimumRemainingPercent: 20 }
+  ],
+  prompts: [
+    ['review', '리뷰 지침', 'Explain the evidence in {{paper}}.'],
+    ['review-rules', '리뷰 규칙', 'Describe limitations of {{paper}}.'],
+    ['script-writer', '대본 작가', 'Draft a dialogue from {{review}}.'],
+    ['script-editor', '대본 편집', 'Edit {{script}} for listening.'],
+    ['ranking', '랭킹', 'Rank {{papers}} by relevance.'],
+    ['notebooklm', 'NotebookLM 지시문', 'Summarize {{paper}} for two speakers.']
+  ].map(([id, name, body]) => ({
+    id, name, currentVersion: 2,
+    versions: [
+      { version: 2, date: '2026-12-05', note: '근거 안내를 추가했어요', body: `${body} Cite examples.` },
+      { version: 1, date: '2026-12-01', note: '처음 저장했어요', body }
+    ]
+  })),
+  devices: [
+    { name: '연구실 Mac', kind: 'mac', current: true, lastSeen: '2026-12-06T16:58:00+09:00' },
+    { name: '개인 iPhone', kind: 'iphone', current: false, lastSeen: '2026-12-06T14:02:00+09:00' },
+    { name: '휴대용 Mac', kind: 'mac', current: false, lastSeen: '2026-12-05T19:00:00+09:00' }
+  ],
+  runs: ['done', 'blocked', 'done', 'failed', 'done'].map((status, index) => ({
+    status, startedAt: new Date(NOW - (3 + index * 6) * 3600000).toISOString()
+  }))
+};
+
+const THEMES = { mac: 'macOS', line: '노선도' };
+const CHIPS = {
+  idle: '쉬는 중', running: '리뷰 만드는 중', waiting: '사용량 한도를 기다리는 중',
+  stopped: '중지됨', paused: '일시 정지', disconnected: 'Codex 연결 끊김',
+  'notebooklm-expired': 'NotebookLM 로그인 만료', watchdog: '워치독 알림',
+  external: '다른 곳에서 실행 중'
+};
+const PLAYERS = { hidden: '숨김', playing: '재생 중', paused: '일시 정지' };
+const GLOBAL_STATES = [
+  ['loading', '불러오는 중'], ['offline', '오프라인'],
+  ['session-expired', '로그인 만료'], ['error', '영역별 오류']
+];
+
+const SCREEN_LIST = [
+  ['D0', '환영·온보딩', 'fullwindow', [
+    ['login', '로그인'], ['device', '기기 등록'], ['connection', '연결'], ['engine', '엔진'],
+    ['audio', '오디오'], ['default-goal', '기본 목표'], ['background', '백그라운드']
+  ]],
+  ['D1', '메인 셸', 'desktop', [
+    ['activity', '활동 팝오버'], ['rail-collapsed', '레일 접힘'],
+    ...Object.entries(CHIPS).map(([id, label]) => [`chip-${id}`, label]),
+    ...Object.entries(PLAYERS).map(([id, label]) => [`player-${id}`, `미니 플레이어 · ${label}`])
+  ]],
+  ['D2', '추천', 'desktop', [
+    ['detail', '추천 상세'], ['empty', '빈 상태 · 처음'], ['empty-filter', '빈 상태 · 필터 결과 없음'],
+    ['refreshing', '갱신 중'], ['refresh-failed', '갱신 실패'], ['dragging', '끌기 중']
+  ]],
+  ['D3', '큐 사이드바', 'desktop', [
+    ['queued', '대기'], ['running', '진행 중'], ['audio-queued', '오디오 대기'],
+    ['blocked', '기다림 · 엔진 한도'], ['pdf-needed', '기다림 · PDF 필요'],
+    ['failed', '실패'], ['done', '끝남'], ['uploading', 'PDF 올리는 중'],
+    ['empty', '큐가 비었어요'], ['drop-target', '놓기 영역 강조'], ['invalid-file', 'PDF만 넣을 수 있어요'],
+    ['file-too-large', '50MB를 넘었어요'], ['audio-limit', '오늘 오디오 한도']
+  ]],
+  ['D4', '항목 상세', 'desktop', [
+    ['queued', '대기'], ['running', '진행 중'], ['blocked', '기다림'],
+    ['failed', '실패'], ['pdf-needed', 'PDF 필요'], ['done', '끝남']
+  ]],
+  ['D5', '라이브러리', 'desktop', [
+    ['empty', '빈 상태'], ['no-results', '검색 결과 없음'], ['filtered', '프롬프트 버전 필터 적용']
+  ]],
+  ['D6', '에피소드', 'desktop', [
+    ['fetching-audio', '오디오 받는 중'], ['no-script', '대본 없음'], ['audio-failed', '오디오 파일 못 받음']
+  ]],
+  ['D7', '리뷰 보기', 'desktop', [['reviewing', '리뷰 만드는 중'], ['review-failed', '리뷰 실패']]],
+  ['D8', '프롬프트', 'desktop', [
+    ['unsaved', '저장 안 한 변경'], ['validation-failed', '검사 실패'], ['conflict', '충돌 409'],
+    ['empty-review', '리뷰 지침이 비어 있어요']
+  ]],
+  ['D9', '설정', 'desktop', [
+    ['general', '일반·스케줄'], ['engines', '엔진'], ['connections', '연결'], ['audio', '오디오'],
+    ['recommendations', '추천'], ['notifications', '알림·워치독'], ['devices', '기기·보안'], ['account', '계정'],
+    ['engine-disconnected', '연결 안 된 엔진'], ['missing', '연결 · 찾지 못함'],
+    ['signed-out', '연결 · 로그아웃'], ['testing', '연결 테스트 중'], ['test-failed', '연결 테스트 실패'],
+    ['api-key-warning', 'API 키 경고'], ['usage-limit', '사용량 한도 넘음'],
+    ['model-download', '모델 받는 중'], ['notification-failed', '시험 알림 실패'],
+    ['revoke-confirmation', '기기 폐기 확인'], ['rss-confirmation', '새 RSS 확인'],
+    ['storage-near-limit', '용량 거의 참'], ['audio-limit', '오디오 한도 닿음']
+  ]],
+  ['D10', '메뉴 막대', 'menubar', [
+    ['idle', '쉼'], ['running', '도는 중'], ['waiting', '기다림'], ['paused', '일시 정지'],
+    ['warning', '경고'], ['signed-out', '로그인 안 됨']
+  ]],
+  ['D11', '논문 넣기', 'overlay', [
+    ['searching', '찾는 중'], ['candidates', '후보 고르기'], ['details', '목표·구역·메모'],
+    ['not-found', '못 찾음'], ['already-queued', '이미 큐에 있음'], ['already-saved', '이미 라이브러리에 있음']
+  ]],
+  ['D12', '다시 만들기', 'overlay', []],
+  ['D13', '알림', 'overlay', [
+    ['done', '끝남'], ['failed', '실패'], ['disconnected', '연결 끊김'],
+    ['usage-wait', '한도 기다림 시작'], ['added-toast', '넣기 토스트'], ['saved-toast', '저장 토스트']
+  ]],
+  ['M1', '듣기', 'phone', [
+    ['empty', '빈 상태'], ['downloadable', '받기'], ['downloaded', '받음'], ['downloading', '받는 중']
+  ]],
+  ['M2', '플레이어', 'phone', [
+    ['buffering', '버퍼링'], ['url-expired', '주소 만료 후 이어 재생'],
+    ['offline-not-downloaded', '오프라인 · 안 받은 에피소드']
+  ]],
+  ['M3', '큐', 'phone', []], ['M4', '추천', 'phone', []],
+  ['M5', '상태', 'phone', []], ['M6', '리뷰 읽기', 'phone', []],
+  ['M7', '다운로드', 'phone', [
+    ['empty', '받은 에피소드가 없어요'], ['storage-near-limit', '용량 거의 참'],
+    ['hash-mismatch', '받기 실패 · 해시 불일치'], ['no-space', '받기 실패 · 공간 부족'],
+    ['downloading', '받는 중'], ['paused', '받기 일시 정지'], ['editing', '편집 모드']
+  ]],
+  ['_kit', '공통 부품', 'fullwindow', []]
+].map(([id, name, kind, states]) => ({
+  id, name, kind,
+  states: [['normal', '기본'], ...states, ...GLOBAL_STATES].map(([id, label]) => ({ id, label }))
+}));
+
+// ==== STATE ====
+const app = {
+  theme: 'mac', screen: 'D2', sub: '', state: 'normal',
+  global: { offline: false, sessionExpired: false, loading: false },
+  chip: 'idle', player: 'hidden'
+};
+
+function readHash() {
+  const [screenId, stateId, theme, sub] = location.hash.slice(1).split('/', 4);
+  const screen = SCREEN_LIST.find(entry => entry.id === screenId) ?? SCREEN_LIST[2];
+  const state = screen.states.find(entry => entry.id === stateId) ?? screen.states[0];
+  Object.assign(app, { screen: screen.id, state: state.id, theme: Object.hasOwn(THEMES, theme) ? theme : 'mac', sub: sub ?? '' });
+}
+
+function writeHash() {
+  const route = [app.screen, app.state, app.theme];
+  if (app.sub) route.push(app.sub);
+  location.hash = route.join('/');
+}
+
+// ==== COMPONENTS ====
+const icons = {
+  todo: '<circle cx="12" cy="12" r="8"/>',
+  running: '<path d="M12 4a8 8 0 1 1-8 8"/>',
+  done: '<circle cx="12" cy="12" r="8" fill="currentColor"/><path d="m8.5 12 2.2 2.2 4.8-4.8" stroke="var(--bg)"/>',
+  blocked: '<path d="M7 4h10M7 20h10M8 4v3l4 5-4 5v3m8-16v3l-4 5 4 5v3"/>',
+  failed: '<path d="m6 6 12 12M18 6 6 18"/>',
+  skip: '<path d="M7 12h10"/>',
+  warning: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/>',
+  pause: '<path d="M9 5v14m6-14v14"/>',
+  play: '<path d="m8 5 12 7-12 7z"/>',
+  link: '<path d="m10 13 4-4m-6 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m2 2 1-1m-1-2 1-1a3 3 0 0 1 4 4l-4 4a3 3 0 0 1-4 0"/>'
+};
+
+function icon(name) {
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[name] ?? ''}</svg>`;
+}
+
+function stageDots(item) {
+  const stages = Object.entries(STAGES).filter(([key]) => item.stages[key] !== 'skip');
+  const label = stages.map(([key, name]) => `${name} ${STAGE_STATUS[item.stages[key]]}`).join(', ');
+  const dots = stages.map(([key]) => {
+    const status = item.stages[key];
+    return `<span class="stage-stop ${status}">${icon(status)}</span>`;
+  });
+  return `<span class="stage-dots" role="img" aria-label="${label}" title="${label}">${dots.join('')}</span>`;
+}
+
+function badge(label, status = 'todo', glyph = status) {
+  return `<span class="badge ${status}">${icon(glyph)}${label}</span>`;
+}
+
+function orderBadge(order) {
+  return `<span class="order-badge" aria-label="대기열 순서 ${order}">${order}</span>`;
+}
+
+function button(label, { variant = 'secondary', disabled = false, attributes = '' } = {}) {
+  return `<button type="button" class="button ${variant}" ${disabled ? 'disabled' : ''} ${attributes}>${label}</button>`;
+}
+
+function popover(id, title, content) {
+  return `${button(title, { attributes: `popovertarget="${id}"` })}
+    <div class="popover" id="${id}" popover aria-label="${title}">${content}
+      ${button('닫기', { attributes: `popovertarget="${id}" popovertargetaction="hide"` })}
+    </div>`;
+}
+
+function dialog(id, title, content) {
+  return `${button(title, { attributes: `data-dialog="${id}"` })}
+    <dialog class="dialog" id="${id}" aria-labelledby="${id}-title">
+      <h2 id="${id}-title">${title}</h2>${content}
+      <form method="dialog"><button class="button">닫기</button></form>
+    </dialog>`;
+}
+
+function toast(message, status = 'done') {
+  return `<div class="toast" role="status">${icon(status)}${message}</div>`;
+}
+
+function skeleton() {
+  return '<div class="skeleton" role="status" aria-label="불러오는 중"><span></span><span></span><span></span></div>';
+}
+
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' });
+
+function ago(value) {
+  const date = new Date(value);
+  const minutes = Math.max(0, Math.round((NOW - date) / 60000));
+  const hours = Math.round(minutes / 60);
+  const relative = hours >= 24 ? `${Math.floor(hours / 24)}일 전` :
+    hours >= 1 ? `${hours}시간 전` : minutes ? `${minutes}분 전` : '방금';
+  return `${clock.format(date)} (${relative})`;
+}
+
+// ==== SHELL ====
+const viewport = document.getElementById('viewport');
+
+function placeholder({ screen, state }) {
+  return `<div class="placeholder"><h1>${screen.name}</h1><p>${state.label}</p>
+    <p class="muted">이 화면은 다음 작업에서 채워요</p></div>`;
+}
+
+const SCREENS = Object.fromEntries(SCREEN_LIST.map(({ id }) => [id, { render: placeholder }]));
+
+function render() {
+  const screen = SCREEN_LIST.find(entry => entry.id === app.screen);
+  const state = screen.states.find(entry => entry.id === app.state);
+  const global = {
+    offline: app.global.offline || state.id === 'offline',
+    sessionExpired: app.global.sessionExpired || state.id === 'session-expired',
+    loading: app.global.loading || state.id === 'loading'
+  };
+  const ctx = { app, screen, state, global, data: DATA };
+  const view = SCREENS[screen.id];
+  document.documentElement.dataset.theme = app.theme;
+  viewport.innerHTML = `<section class="surface ${screen.kind}" aria-label="${screen.name}">
+    ${global.offline ? `<div class="banner" role="status">${icon('warning')}오프라인 — 마지막 동기화 ${ago(DATA.devices[1].lastSeen)}</div>` : ''}
+    ${global.sessionExpired ? `<div class="banner" role="status">${icon('warning')}세션이 만료됐어요. 다시 로그인해 주세요.</div>` : ''}
+    ${global.loading ? skeleton() : ''}
+    ${state.id === 'error' ? `<div class="banner" role="status">${icon('warning')}이 영역을 불러오지 못했어요.
+      ${button('다시 시도', { attributes: 'data-retry' })}</div>` : ''}
+    ${view.render(ctx)}
+  </section>`;
+  syncDock(screen);
+  view.after?.(ctx);
+}
+
+// ==== SCREEN: D0–D13, M1–M7 ====
+
+// ==== SCREEN: _kit ====
+SCREENS._kit = {
+  render() {
+    return `<h1>공통 부품</h1>
+      <section class="kit-section"><h2>단계 점</h2>
+        ${[0, 1, 2, 4, 6, 7].map(index => {
+          const item = DATA.queue[index];
+          const labels = Object.values(item.stages).filter(status => status !== 'skip').map(status => STAGE_STATUS[status]);
+          return `<div class="kit-row">${orderBadge(item.order)}${stageDots(item)}
+            <span>${labels.join(' · ')}</span><span class="muted">${GOALS[item.goal]}</span></div>`;
+        }).join('')}
+      </section>
+      <section class="kit-section"><h2>배지와 아이콘</h2>
+        <div class="kit-row">${Object.entries(STAGE_STATUS).map(([id, label]) => badge(label, id)).join('')}</div>
+        <div class="kit-row">${badge('경고', 'failed', 'warning')}${badge('일시 정지', 'todo', 'pause')}
+          ${badge('재생 중', 'running', 'play')}${badge('다른 곳에서 실행 중', 'todo', 'link')}</div>
+        <div class="kit-row">마지막 동기화 ${ago(DATA.devices[1].lastSeen)}</div>
+      </section>
+      <section class="kit-section"><h2>버튼과 메시지</h2>
+        <div class="kit-row">
+          ${button('저장', { variant: 'primary', attributes: 'data-kit-message="saved"' })}
+          ${button('취소', { attributes: 'data-kit-message="cancelled"' })}
+          ${button('제거', { variant: 'danger', attributes: 'data-dialog="kit-dialog"' })}
+          ${button('저장', { variant: 'primary', disabled: true })}
+          ${button('취소', { disabled: true })}
+          ${button('제거', { variant: 'danger', disabled: true })}
+        </div>
+        <div class="kit-row">
+          ${popover('kit-popover', '팝오버 열기', '<p>다음 실행은 19:00이에요.</p>')}
+          ${dialog('kit-dialog', '대화상자 열기', '<p>큐에서 항목을 빼는 대화상자예요.</p>')}
+        </div>
+        <div id="kit-toast">${toast('저장했어요.')}</div>
+        ${skeleton()}
+      </section>`;
+  }
+};
+
+// ==== DOCK ====
+const control = id => document.getElementById(id);
+
+function setOptions(select, entries) {
+  select.replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
+}
+
+function syncDock(screen) {
+  const stateSelect = control('state');
+  if (stateSelect.dataset.screen !== screen.id) {
+    setOptions(stateSelect, screen.states.map(({ id, label }) => [id, label]));
+    stateSelect.dataset.screen = screen.id;
+  }
+  for (const key of ['theme', 'screen', 'state', 'chip', 'player']) control(key).value = app[key];
+  for (const key of Object.keys(app.global)) control(key).checked = app.global[key];
+}
+
+// ==== BOOT ====
+setOptions(control('theme'), Object.entries(THEMES));
+setOptions(control('screen'), SCREEN_LIST.map(({ id, name }) => [id, id === '_kit' ? name : `${id} ${name}`]));
+setOptions(control('chip'), Object.entries(CHIPS));
+setOptions(control('player'), Object.entries(PLAYERS));
+
+control('dock').addEventListener('change', ({ target }) => {
+  const key = target.id;
+  if (Object.hasOwn(app.global, key)) {
+    app.global[key] = target.checked;
+    render();
+    return;
+  }
+  app[key] = target.value;
+  if (key === 'chip' || key === 'player') {
+    render();
+    return;
+  }
+  if (key === 'screen') {
+    app.state = 'normal';
+    app.sub = '';
+  }
+  writeHash();
+});
+
+viewport.addEventListener('click', ({ target }) => {
+  const trigger = target.closest('[data-dialog], [data-retry], [data-kit-message]');
+  if (!trigger) return;
+  if (trigger.dataset.dialog) control(trigger.dataset.dialog).showModal();
+  if (trigger.hasAttribute('data-retry')) {
+    app.state = 'normal';
+    writeHash();
+  }
+  if (trigger.dataset.kitMessage) {
+    const saved = trigger.dataset.kitMessage === 'saved';
+    control('kit-toast').innerHTML = toast(saved ? '저장했어요.' : '취소했어요.', saved ? 'done' : 'todo');
+  }
+});
+
+function renderRoute() {
+  readHash();
+  render();
+}
+
+window.addEventListener('hashchange', renderRoute);
+renderRoute();
+</script>
+</body>
+</html>
