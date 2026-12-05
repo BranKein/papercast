@@ -47,3 +47,4 @@
 | 2026-12-06 | Codex에게 일을 맡길 때 Codex CLI 백그라운드 대신 **T3 Code Codex 서브스레드**(`delegate_task`, provider `codex`)로 만듦 | [AGENTS.md](../../AGENTS.md) "Team Harness" |
 | 2026-12-06 | **GUI 없이도 돌아가게 먼저**: Python 일꾼에 큐 + `papercast-cli`(PDF 넣기·리뷰·음성·상태·tick, `--json`, 다른 Claude·Codex도 부를 수 있게)와 6시간 스케줄(GUI 없을 땐 launchd)을 먼저 만들고, Rust GUI(desktop/)는 완전한 골격(스캐폴딩)만. GUI는 나중에 같은 CLI를 부르는 얇은 껍데기. 개발팀 리드는 2026-12-06 05:45(KST)부터 작업 | [ADR 0009](../adr/0009-desktop-app-runs-worker.md), [runner](../architecture/runner.md) |
 | 2026-12-06 | 사용자에게 하는 **답변은 반드시 한국어**(Claude·Codex 모두, 보고·질문 카드 포함). 코드·식별자·커밋 메시지는 영어 | [AGENTS.md](../../AGENTS.md) "작업 규칙" |
+| 2026-12-06 | **NotebookLM·Gemini는 완전히 제외**: 오디오는 대본 + 로컬 TTS(Qwen3)만. 프로토타입·설정·코드에 선택지로 넣지 않고, 관련 이슈(pc-jcl.4, pc-jcl.5, pc-c8r)는 닫음. 기존 문서의 NotebookLM 언급은 기획팀이 정리(조사 문서는 참고용 보관) | [AGENTS.md](../../AGENTS.md) "작업 규칙" |

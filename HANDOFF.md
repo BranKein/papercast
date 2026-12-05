@@ -18,8 +18,8 @@
    - pc-dc9 / pc-dc9.1 MVP Python 일꾼 이슈 쪼개기
    - pc-f75(.1/.2/.3) 백엔드·워치독, pc-xmi(.1) 데스크톱 GPUI, pc-d47 iPhone
    - POC 뒷일: pc-b0b(조사 문서에 POC 결과 반영), pc-418(장 번호를 코드가 계산), pc-95z(편집 패스 쓸모 확인)
-   - 미룬 것: pc-jcl.4 Gemini TTS 비교, pc-jcl.5 NotebookLM 스파이크
-3. 사용자 결정 대기: pc-4bp 저장소 위치(`~/papercast` 유지 vs `vibe-papercast` 서브모듈), pc-c8r NotebookLM 계정, 그 밖의 열린 질문은 [roadmap.md](docs/product/roadmap.md) 3절.
+   - 취소한 것: pc-jcl.4 Gemini TTS 비교, pc-jcl.5 NotebookLM 스파이크(NotebookLM·Gemini 제외 결정)
+3. 사용자 결정 대기: pc-4bp 저장소 위치(`~/papercast` 유지 vs `vibe-papercast` 서브모듈), 그 밖의 열린 질문은 [roadmap.md](docs/product/roadmap.md) 3절.
 
 ## 다시 시작하는 법 (Team Harness)
 

@@ -4,9 +4,9 @@ Claude Code와 Codex가 함께 읽는 **단 하나의 지침 파일**이에요. 
 
 ## 프로젝트 요약
 
-논문을 큐에 쌓아 두면 내 Mac이 주기적으로 **PDF 받기 → 한국어 리뷰 → 팟캐스트 오디오(NotebookLM 또는 대본 + TTS) → 휴대폰에서 듣기**까지 해 주는 도구. 지금은 사용자 1명이지만 여러 사용자에게 나눠 줄 수 있는 구조로 설계해요([overview](docs/architecture/overview.md)).
+논문을 큐에 쌓아 두면 내 Mac이 주기적으로 **PDF 받기 → 한국어 리뷰 → 팟캐스트 오디오(대본 + 로컬 TTS, NotebookLM·Gemini는 쓰지 않음) → 휴대폰에서 듣기**까지 해 주는 도구. 지금은 사용자 1명이지만 여러 사용자에게 나눠 줄 수 있는 구조로 설계해요([overview](docs/architecture/overview.md)).
 - 단계마다 Claude 또는 Codex를 골라요([engines](docs/architecture/engines.md)). 실행 주체는 데스크톱 앱([runner](docs/architecture/runner.md)). 보안 규칙은 [security](docs/architecture/security.md).
-- 무거운 일(Claude·Codex·NotebookLM·TTS)은 **Mac 일꾼에서만**. 클라우드(AWS 서버리스)는 저장·조회·감시만 하고 **LLM을 부르지 않아요.**
+- 무거운 일(Claude·Codex·TTS)은 **Mac 일꾼에서만**. 클라우드(AWS 서버리스)는 저장·조회·감시만 하고 **LLM을 부르지 않아요.**
 - 클라우드가 2시간마다 일꾼이 살아 있는지 확인하고, 늦으면 휴대폰(ntfy)에 알려요.
 - 문서 색인: [README.md](README.md). 결정: [docs/adr/](docs/adr/README.md), [docs/product/decisions.md](docs/product/decisions.md).
 
@@ -18,7 +18,7 @@ README.md               문서 색인
 docs/product/           PRD, 로드맵·리스크·열린 질문, 결정 기록
 docs/architecture/      전체 구조, 보안, 실행 주체, 엔진, 일꾼, 백엔드, API, 데이터 모델, 데스크톱 앱, iPhone 앱, 프롬프트, 전달
 docs/design/            화면 설계: 정보 구조, 흐름, 화면 목록 (Figma 안 씀 → HTML 프로토타입 → GPUI)
-docs/research/          NotebookLM, 대본+TTS, 논문 탐색 조사
+docs/research/          대본+TTS, 논문 탐색 조사 (NotebookLM 조사는 참고용 보관)
 docs/ops/               스케줄링, 워치독, 배포
 docs/adr/               결정 하나에 파일 하나 (NNNN-제목.md)
 docs/dev/               개발 도구 추천
@@ -52,8 +52,9 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 - **PR 설명에는 "Generated with Claude Code" 같은 AI 표시 줄을 넣지 않아요.**
 - **브랜치 전략(2026-12-06 확정)**: `main` + 이슈별 브랜치. 이슈마다 `pc-<id>` 브랜치(예: `pc-x9b.3`)를 워크트리로 만들고, `main`에는 리드가 검토 후 `--no-ff`로 병합해요. 분야별 통합 브랜치는 두지 않아요.
 - 강제 push 금지. 원격 저장소는 아직 없어요(로컬에서만 병합).
+- **NotebookLM·Gemini는 쓰지 않아요**(2026-12-06 사용자 결정). 코드·화면·설정·새 문서에 선택지로 넣지 않아요. 오디오는 대본 + 로컬 TTS(Qwen3)만.
 - 필요한 만큼만 코드를 써요(ponytail 플러그인: Claude는 이 프로젝트에만, Codex는 전역 설치, 2026-12-06. Codex에서 `/hooks` 승인 필요). 새 의존성은 꼭 필요할 때만.
-- 프롬프트(리뷰·랭킹·대본·NotebookLM 지시문)의 원본은 **백엔드**예요. 저장소의 `worker/prompts/`는 처음 값·비상용 기본값이에요([docs/architecture/prompts.md](docs/architecture/prompts.md)).
+- 프롬프트(리뷰·랭킹·대본 지시문)의 원본은 **백엔드**예요. 저장소의 `worker/prompts/`는 처음 값·비상용 기본값이에요([docs/architecture/prompts.md](docs/architecture/prompts.md)).
 - `ANTHROPIC_API_KEY`를 실행 환경에 두지 않아요(Claude Code가 API 과금으로 바뀜).
 
 ## 결정은 바로 파일에 (2026-12-06 사용자 요청)
