@@ -403,6 +403,32 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
   .d8-kinds { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
   .d8-kinds h2 { grid-column: 1 / -1; }
 }
+
+/* ==== SCREEN: D9 ==== */
+.d9-layout { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 16px; }
+.d9-nav { display: grid; align-content: start; gap: 4px; padding: 6px; background: var(--side); border-radius: 8px; }
+.d9-nav .button { justify-content: start; gap: 5px; border-color: transparent; background: transparent; }
+.d9-nav .button[aria-current] { background: var(--selection); font-weight: 700; }
+.d9-warning { color: var(--wait); }
+.d9-controls, .d9-controls fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.d9-controls h3 { font-size: 14px; margin: 0 0 8px; }
+.d9-controls .d9-group { padding: 12px 0; border-top: 1px solid var(--line); }
+.d9-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.d9-controls input:not([type="checkbox"], [type="radio"]), .d9-controls select {
+  min-width: 0; max-width: 100%; padding: 5px 6px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); color: var(--text); font: inherit;
+}
+.d9-controls input[type="number"] { width: 7ch; }
+.d9-controls :is(input, select):disabled { background: var(--rail); color: var(--text-2); }
+.d9-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.d9-table th, .d9-table td { padding: 6px 4px; text-align: left; border-bottom: 1px solid var(--line); }
+.d9-table select { width: 100%; }
+.d9-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; }
+.d9-list li { display: flex; align-items: center; gap: 6px; padding: 3px 5px 3px 9px; background: var(--side); border-radius: 8px; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .d9-layout { grid-template-columns: minmax(0, 1fr); }
+  .d9-nav { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); }
+}
 </style>
 </head>
 <body>
@@ -2202,6 +2228,186 @@ SCREENS.D3 = {
   }
 };
 
+// ==== SCREEN: D9 ====
+
+const d9Sections = {
+  general: '일반·스케줄', engines: '엔진', connections: '연결', audio: '오디오',
+  recommendations: '추천', notifications: '알림·워치독', devices: '기기·보안', account: '계정'
+};
+const d9SpecialSections = {
+  'engine-disconnected': 'engines', missing: 'connections', 'signed-out': 'connections',
+  testing: 'connections', 'test-failed': 'connections', 'api-key-warning': 'connections',
+  'usage-limit': 'connections', 'model-download': 'audio', 'notification-failed': 'notifications',
+  'revoke-confirmation': 'devices', 'rss-confirmation': 'devices',
+  'storage-near-limit': 'account', 'audio-limit': 'account'
+};
+
+function d9General() {
+  return `<fieldset class="d9-group"><legend>오디오 주기</legend><div class="d9-inline">
+    <label><input type="radio" name="d9-interval" checked> 6시간</label>
+    <label><input type="radio" name="d9-interval"> 12시간</label>
+  </div></fieldset>
+  <div class="d9-group d9-inline">
+    <label>하루 오디오 편수 <input type="number" min="1" max="4" value="2" aria-describedby="d9-audio-limit"></label>
+    <span id="d9-audio-limit" class="muted">회원 등급 한도 4편 안에서</span>
+  </div>
+  <div class="d9-group"><label>기본 목표 단계 <select>
+    ${Object.entries(GOALS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
+  </select></label></div>
+  <div class="d9-group">
+    <label>한 번에 처리할 편수 <input type="number" min="1" value="3" aria-describedby="d9-batch-help"></label>
+    <div id="d9-batch-help" class="muted">스케줄이 한 번 돌 때 이 편수까지 처리해요.</div>
+  </div>
+  <fieldset class="d9-group"><legend>조용한 시간</legend><div class="d9-inline">
+    <label>시작 <input type="time" value="23:00"></label><label>끝 <input type="time" value="07:00"></label>
+  </div></fieldset>
+  <div class="d9-group d9-inline">
+    <label><input type="checkbox" checked> 로그인할 때 열기</label>
+    <label><input type="checkbox"> Dock 아이콘 숨기기</label>
+  </div>
+  <p class="muted">바꾼 값은 다음 단계부터 적용돼요.</p>`;
+}
+
+const d9EngineNames = DATA.engines.map(engine => engine.name);
+const d9Models = { Claude: ['Sonnet', 'Opus'], Codex: ['GPT-5.4', 'GPT-5.3-Codex'] };
+const d9Stages = ['리뷰', '대본 작가', '대본 채우기', '대본 편집', '랭킹'];
+
+function d9Options(values, selected) {
+  return values.map(value => `<option${value === selected ? ' selected' : ''}>${value}</option>`).join('');
+}
+
+function d9Engines(disconnected) {
+  return `<div class="d9-inline" role="group" aria-label="엔진 묶음">
+    ${button('모두 Claude', { attributes: 'data-d9-preset="Claude"' })}
+    ${button('모두 Codex', { attributes: 'data-d9-preset="Codex"' })}
+    ${button('리뷰 Claude · 대본 Codex(추천)', { attributes: 'data-d9-preset="mixed"' })}
+  </div>
+  <table class="d9-table" aria-label="단계별 엔진">
+    <thead><tr><th scope="col">단계</th><th scope="col">엔진</th><th scope="col">모델</th><th scope="col">폴백</th></tr></thead>
+    ${d9Stages.map((stage, index) => {
+      const engine = index === 0 || index === 4 ? 'Claude' : 'Codex';
+      return `<tbody data-d9-stage="${index}"><tr><th scope="row">${stage}</th>
+        <td><select aria-label="${stage} 엔진" data-d9-engine>${d9Options(d9EngineNames, engine)}</select></td>
+        <td><select aria-label="${stage} 모델" data-d9-model>${d9Options(d9Models[engine])}</select></td>
+        <td><select aria-label="${stage} 폴백" data-d9-fallback>${d9Options(['없음', ...d9EngineNames.filter(name => name !== engine)])}</select></td>
+      </tr>${disconnected ? `<tr data-d9-warning ${index === 1 ? '' : 'hidden'}><td colspan="4">
+        <div class="d9-inline"><span class="d9-warning">${icon('warning')} Codex가 연결되어 있지 않아요</span>
+          ${button('연결로 가기', { attributes: 'data-route="D9" data-sub="connection"' })}
+        </div></td></tr>` : ''}</tbody>`;
+    }).join('')}
+  </table>
+  <section class="d9-group"><h3>남은 사용량이 기준 아래면 돌리지 않아요</h3>
+    ${DATA.engines.map(engine => `<div class="d9-inline"><strong>${engine.name}</strong>
+      ${['주간', '5시간'].map(period => `<label>${period} <input type="number" min="0" max="100"
+        aria-label="${engine.name} ${period} 남은 사용량 기준(%)" value="${engine.minimumRemainingPercent}">%</label>`).join('')}
+    </div>`).join('')}
+  </section><p class="muted">다음 단계부터 적용돼요.</p>`;
+}
+
+function d9EditableList(id, title, items) {
+  return `<section class="d9-group" data-d9-list aria-labelledby="d9-${id}-title">
+    <h3 id="d9-${id}-title">${title}</h3><ul class="d9-list">
+      ${items.map(item => `<li><span>${item}</span>${button('삭제', { attributes: `data-d9-remove aria-label="${item} 삭제"` })}</li>`).join('')}
+    </ul><div class="d9-inline"><input type="text" aria-label="${title} 추가">
+      ${button('추가', { attributes: 'data-d9-add' })}
+    </div></section>`;
+}
+
+function d9Recommendations() {
+  return `${d9EditableList('keywords', '키워드', ['언어 모델', '음성 합성'])}
+    <fieldset class="d9-group"><legend>arXiv 분류</legend><div class="d9-inline">
+      ${['cs.CL', 'cs.LG', 'cs.IR', 'cs.SD', 'eess.AS'].map((category, index) =>
+        `<label><input type="checkbox" ${index < 2 ? 'checked' : ''}> ${category}</label>`).join('')}
+    </div></fieldset>
+    ${d9EditableList('authors', '팔로우 저자', ['윤서진', '한도현'])}
+    <section class="d9-group"><h3>연구 폴더 위치</h3>
+      <div class="d9-inline"><code>~/Research</code>
+        ${button('폴더 고르기', { attributes: 'data-d9-folder' })}
+        <input type="file" webkitdirectory aria-label="연구 폴더 고르기" hidden>
+      </div>
+      <p class="muted">이 Mac에만 있어요. 클라우드로 올리지 않아요.</p>
+    </section>`;
+}
+
+SCREENS.D9 = {
+  render(ctx) {
+    const state = ctx.state.id;
+    const section = Object.hasOwn(d9Sections, state) ? state : d9SpecialSections[state] ?? 'general';
+    const warning = state === 'engine-disconnected';
+    const reason = ctx.global.sessionExpired ? '다시 로그인하면 바꿀 수 있어요' :
+      ctx.global.offline ? '오프라인이라 설정을 바꿀 수 없어요' : '';
+    const content = {
+      general: d9General, engines: () => d9Engines(warning), recommendations: d9Recommendations
+    };
+    return `<div class="d9"><h1>설정</h1>
+      ${reason ? `<div class="banner" role="status">${icon('warning')}${reason}</div>` : ''}
+      ${ctx.global.loading ? skeleton() : `<div class="d9-layout">
+        <nav class="d9-nav" aria-label="설정 하위 메뉴">
+          ${Object.entries(d9Sections).map(([id, label]) => button(
+            `${id === section ? icon('done') : ''}${label}${id === 'connections' && warning ?
+              `<span class="d9-warning" role="img" aria-label="연결 경고">${icon('warning')}</span>` : ''}`,
+            { attributes: `data-d9-section="${id}" ${id === section ? 'aria-current="true"' : ''}` }
+          )).join('')}
+        </nav>
+        <section aria-labelledby="d9-title"><h2 id="d9-title">${d9Sections[section]}</h2>
+          <fieldset class="d9-controls" aria-labelledby="d9-title" ${reason ? 'disabled' : ''}>
+            ${content[section]?.() ?? '<p>곧 채워요</p>'}
+          </fieldset>
+        </section>
+      </div>`}
+    </div>`;
+  },
+  after() {
+    const screen = viewport.querySelector('.d9');
+    function updateEngine(stage, engine) {
+      stage.querySelector('[data-d9-engine]').value = engine;
+      stage.querySelector('[data-d9-model]').innerHTML = d9Options(d9Models[engine]);
+      stage.querySelector('[data-d9-fallback]').innerHTML = d9Options(['없음', ...d9EngineNames.filter(name => name !== engine)]);
+      const warning = stage.querySelector('[data-d9-warning]');
+      if (warning) warning.hidden = engine !== 'Codex';
+    }
+    screen.addEventListener('change', ({ target }) => {
+      if (target.matches('[data-d9-engine]')) updateEngine(target.closest('[data-d9-stage]'), target.value);
+      if (target.matches('[type="file"]') && target.files.length) {
+        screen.querySelector('code').textContent = target.files[0].webkitRelativePath.split('/')[0];
+      }
+    });
+    screen.addEventListener('click', ({ target }) => {
+      const trigger = target.closest('button');
+      if (!trigger) return;
+      const { d9Section, d9Preset } = trigger.dataset;
+      if (d9Section) {
+        app.state = d9Section;
+        app.sub = '';
+        writeHash();
+      }
+      if (d9Preset) screen.querySelectorAll('[data-d9-stage]').forEach((stage, index) => {
+        const engine = d9Preset === 'mixed' ? (index === 0 || index === 4 ? 'Claude' : 'Codex') : d9Preset;
+        updateEngine(stage, engine);
+      });
+      if (trigger.hasAttribute('data-d9-remove')) {
+        const item = trigger.closest('li');
+        (item.nextElementSibling?.querySelector('button') ?? item.closest('section').querySelector('input')).focus();
+        item.remove();
+      }
+      if (trigger.hasAttribute('data-d9-add')) {
+        const group = trigger.closest('[data-d9-list]');
+        const input = group.querySelector('input');
+        const value = input.value.trim();
+        if (!value) return;
+        const item = document.createElement('li');
+        item.innerHTML = `<span></span>${button('삭제', { attributes: 'data-d9-remove' })}`;
+        item.firstElementChild.textContent = value;
+        item.lastElementChild.setAttribute('aria-label', `${value} 삭제`);
+        group.querySelector('ul').append(item);
+        input.value = '';
+        input.focus();
+      }
+      if (trigger.hasAttribute('data-d9-folder')) screen.querySelector('[type="file"]').click();
+    });
+  }
+};
+
 // ==== SCREEN: _kit ====
 SCREENS._kit = {
   render() {
@@ -2307,7 +2513,12 @@ function positionActivity() {
 }
 
 function navigate(screen, sub = '') {
-  Object.assign(app, { screen, sub, state: 'normal' });
+  if (screen === 'D9') {
+    const aliases = { engine: 'engines', connection: 'connections', watchdog: 'notifications', recommendations: 'recommendations' };
+    Object.assign(app, { screen, sub: '', state: Object.hasOwn(aliases, sub) ? aliases[sub] : 'general' });
+  } else {
+    Object.assign(app, { screen, sub, state: 'normal' });
+  }
   shellState.queueOpen = false;
   writeHash();
 }
