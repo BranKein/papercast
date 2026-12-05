@@ -1,4 +1,6 @@
-# 01. 개요와 요구사항
+# 제품 요구사항 (PRD)
+
+> 처음엔 로컬 CLI 도구로 기획했고, 2026-12-05에 데스크톱 앱(GPUI)·iPhone 앱(Flutter)·AWS 서버리스 백엔드·2시간 워치독으로 넓혔어요. 결정은 [decisions](decisions.md)와 [ADR](../adr/README.md).
 
 ## 1. 지금 하는 방식 (As-is)
 
@@ -20,10 +22,10 @@
 
 | 제약 | 이유 | 설계에 주는 영향 |
 |------|------|------------------|
-| 외부 서버 없음, 내 Mac에서만 | 서버에서 Claude를 돌리면 API(SDK) 과금이 따로 듦 | Claude Desktop 예약 작업 또는 로컬 `claude` CLI로 실행 |
+| LLM은 내 Mac에서만 | 서버에서 Claude를 돌리면 API(SDK) 과금이 따로 듦 | Claude Desktop 예약 작업 또는 로컬 `claude` CLI로 실행. 클라우드는 저장·조회·감시만 |
 | Claude는 구독 사용량만 | 비용 | 리뷰 1편당 토큰을 아껴 쓰는 프롬프트, 하루 편수 제한 |
 | NotebookLM 무료 쿼터 | 5시간 단위로 사용량 회복(2026-09 이후 보고) | 6시간 주기 × 1편이 안전한 기본값 |
-| Mac이 켜져 있어야 함 | 로컬 실행 | 놓친 실행 자동 보충, "깨어 있게 유지" 설정 |
+| Mac이 켜져 있어야 함 | 로컬 실행 | 놓친 실행 자동 보충, "깨어 있게 유지" 설정, 클라우드 워치독이 2시간마다 확인 후 휴대폰 알림 ([watchdog](../ops/watchdog.md)) |
 
 ## 4. 범위
 
@@ -35,13 +37,18 @@
 
 **다음 단계**
 - 논문 추천 엔진(키워드, 인용 그래프, 연구 주제)
-- 로컬 웹 UI (큐 관리, 들은 것 표시, 평점)
+- AWS 서버리스 백엔드 + Google 로그인, 2시간 워치독 ([overview](../architecture/overview.md))
+- PC 데스크톱 앱 (Rust + GPUI): 추천 카드 + 오른쪽 큐 사이드바, 끌어 놓기, PDF 끌어 올리기 ([desktop-app](../architecture/desktop-app.md))
+- iPhone 앱 (Flutter): 듣기·대본·큐 보기 ([mobile-app](../architecture/mobile-app.md))
 - 휴대폰 팟캐스트 앱으로 구독하는 개인 RSS 피드
+- 웹 화면은 낮은 우선순위
 
 ## 5. 비목표
 
-- 여러 사람이 쓰는 서비스, 클라우드 배포
-- NotebookLM을 대체하는 자체 TTS 팟캐스트 (단, 대체 수단으로 08에 언급)
+- 여러 사람이 쓰는 서비스 (클라우드는 나 혼자 쓰는 저장·감시용으로만)
+- 클라우드에서 LLM 부르기
+- Android 앱 (지금은 iPhone만)
+- NotebookLM을 대체하는 자체 TTS 팟캐스트 (단, 대체 수단으로 [audio-script-tts](../research/audio-script-tts.md)에서 다룸)
 - 논문 전문 검색 엔진 만들기 (외부 API 활용)
 
 ## 6. 성공 기준

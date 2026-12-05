@@ -1,4 +1,4 @@
-# 09. NotebookLM 없이 팟캐스트 만들기 (대본 + TTS)
+# NotebookLM 없이 팟캐스트 만들기 (대본 + TTS)
 
 NotebookLM은 비공식 라이브러리에 기대야 하고 언제 막힐지 몰라요. 그래서 **대본 쓰기와 음성 합성을 따로 하는 경로**를 두 번째 오디오 방식으로 둡니다.
 
@@ -19,7 +19,7 @@ episode.m4a + script.md (자막·대본)
 ```
 
 코드에서는 `AudioBackend` 인터페이스 하나로 감싸요.
-- `NotebookLMBackend`: 02 문서의 방식
+- `NotebookLMBackend`: [notebooklm](notebooklm.md)의 방식
 - `ScriptTTSBackend(script_writer, tts_engine)`: 이 문서의 방식
 
 논문마다 어느 쪽을 쓸지 설정에서 고르고, NotebookLM이 실패하거나 쿼터가 막히면 자동으로 이 경로로 넘어가게 할 수 있어요.

@@ -1,4 +1,4 @@
-# 03. 실행 방식과 아키텍처
+# 실행 방식과 아키텍처
 
 ## 1. "어디서, 무엇이 돌릴까" 선택지
 
@@ -20,13 +20,13 @@
 공통 주의: Mac이 잠자면 실행이 건너뛰어져요. 
 Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨우기(`pmset repeat wakeorpoweron`)를 함께 써요. 노트북 덮개를 닫으면 잠드니 전원 연결 + 클램쉘 사용 시에만 확실해요.
 
-> **플랫폼 버전(10 문서)으로 가면** 큐·추천·에피소드의 원본은 클라우드로 옮기고, 이 문서의 Python 파이프라인은 **Mac 일꾼(worker)** 이 돼요. 아래 구조는 일꾼 내부 구조로 그대로 쓰고, `notebook` 모듈은 `AudioBackend`(NotebookLM / 대본+TTS, 09 문서)로 넓혀요.
+> **플랫폼 버전([overview](overview.md))으로 가면** 큐·추천·에피소드의 원본은 클라우드로 옮기고, 이 문서의 Python 파이프라인은 **Mac 일꾼(worker)** 이 돼요. 아래 구조는 일꾼 내부 구조로 그대로 쓰고, `notebook` 모듈은 `AudioBackend`(NotebookLM / 대본+TTS, [audio-script-tts](../research/audio-script-tts.md))로 넓혀요.
 
 ## 2. 구성요소
 
 ```
                 ┌──────────── papercast (Python CLI, ~/papercast) ────────────┐
- 사용자 ──CLI/웹──▶ Queue (SQLite)  ◀── Discoverer (매일 1회) ◀── S2 / OpenAlex / arXiv
+ 사용자 ──CLI─────▶ Queue (SQLite)  ◀── Discoverer (매일 1회) ◀── S2 / OpenAlex / arXiv
                 │      │                         ▲                               │
                 │      ▼ tick (6h)               │ claude -p (후보 랭킹)          │
                 │  Fetcher ─▶ Reviewer ─▶ NotebookBackend ─▶ Publisher          │
@@ -39,11 +39,11 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 | `queue` | 논문 항목, 우선순위, 상태 관리 (SQLite 한 파일) |
 | `resolver` | arXiv ID / DOI / URL / 제목 → 표준 메타데이터(S2·OpenAlex ID 포함) |
 | `fetcher` | 오픈 액세스 PDF 찾아 받기, 못 찾으면 "PDF 필요"로 표시 |
-| `reviewer` | `claude -p`로 리뷰 마크다운 생성 (06 문서) |
+| `reviewer` | `claude -p`로 리뷰 마크다운 생성 ([review-and-podcast](review-and-podcast.md)) |
 | `notebook` | `NotebookBackend` 인터페이스. 구현체: `NotebookLMPyBackend`(지금), `GeminiNotebookApiBackend`(나중) |
-| `publisher` | 결과 파일 정리, RSS 갱신, 알림 (07 문서) |
-| `discoverer` | 추천 후보 수집·점수·큐 투입 (04 문서) |
-| `web` (2단계) | `localhost` 전용 관리 화면 (FastAPI + HTMX 정도) |
+| `publisher` | 결과 파일 정리, RSS 갱신, 알림 ([delivery](delivery.md)) |
+| `discoverer` | 추천 후보 수집·점수·큐 투입 ([paper-discovery](../research/paper-discovery.md)) |
+| `cloud` (3단계) | 클라우드 API 클라이언트: 작업 가져오기, 하트비트, 결과 올리기 ([api](api.md)) |
 
 ## 3. 논문 한 편의 상태 흐름
 
@@ -63,13 +63,13 @@ queued → fetching → fetched → reviewing → reviewed → uploading → gen
 - HTTP: `httpx`
 - NotebookLM: `notebooklm-py`
 - 설정: `config.toml` (표준 `tomllib`)
-- 알림: `ntfy` HTTP POST 또는 macOS `osascript` (07 문서)
+- 알림: `ntfy` HTTP POST 또는 macOS `osascript` ([delivery](delivery.md))
 
 ## 5. 폴더 구조 (안)
 
 ```
 ~/papercast/
-├── README.md, docs/              # 이 기획 문서들
+├── README.md, docs/              # 이 기획 문서들 (저장소 전체 구조는 ../ops/deploy.md)
 ├── config.toml                   # 주기, 편수, 키워드, 모델, 알림 설정
 ├── prompts/
 │   ├── review.md                 # 기존 Claude 리뷰 프로젝트 지침을 옮겨 올 곳

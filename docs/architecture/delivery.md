@@ -1,6 +1,7 @@
-# 07. 전달과 알림
+# 전달과 알림
 
-> 플랫폼 버전(10 문서)에서는 오디오·대본이 S3에 올라가고, 웹·앱·개인 RSS(서명된 주소)로 들어요. 아래 C안이 그 방향이에요.
+> 플랫폼 버전([overview](overview.md))에서는 오디오·대본이 S3에 올라가고, iPhone 앱(Flutter, [mobile-app](mobile-app.md))·데스크톱 앱·개인 RSS(서명된 주소)로 들어요. 아래 C안이 그 방향이에요.
+> 알림은 ntfy를 계속 쓰고(워치독 포함, [watchdog](../ops/watchdog.md)), 유료 Apple 개발자 계정이 생기면 앱 푸시로 바꿔요.
 
 ## 1. 어디서 들을까
 
@@ -12,7 +13,7 @@
 | D. Tailscale로 내 Mac의 RSS 직접 서빙 | Mac에서 정적 서버, 휴대폰도 tailnet에 연결 | 외부 저장소 없음 | Overcast·Pocket Casts는 자기 서버에서 피드를 가져가서 tailnet 주소를 못 읽음 → 휴대폰에서 직접 피드를 받는 앱만 가능 |
 
 **추천: MVP는 A, 2단계에서 C.** 
-C는 "내 결과물만 정적 파일로 올리는 것"이라 외부 서버에서 Claude를 돌리는 것과는 달라요. 그래도 외부 업로드라 켜기 전에 한 번 더 결정(08 열린 질문).
+C는 "내 결과물만 정적 파일로 올리는 것"이라 외부 서버에서 Claude를 돌리는 것과는 달라요. 그래도 외부 업로드라 켜기 전에 한 번 더 결정([roadmap](../product/roadmap.md) 열린 질문).
 
 ## 2. 알림
 
@@ -32,11 +33,11 @@ Attention Sinks in Long-Context LMs (2026, NeurIPS)
 ```
 
 - 묶음 알림 옵션: 개별 알림 대신 **하루 2번(아침·저녁) 요약**
-- 아침 요약에는 "오늘 추천된 논문" 목록도 포함 (04 문서 4절)
+- 아침 요약에는 "오늘 추천된 논문" 목록도 포함 ([paper-discovery](../research/paper-discovery.md) 4절)
 - 실패 알림은 따로, 바로: "NotebookLM 로그인 만료 — `notebooklm login` 필요"
 
 ## 3. 피드백 받기
 
 - ntfy 버튼 → 로컬에서 받으려면 Mac이 외부 요청을 받아야 해서 번거로움.
   대안: ntfy 버튼이 **다른 ntfy 토픽에 메시지를 발행**하게 하고, Mac의 papercast가 그 토픽을 구독(폴링)해서 평점 반영. 서버 없이 가능.
-- 웹 UI(2단계)와 CLI `papercast rate`도 지원
+- 데스크톱·iPhone 앱과 CLI `papercast rate`도 지원

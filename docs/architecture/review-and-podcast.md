@@ -1,4 +1,4 @@
-# 06. 리뷰 생성과 팟캐스트 만들기
+# 리뷰 생성과 팟캐스트 만들기
 
 ## 1. Claude 리뷰 (Reviewer)
 
@@ -63,7 +63,7 @@ claude -p "$(cat prompts/review.md)
 ### 생성 후
 - 오디오 다운로드 → `library/<key>/episode.m4a` (MP3/M4A 여부는 라이브러리 확인 필요)
 - 노트북 처리: 무료 계정은 노트북 100개 한도 → `keep_notebooks_days = 30` 지나면 삭제 (삭제는 notebooklm-py로; 공식 API는 아직 삭제 미지원)
-- 노트북을 남겨 두면 **NotebookLM 앱에서 바로 듣고 질문도 할 수 있음** (07 문서)
+- 노트북을 남겨 두면 **NotebookLM 앱에서 바로 듣고 질문도 할 수 있음** ([delivery](delivery.md))
 
 ## 3. 품질 점검 (자동)
 - 오디오 길이가 3분 미만이면 실패로 보고 1회 재생성
