@@ -100,6 +100,7 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 
 - 큰 단계 전에 확인: Claude `node ~/.claude/scripts/claude-usage.mjs --json`, Codex `node ~/.claude/scripts/codex-usage.mjs --json`.
 - 일 배분과 한도별 대응(Claude 높음 → 리뷰도 Codex로, Codex 높음 → Claude 서브세션, 둘 다 높음 → 커밋·노트 갱신 후 멈춤)은 Team Harness 절을 따라요.
+- **남은 사용량이 15% 아래로 떨어지면(5시간·주간 어느 창이든, Claude·Codex 각각) 그쪽 작업을 멈추고, 초기화 시각 직후에 이어서 하도록 예약해요**(사용자 결정 2026-12-06). 멈추기 전에 커밋하고 `TEAM_STATUS.md`에 어디까지 했는지 적어요. 예약은 `schedule_task`(`type: "once"`, `runAt` = 사용량 스크립트가 알려 주는 초기화 시각 + 몇 분, 자기 스레드에 묶기)로 걸고 프롬프트에 "TEAM_STATUS.md 읽고 이어서 해"를 넣어요. 한쪽만 낮으면 다른 쪽으로 넘기고, 둘 다 낮으면 둘 다 멈추고 더 늦은 초기화 시각에 예약해요. 멈추고 예약한 사실은 매니저에게 알려요(`t3_thread_send`). 예약 시각에 Mac과 T3 앱이 켜져 있어야 해요.
 - 이 프로젝트의 Claude 주간 상한은 **80%**(2026-12-06 확정). 닿으면 커밋하고 남은 일은 Codex로 넘겨요.
 
 ## 하지 말 것
