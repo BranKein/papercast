@@ -159,3 +159,25 @@ def to_md(script: dict) -> str:
             out += [f"## {starts[i]}", ""]
         out += [f"**{NAMES[line['speaker']]}**: {line['text']}", ""]
     return "\n".join(out)
+
+
+def fill_start_lines(script: dict) -> dict:
+    """Return a copy with chapter starts computed from marked lines, if present."""
+    if not isinstance(script, dict) or not isinstance(script.get("lines"), list):
+        raise TypeError("script must contain a lines array")
+
+    chapters = []
+    for i, line in enumerate(script["lines"]):
+        if not isinstance(line, dict):
+            raise TypeError(f"lines[{i}] must be an object")
+        if "chapter" not in line:
+            continue
+        if i and not chapters:
+            raise ValueError("lines[0] must mark the first chapter")
+        title = line["chapter"]
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError(f"lines[{i}].chapter must be a non-empty string")
+        if not chapters or chapters[-1]["title"] != title:
+            chapters.append({"title": title, "start_line": i})
+
+    return {**script, "chapters": chapters} if chapters else script.copy()

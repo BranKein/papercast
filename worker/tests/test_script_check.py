@@ -1,10 +1,11 @@
 import importlib.util
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
-from papercast.script_check import check, summarize, to_md
+from papercast.script_check import check, fill_start_lines, summarize, to_md
 
 
 def make_script(total=8400):
@@ -245,3 +246,54 @@ def test_matches_poc_checker_and_markdown_without_writing_bytecode(monkeypatch):
     assert check(script) == poc.check(script, deep=True)
     assert check(script, deep=False) == poc.check(script, deep=False)
     assert to_md(script) == poc.to_md(script)
+
+
+def test_fills_start_lines_before_checking_without_mutating_input():
+    script = make_script()
+    expected = deepcopy(script["chapters"])
+    for chapter in script["chapters"]:
+        script["lines"][chapter["start_line"]]["chapter"] = chapter["title"]
+        chapter["start_line"] = 999
+    original = deepcopy(script)
+
+    fixed = fill_start_lines(script)
+
+    assert fixed["chapters"] == expected
+    assert check(fixed) == []
+    assert script == original
+
+
+def test_merges_repeated_chapter_markers_until_title_changes():
+    script = {
+        "lines": [
+            {"chapter": "오프닝"},
+            {"chapter": "오프닝"},
+            {},
+            {"chapter": "오프닝"},
+            {"chapter": "본론"},
+            {"chapter": "오프닝"},
+        ]
+    }
+    assert fill_start_lines(script)["chapters"] == [
+        {"title": "오프닝", "start_line": 0},
+        {"title": "본론", "start_line": 4},
+        {"title": "오프닝", "start_line": 5},
+    ]
+
+
+def test_preserves_chapters_without_markers():
+    script = make_script()
+    result = fill_start_lines(script)
+    assert result == script
+    assert result is not script
+
+
+def test_rejects_chapter_markers_starting_after_first_line():
+    with pytest.raises(ValueError, match=r"lines\[0\] must mark the first chapter"):
+        fill_start_lines({"lines": [{}, {"chapter": "오프닝"}]})
+
+
+@pytest.mark.parametrize("title", [None, "", " ", ["오프닝"]])
+def test_rejects_invalid_chapter_marker_title(title):
+    with pytest.raises(ValueError, match="chapter must be a non-empty string"):
+        fill_start_lines({"lines": [{"chapter": title}]})
