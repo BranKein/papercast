@@ -381,7 +381,23 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d8-slots, .d8-save { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .d8-save { border-top: 1px solid var(--line); padding-top: 12px; align-items: center; }
 .d8-save > label:first-child { flex: 1 1 160px; }
-.d8 [hidden], .d8 [data-dialog="d8-leave"] { display: none; }
+.d8-history, .d8-diff { border-top: 1px solid var(--line); padding-top: 12px; }
+.d8-history summary { cursor: pointer; font-size: 16px; font-weight: 700; }
+.d8-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.d8-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.d8-row p, .d8-row .d8-actions { margin-top: 4px; }
+.d8-row a { color: var(--accent); }
+.d8-diff { display: grid; justify-items: start; gap: 8px; }
+.d8-diff ol { width: 100%; }
+.d8-line-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.d8-lines { padding: 0; margin: 0; list-style: none; font: 13px/1.5 ui-monospace, monospace; }
+.d8-lines li { display: grid; grid-template-columns: 5ch minmax(0, 1fr); gap: 8px; padding: 4px; }
+.d8-lines li > span:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+.d8-lines .added { background: var(--selection); }
+.d8-lines .removed { background: var(--rail); }
+.d8-merge fieldset { min-width: 0; margin: 8px 0; border: 1px solid var(--line); }
+.d8-merge label { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
+.d8 [hidden], .d8 [data-dialog="d8-leave"], .d8 [data-dialog="d8-revert"], .d8 [data-dialog="d8-overwrite"]:not(#d8-overwrite-open) { display: none; }
 @media (max-width: 800px) {
   .d8-layout { grid-template-columns: minmax(0, 1fr); }
   .d8-kinds { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
@@ -461,8 +477,7 @@ const DATA = {
     ['review-rules', '리뷰 규칙', 'Describe limitations of {{paper}}.'],
     ['script-writer', '대본 작가', 'Draft a dialogue from {{review}}.'],
     ['script-editor', '대본 편집', 'Edit {{script}} for listening.'],
-    ['ranking', '랭킹', 'Rank {{papers}} by relevance.'],
-    ['notebooklm', 'NotebookLM 지시문', 'Summarize {{paper}} for two speakers.']
+    ['ranking', '랭킹', 'Rank {{papers}} by relevance.']
   ].map(([id, name, body]) => ({
     id, name, currentVersion: 2,
     versions: [
@@ -1726,20 +1741,74 @@ const d8Examples = [
   ['아래 지침을 따라 한국어 리뷰를 작성해요.\n{{review_guide}}\n{{paper_text}}', ['review_guide', 'paper_text'], ['research_profile', 'paper_meta']],
   ['두 화자가 논문의 핵심을 설명하는 대본을 써요.\n리뷰를 참고해요. {{review}}\n논문 근거를 확인해요. {{paper_text}}', ['review', 'paper_text'], ['target_minutes', 'paper_title']],
   ['소리 내어 읽기 쉽게 문장을 다듬어요.\n{{script}}', ['script'], ['target_minutes']],
-  ['연구 관심사에 잘 맞는 논문을 먼저 골라요.\n{{research_profile}}\n{{papers}}', ['papers'], ['research_profile']],
-  ['두 화자가 핵심 결과와 한계를 대화로 설명해요.\n{{paper_text}}', ['paper_text'], ['paper_title']]
+  ['연구 관심사에 잘 맞는 논문을 먼저 골라요.\n{{research_profile}}\n{{papers}}', ['papers'], ['research_profile']]
 ];
 const d8Prompts = DATA.prompts.map((prompt, index) => {
   const [body, required, optional] = d8Examples[index];
-  const currentVersion = index === 0 ? 7 : prompt.currentVersion;
-  return { ...prompt, currentVersion, required, optional, draft: null,
-    pin: index === 0 ? 6 : null,
-    versions: [{ ...prompt.versions[0], version: currentVersion, body }, ...prompt.versions.slice(1)] };
+  const revisions = ['처음 저장했어요', '핵심 질문을 추가했어요', '근거를 명시했어요',
+    '한계를 짚도록 했어요', '읽기 쉽게 정리했어요', '예시를 다듬었어요',
+    '마무리 지침을 정리했어요', '재현성 안내를 추가했어요'];
+  const count = index === 0 ? 8 : 5;
+  const versions = revisions.slice(0, count).map((note, i) => ({
+    version: i + 1, date: new Date(Date.UTC(2026, 11, 7 - count + i)).toISOString().slice(0, 10),
+    note: i === 0 ? prompt.versions[1].note : i === 1 ? prompt.versions[0].note : note,
+    device: ['이 Mac', '아이폰', '다른 Mac'][i % 3],
+    episodes: (count - i) * 2, likes: 75 + i * 3,
+    body: i === 7 ? `${body}\n재현에 필요한 조건을 적어요.` :
+      i === count - 1 || i === 6 ? body : `${body}\n${note.replace('했어요', '해요')}`
+  })).reverse();
+  return { ...prompt, currentVersion: count, required, optional, draft: null,
+    pin: index === 0 ? 6 : null, versions };
 });
+function d8EmptyPrompt() {
+  return { ...d8Prompts[0], currentVersion: null, draft: null, pin: null, versions: [] };
+}
+let d8EmptyReview = d8EmptyPrompt();
 
 function d8Prompt(ctx) {
-  return d8Prompts.find(prompt => prompt.id === ctx.app.sub) ??
+  const kind = d8Prompts.find(prompt => prompt.id === ctx.app.sub) ??
     d8Prompts[ctx.state.id === 'validation-failed' ? 1 : 0];
+  return ctx.state.id === 'empty-review' && kind.id === 'review' ? d8EmptyReview : kind;
+}
+
+function d8History(prompt, theme, locked) {
+  return `<details id="d8-history" class="d8-history"${(prompt.historyOpen ?? !prompt.versions.length) ? ' open' : ''}>
+    <summary>버전 기록</summary>
+    ${prompt.versions.length ? `<div class="d8-row d8-actions">
+      ${button('비교', { disabled: true, attributes: 'id="d8-compare"' })}
+      <span class="muted">비교할 버전 두 개를 선택해요</span>
+    </div>` : '<p class="d8-row muted">아직 버전이 없어요</p>'}
+    ${prompt.versions.map(({ version, date, note, device, episodes, likes }) => `<div class="d8-row">
+      <div class="d8-actions">
+        <label><input type="checkbox" data-d8-version="${version}" aria-label="v${version} 비교에 선택"> <strong>v${version}</strong></label>
+        ${version === prompt.currentVersion ? badge('현재', 'done') : ''}
+        ${version === prompt.pin ? badge('고정', 'todo', 'pin') : ''}
+        <time datetime="${date}">${date}</time><span>${device}</span>
+      </div>
+      <p>${d8Escape(note || '메모 없음')}</p>
+      <p class="muted">에피소드 ${episodes}개 · ${icon('like')} <span aria-label="좋아요 비율">${likes === null ? '평가 없음' : `${likes}%`}</span></p>
+      <div class="d8-actions">
+        <a href="#D5/filtered/${theme}">이 버전으로 만든 에피소드</a>
+        ${button('이 버전으로 되돌리기', { disabled: locked || version === prompt.currentVersion, attributes: `data-d8-revert="${version}"` })}
+        ${button(version === prompt.pin ? '고정 풀기' : '이 버전으로 고정', { disabled: locked, attributes: `data-d8-pin="${version}"` })}
+      </div>
+    </div>`).join('')}
+  </details>`;
+}
+
+function d8Diff(before, after) {
+  const oldLines = before.split('\n');
+  const newLines = after.split('\n');
+  const oldSet = new Set(oldLines);
+  const newSet = new Set(newLines);
+  function row(line, index, kind, sign, label) {
+    return `<li class="${kind}"><span><span aria-hidden="true">${index + 1} ${sign}</span><span class="d8-line-status">${index + 1}번째 줄, ${label}</span></span><span>${d8Escape(line)}</span></li>`;
+  }
+  // shortcut: line membership ignores moves and duplicate counts, use a sequence diff for production.
+  const removed = oldLines.map((line, i) => newSet.has(line) ? '' : row(line, i, 'removed', '−', '빠짐'));
+  const remaining = newLines.map((line, i) => oldSet.has(line) ?
+    row(line, i, 'same', '', '같음') : row(line, i, 'added', '+', '추가'));
+  return `<ol class="d8-lines" role="list">${[...removed, ...remaining].join('')}</ol>`;
 }
 
 function d8Escape(value) {
@@ -1751,21 +1820,28 @@ SCREENS.D8 = {
     if (ctx.global.loading) return `<div class="d8"><h1>프롬프트</h1>${skeleton()}</div>`;
     const prompt = d8Prompt(ctx);
     const locked = ctx.global.offline || ctx.global.sessionExpired;
-    const saved = prompt.versions.find(version => version.version === prompt.currentVersion).body;
+    const conflict = ctx.state.id === 'conflict';
+    const saved = prompt.versions.find(version => version.version === prompt.currentVersion)?.body ?? '';
+    const blocked = locked || conflict;
+    const reason = ctx.global.offline ? '오프라인이라 쓸 수 없어요' :
+      ctx.global.sessionExpired ? '다시 로그인하면 쓸 수 있어요' : '충돌을 먼저 해결해 주세요';
     let body = prompt.draft?.body ?? saved;
-    if (ctx.state.id === 'empty-review' && prompt.id === 'review') body = '';
+    if (conflict && !prompt.draft) {
+      body = (prompt.versions[1]?.body ?? saved) + '\n핵심 근거를 먼저 보여 줘요.';
+    }
     if (!prompt.draft && ctx.state.id === 'unsaved') body += '\n결론에 근거를 덧붙여요.';
     if (!prompt.draft && ctx.state.id === 'validation-failed' && prompt.required.includes('paper_text')) {
       body = body.replaceAll('{{paper_text}}', '논문 본문을 참고해요.');
     }
     return `<div class="d8"><h1>프롬프트</h1>
-      ${locked ? `<div class="banner" role="status">${icon('warning')}${ctx.global.offline ? '오프라인이라 고칠 수 없어요' : '다시 로그인하면 고칠 수 있어요'}</div>` : ''}
+      ${locked ? `<div class="banner" role="status">${icon('warning')}${reason}</div>` : ''}
       <div class="d8-layout">
         <nav class="d8-kinds" aria-label="프롬프트 종류"><h2>종류</h2>
           ${d8Prompts.map(kind => {
-            const selected = kind === prompt;
+            const selected = kind.id === prompt.id;
+            if (selected) kind = prompt;
             return button(`<span>${selected ? icon('done') : ''} ${kind.name}</span>
-              <span class="d8-kind-meta">v${kind.currentVersion}${kind.pin ? ` · v${kind.pin}으로 고정` : ''}</span>
+              <span class="d8-kind-meta">${kind.currentVersion ? `v${kind.currentVersion}` : '버전 없음'}${kind.pin ? ` · v${kind.pin}으로 고정` : ''}</span>
               <span class="d8-dirty" ${kind.draft ? '' : 'hidden'}>저장 안 함</span>`, {
               attributes: `data-d8-kind="${kind.id}" ${selected ? 'aria-current="true"' : ''}`
             });
@@ -1774,6 +1850,13 @@ SCREENS.D8 = {
         <section class="d8-editor" aria-labelledby="d8-title">
           <h2 id="d8-title">${prompt.name}</h2>
           <p id="d8-empty" class="muted" hidden>리뷰 지침이 비어 있어 규칙만으로 리뷰해요</p>
+          ${conflict ? `<div class="banner d8-actions" role="status">${icon('warning')}다른 기기에서 버전 ${prompt.currentVersion}을 저장했어요
+            <div class="d8-actions">
+              ${button('비교하기', { attributes: 'id="d8-conflict-compare"' })}
+              ${button('합치기', { disabled: locked, attributes: 'id="d8-merge-open"' })}
+              ${button('내 것으로 덮어쓰기', { disabled: locked, attributes: 'id="d8-overwrite-open" data-dialog="d8-overwrite"' })}
+            </div>
+          </div>` : ''}
           <label for="d8-body">본문</label>
           <textarea id="d8-body" rows="4" aria-describedby="d8-error" ${locked ? 'readonly' : ''}>
 ${d8Escape(body)}</textarea>
@@ -1789,9 +1872,17 @@ ${d8Escape(body)}</textarea>
           <div class="d8-save">
             <label>메모<input id="d8-note" class="d8-note" type="text" value="${d8Escape(prompt.draft?.note ?? '')}" ${locked ? 'readonly' : ''}></label>
             <label><input id="d8-apply" type="checkbox" role="switch" ${prompt.draft?.apply === false ? '' : 'checked'} ${locked ? 'disabled' : ''}> 바로 쓰기</label>
-            ${button('저장', { variant: 'primary', disabled: locked, attributes: 'id="d8-save"' })}
+            ${button('저장', { variant: 'primary', disabled: blocked, attributes: `id="d8-save"${blocked ? ` title="${reason}" aria-describedby="d8-save-reason"` : ''}` })}
           </div>
+          ${blocked ? `<p id="d8-save-reason" class="muted">${reason}</p>` : ''}
           <div id="d8-toast"></div>
+          <section id="d8-comparison" class="d8-diff" aria-labelledby="d8-comparison-title" hidden></section>
+          <form id="d8-merge" class="d8-merge" aria-labelledby="d8-merge-title" hidden></form>
+          ${d8History(prompt, ctx.app.theme, blocked)}
+          ${dialog('d8-revert', '이 버전으로 되돌리기',
+            `<p id="d8-revert-message"></p>${button('되돌리기', { attributes: 'id="d8-confirm-revert"' })}`, '취소')}
+          ${conflict ? dialog('d8-overwrite', '내 것으로 덮어쓰기',
+            `<p>내 변경을 새 버전으로 저장해요.</p>${button('덮어쓰기', { attributes: 'id="d8-confirm-overwrite"' })}`, '취소') : ''}
         </section>
       </div>
       ${dialog('d8-leave', '저장 안 한 변경이 있어요. 나갈까요?',
@@ -1803,13 +1894,14 @@ ${d8Escape(body)}</textarea>
     if (!editor) return;
     const prompt = d8Prompt(ctx);
     const locked = ctx.global.offline || ctx.global.sessionExpired;
+    const conflict = ctx.state.id === 'conflict';
     const note = control('d8-note');
     const apply = control('d8-apply');
     const save = control('d8-save');
     const error = control('d8-error');
     const dirty = viewport.querySelector('[aria-current="true"] .d8-dirty');
     const allowed = [...prompt.required, ...prompt.optional];
-    let changed = Boolean(prompt.draft) || ['unsaved', 'validation-failed'].includes(ctx.state.id);
+    let changed = conflict || Boolean(prompt.draft) || ['unsaved', 'validation-failed'].includes(ctx.state.id);
 
     function update() {
       const slots = [...editor.value.matchAll(/\{\{([^{}]*)\}\}/g)];
@@ -1829,7 +1921,11 @@ ${d8Escape(body)}</textarea>
       control('d8-preview').innerHTML = lines.map(line =>
         `<li>${d8Escape(line).replace(/\{\{[^{}]*\}\}/g, '<mark>$&</mark>') || ' '}</li>`).join('');
       dirty.hidden = !changed;
-      save.disabled = locked || Boolean(message) || !changed;
+      save.disabled = locked || conflict || Boolean(message) || !changed;
+      if (conflict) {
+        control('d8-overwrite-open').disabled = locked || Boolean(message);
+        control('d8-confirm-overwrite').disabled = locked || Boolean(message);
+      }
     }
 
     function setState(state) {
@@ -1844,28 +1940,126 @@ ${d8Escape(body)}</textarea>
       prompt.draft = { body: editor.value, note: note.value, apply: apply.checked };
       control('d8-toast').replaceChildren();
       update();
-      setState(error.hidden ? 'unsaved' : 'validation-failed');
+      if (!conflict && prompt !== d8EmptyReview) setState(error.hidden ? 'unsaved' : 'validation-failed');
     }
 
     update();
-    editor.addEventListener('input', edit);
+    editor.addEventListener('input', () => {
+      if (conflict) {
+        control('d8-merge').hidden = true;
+        control('d8-comparison').hidden = true;
+      }
+      edit();
+    });
     note.addEventListener('input', edit);
     apply.addEventListener('change', edit);
     viewport.querySelectorAll('[data-d8-slot]').forEach(chip => chip.addEventListener('click', () => {
       editor.setRangeText(`{{${chip.dataset.d8Slot}}}`, editor.selectionStart, editor.selectionEnd, 'end');
       editor.focus();
-      edit();
+      editor.dispatchEvent(new Event('input'));
     }));
-    save.addEventListener('click', () => {
-      const version = prompt.versions[0].version + 1;
-      prompt.versions.unshift({ version, body: editor.value, note: note.value });
-      if (apply.checked) prompt.currentVersion = version;
-      prompt.draft = null;
-      setState('normal');
+    function refresh(message, focusId) {
       render();
-      control('d8-body').focus();
-      control('d8-toast').innerHTML = toast(`버전 ${version}로 저장했어요`);
+      control(focusId)?.focus();
+      control('d8-toast').innerHTML = toast(message);
+    }
+
+    function saveVersion(body, memo, activate) {
+      const version = (prompt.versions[0]?.version ?? 0) + 1;
+      prompt.versions.unshift({ version, body, note: memo, date: new Date().toISOString().slice(0, 10),
+        device: '이 Mac', episodes: 0, likes: null });
+      if (activate || !prompt.currentVersion) prompt.currentVersion = version;
+      prompt.draft = null;
+      if (prompt === d8EmptyReview) {
+        d8Prompts[0] = prompt;
+        d8EmptyReview = d8EmptyPrompt();
+      }
+      setState('normal');
+      refresh(`v${version}로 저장했어요`, 'd8-body');
+    }
+
+    save.addEventListener('click', () => saveVersion(editor.value, note.value, apply.checked));
+
+    const history = control('d8-history');
+    history.addEventListener('toggle', () => { prompt.historyOpen = history.open; });
+    const checks = [...history.querySelectorAll('[data-d8-version]')];
+    const compare = control('d8-compare');
+    const comparison = control('d8-comparison');
+    const merge = control('d8-merge');
+    const versionAt = number => prompt.versions.find(entry => entry.version === Number(number));
+    function showComparison(title, before, after) {
+      merge.hidden = true;
+      comparison.innerHTML = `<h2 id="d8-comparison-title" tabindex="-1">${title}</h2>
+        ${d8Diff(before, after)}${button('비교 닫기', { attributes: 'id="d8-close-comparison"' })}`;
+      comparison.hidden = false;
+      control('d8-comparison-title').focus();
+      control('d8-close-comparison').onclick = () => {
+        comparison.hidden = true;
+        (conflict ? control('d8-conflict-compare') : compare)?.focus();
+      };
+    }
+
+    const checked = () => checks.filter(check => check.checked);
+    checks.forEach(check => check.addEventListener('change', () => {
+      const full = checked().length === 2;
+      checks.forEach(option => { option.disabled = full && !option.checked; });
+      compare.disabled = !full;
+    }));
+    compare?.addEventListener('click', () => {
+      const [newer, older] = checked().map(check => versionAt(check.dataset.d8Version));
+      showComparison(`v${older.version} → v${newer.version} 비교`, older.body, newer.body);
     });
+
+    let restore;
+    history.querySelectorAll('[data-d8-revert]').forEach(trigger => trigger.addEventListener('click', () => {
+      restore = versionAt(trigger.dataset.d8Revert);
+      control('d8-revert-message').textContent =
+        `v${restore.version}로 되돌리면 새 버전 v${prompt.versions[0].version + 1}가 만들어져요.` +
+        (changed ? ' 저장 안 한 변경은 사라져요.' : '');
+      control('d8-revert').showModal();
+    }));
+    control('d8-confirm-revert').addEventListener('click', () => {
+      saveVersion(restore.body, `v${restore.version}에서 되돌렸어요`, true);
+    });
+    history.querySelectorAll('[data-d8-pin]').forEach(trigger => trigger.addEventListener('click', () => {
+      const version = Number(trigger.dataset.d8Pin);
+      prompt.pin = prompt.pin === version ? null : version;
+      prompt.historyOpen = true;
+      refresh(prompt.pin ? `v${version}으로 고정했어요` : '고정을 풀었어요', '');
+      viewport.querySelector(`[data-d8-pin="${version}"]`).focus();
+    }));
+
+    if (conflict) {
+      const remote = versionAt(prompt.currentVersion);
+      control('d8-conflict-compare').onclick = () => {
+        showComparison(`v${remote.version} → 내 변경 비교`, remote.body, editor.value);
+      };
+      control('d8-confirm-overwrite').onclick = () => saveVersion(editor.value, note.value, true);
+      control('d8-merge-open').onclick = () => {
+        const mine = editor.value.split('\n');
+        const theirs = remote.body.split('\n');
+        const rows = Array.from({ length: Math.max(mine.length, theirs.length) }, (_, i) => [mine[i], theirs[i]]);
+        comparison.hidden = true;
+        merge.innerHTML = `<h2 id="d8-merge-title" tabindex="-1">줄마다 합칠 내용을 골라요</h2>
+          ${rows.map(([mineLine, theirLine], i) => `<fieldset><legend>${i + 1}번째 줄</legend>
+            <label><input type="radio" name="line-${i}" value="0" checked> 내 것 · ${d8Escape(mineLine ?? '줄 없음')}</label>
+            <label><input type="radio" name="line-${i}" value="1"> 그쪽 것 · ${d8Escape(theirLine ?? '줄 없음')}</label>
+          </fieldset>`).join('')}
+          <p id="d8-merge-feedback" role="status"></p>
+          <button class="button primary">합친 내용으로 저장</button>`;
+        merge.hidden = false;
+        control('d8-merge-title').focus();
+        merge.onsubmit = event => {
+          event.preventDefault();
+          const choices = new FormData(merge);
+          editor.value = rows.map((row, i) => row[Number(choices.get(`line-${i}`))])
+            .filter(line => line !== undefined).join('\n');
+          edit();
+          if (error.hidden) saveVersion(editor.value, note.value, true);
+          else control('d8-merge-feedback').textContent = error.textContent;
+        };
+      };
+    }
 
     const leave = control('d8-leave');
     let nextKind;
