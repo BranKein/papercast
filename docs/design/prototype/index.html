@@ -106,8 +106,8 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .shell-search:focus-within { outline: 2px solid var(--accent); }
 .shell-search input { min-width: 0; width: 100%; border: 0; outline: none; background: var(--bg); }
 .shell-search kbd { white-space: nowrap; color: var(--text-2); }
-.shell-chip { display: inline-flex; align-items: center; gap: 6px; text-align: left; max-width: 330px; }
-.shell-chip span { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.shell-chip { display: inline-flex; align-items: center; gap: 6px; text-align: left; min-width: 0; max-width: 330px; }
+.shell-chip span, .shell-player strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-chip svg, .shell-usage svg { color: var(--status, var(--text-2)); }
 .shell-chip.running svg { animation: rotate 1.6s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
@@ -522,7 +522,7 @@ function activity(ctx) {
     attributes: `data-shell-action="${type}"`, disabled
   });
   return `<button class="button shell-chip ${status ?? ''}" type="button" popovertarget="shell-activity"
-      aria-label="활동 · ${label}">${icon(glyph)}<span>${label}</span></button>
+      title="${label}" aria-label="활동 · ${label}">${icon(glyph)}<span>${label}</span></button>
     <div class="popover shell-activity" id="shell-activity" popover aria-labelledby="shell-activity-title">
       <h2 id="shell-activity-title">활동</h2>
       <section><h3>지금 일</h3>
@@ -567,7 +567,7 @@ function miniPlayer() {
   if (app.player === 'hidden') return '';
   const playing = app.player === 'playing';
   return `<section class="shell-player" aria-label="미니 플레이어 · ${PLAYERS[app.player]}">
-    <strong>${paperTitle(episode.paperId)}</strong>
+    <strong title="${paperTitle(episode.paperId)}" aria-label="${paperTitle(episode.paperId)}">${paperTitle(episode.paperId)}</strong>
     <div class="shell-actions">
       ${button('15초 뒤로', { attributes: 'data-seek="-15"' })}
       ${button(`${icon(playing ? 'pause' : 'play')} ${playing ? '일시 정지' : '재생'}`, { attributes: 'data-shell-action="play" aria-keyshortcuts="Space"' })}
