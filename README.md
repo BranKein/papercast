@@ -22,6 +22,7 @@
 | [PRD](docs/product/prd.md) | 지금 하는 방식, 목표, 제약, 범위, 비목표, 성공 기준 |
 | [로드맵·리스크·열린 질문](docs/product/roadmap.md) | 단계별 계획, 위험 요소, 아직 안 정한 것 |
 | [결정 기록](docs/product/decisions.md) | 사용자가 정한 것 날짜순 |
+| [가입과 회원 등급](docs/product/membership.md) | 누구나 Google 가입, Free/Plus/Pro, 운영자 회원 관리, 개발 기준 |
 
 ### 설계 (`docs/architecture/`)
 | 문서 | 내용 |

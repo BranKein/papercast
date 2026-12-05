@@ -9,7 +9,7 @@ POST   /auth/refresh                      {refresh} → 새 쌍 (회전, 재사�
 POST   /auth/logout                       지금 세션 끊기
 POST   /auth/sessions/revoke-all          모든 세션 끊기
 POST   /auth/device                       {device_id, device_secret} → 기기 access(15분, /worker/* 만)
-GET    /me                                프로필, 저장 용량
+GET    /me                                프로필, 등급과 한도, 오늘 편수, 저장 용량
 GET    /devices                           기기 목록 (이름, 종류, 마지막 연결, 상태)
 POST   /devices                           {name, kind: worker|iphone} → worker면 {device_id, device_secret(한 번만)}, iphone이면 지금 세션을 기기에 묶음
 DELETE /devices/{id}                      폐기 (잡고 있던 작업 풀어 줌)
@@ -51,7 +51,7 @@ POST   /prompts/{kind}/versions           새 버전 {body, note, base_version, 
 PUT    /prompts/{kind}/active             현재 버전 바꾸기(되돌리기) {version}
 
 # 일꾼 전용 (기기 access)
-POST   /worker/claim                      {item_id?, until?, engines: {claude: {state, remaining_pct}, codex: …}} → 다음 Job (이미 된 단계는 건너뜀, 조건부 쓰기로 한 기기만). item_id는 수동 실행
+POST   /worker/claim                      {item_id?, until?, engines: {claude: {state, remaining_pct}, codex: …}} → 다음 Job (이미 된 단계는 건너뜀, 조건부 쓰기로 한 기기만). item_id는 수동 실행. 새 논문을 시작할 때 등급의 하루 편수를 넘으면 Job 없이 {stop_reason: daily_limit, resets_at}
 POST   /worker/jobs/{id}/status           단계 보고 {state, pct, error?, engine_used?, stop_reason?(user|usage_low)}
 POST   /worker/jobs/{id}/artifacts        {kind, sha256, size, content_type} → 서명 URL (키는 서버가 정함)
 POST   /worker/jobs/{id}/artifacts/{kind}/complete   업로드 확인 → 해시·크기 맞으면 반영
@@ -59,6 +59,15 @@ PUT    /worker/recommendations            추천 후보 일괄 갱신
 GET    /worker/prompts                    이번 실행에 쓸 종류별 버전·본문·sha256
 GET    /worker/settings                   engines·남은 사용량 기준·items_per_tick 등 일꾼에 필요한 설정
 POST   /worker/heartbeat                  살아 있음 + 다음 실행 예정·trigger·쿼터·엔진 연결 상태 (30분마다, 실행 시작·끝)
+
+# 운영자 (role=admin, membership.md 4절 — 자리만, 구현은 배포 때)
+GET    /admin/users?email=&tier=&cursor=  사용자 목록·이메일 찾기 (사용량·용량 포함, 내용은 안 줌)
+GET    /admin/users/{id}/usage?from=&to=  날짜별 편수·용량·서명 URL 수
+PATCH  /admin/users/{id}                  {tier?, status?: active|suspended, note}
+GET    /admin/invites | PUT /admin/invites/{email} {tier, note} | DELETE /admin/invites/{email}
+GET    /admin/tiers | PUT /admin/tiers    등급 정의 (새 버전)
+PUT    /admin/signup                      {open: true|false} 새 가입 막기
+GET    /admin/audit                       관리자 감사 로그
 
 # 상태 (앱 공용)
 GET    /status                            일꾼별 마지막 연결, 지금 하는 일, 열린 워치독 알림, 오늘 만든 편수, 엔진 사용률

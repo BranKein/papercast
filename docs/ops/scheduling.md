@@ -37,7 +37,7 @@ papercast status          # 쿼터·최근 실행·실패 요약
 | `research-profile` | 주 1회 | `research/` 읽고 검색 쿼리 갱신 |
 | `notebooklm auth refresh` | 매일 | 쿠키 세션 연장 |
 
-기본 설정 = **6시간 × 1편 = 하루 최대 4편**. 오디오가 쿼터로 막히면 같은 tick에서 다음 항목의 리뷰·대본까지 진행(제안). 플랫폼 단계에서는 백엔드 설정(앱 설정 화면), MVP에서는 `config.toml`:
+기본 설정 = **6시간 × 1편 = 하루 최대 4편**. 하루 편수는 **회원 등급 한도 안에서만**(Free 1편, Plus 4편, Pro 8편 — 제안, [membership](../product/membership.md)): tick이 새 논문을 시작하려 할 때 백엔드가 `/worker/claim`에서 그날 `papers_started`를 보고 한도면 거절해요(서버에서 검사, 일꾼이 우회 못 함). 이미 시작한 논문의 남은 단계와 생성 중 오디오 회수는 한도와 상관없이 계속. 화면에는 "오늘 1/1편 — 내일 0시에 다시" 같은 이유가 보여요. 오디오가 쿼터로 막히면 같은 tick에서 다음 항목의 리뷰·대본까지 진행(제안). 플랫폼 단계에서는 백엔드 설정(앱 설정 화면), MVP에서는 `config.toml`:
 ```toml
 [schedule]
 items_per_tick = 1

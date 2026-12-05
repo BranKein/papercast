@@ -10,7 +10,7 @@
 
 | 항목 | SK | 주요 필드 |
 |---|---|---|
-| Profile | `PROFILE` | 이메일, 이름, 가입 시각, 상태(active/disabled), 저장 용량 사용량 |
+| Profile | `PROFILE` | 이메일, 이름, 가입 시각, 상태(active/suspended), **`tier`**(free/plus/pro), `tier_source`(manual, 나중에 subscription), `tier_expires_at`(지금 비움), **`role`**(user/admin), 저장 용량 사용량(바이트) |
 | Settings | `SETTINGS` | 키워드, arXiv 카테고리, 주기, 하루 편수, 기본 오디오 방식, 조용한 시간, 워치독, ntfy 토픽, 프롬프트 지정 버전(`prompt_pins`), **`engines`·`engine_limits`**([engines](engines.md)), **`default_target`**, `items_per_tick` |
 | Item (큐 항목) | `ITEM#<id>` | paper key, **`target`**(review/script/audio), **`stages`**(단계별 상태·시도·오류·결과 S3 키), tier, position(실수형), 추가한 곳, 메모, `prompt_overrides`, 만든 시각 |
 | Recommendation | `REC#<id>` | paper key, 전략(S1~S5), 점수, 추천 이유, 숨김 |
@@ -24,7 +24,7 @@
 | Alert | `ALERT#<kind>[#<job>]` | 워치독 알림 처음·마지막 보낸 시각, 해결 시각 ([watchdog](../ops/watchdog.md)) |
 | Audit | `AUDIT#<시각>#<id>` | 종류, 기기, IP 앞부분, 내용 요약. TTL 1년 ([security](security.md) 4.7) |
 | Feed | `FEED` | RSS 토큰 해시, 만든 시각 |
-| Usage | `USAGE#<yyyy-mm-dd>` | 하루 큐 추가·업로드·서명 URL 수 (요청 한도, TTL 7일) |
+| Usage | `USAGE#<yyyy-mm-dd>` | **`papers_started`**(하루 편수, 등급 한도), 다시 만들기 수, 큐 추가·업로드·서명 URL 수 (TTL 90일, 운영자 사용량 보기용) |
 
 Episode·Job에는 `made_with`(쓴 프롬프트 버전, **실제 쓴 엔진·모델과 폴백 여부**, 오디오 엔진·목소리)가 붙어요. 자세히는 [prompts](prompts.md).
 
@@ -34,11 +34,15 @@ Episode·Job에는 `made_with`(쓴 프롬프트 버전, **실제 쓴 엔진·모
 |---|---|---|
 | Paper | `PAPER#<key>` / `META` | 공개 메타데이터(제목, 저자, 연도, 학회, arXiv/DOI/S2 ID, 초록). 백엔드가 외부 API 값으로만 채움, 사용자 사이 공유 |
 | Google 계정 | `GOOGLE#<sub>` / `USER` | → user_id |
-| 초대 | `INVITE#<email>` / `INVITE` | 가입 허용 목록 |
+| 초대·등급 미리 지정 | `INVITE#<email>` / `INVITE` | 등급, 메모, 지정한 운영자, 시각. 그 이메일로 처음 가입하면 이 등급 ([membership](../product/membership.md)) |
+| 등급 정의 | `CONFIG#TIERS` / `V#<n>` | 등급별 하루 편수·저장 용량·보관 기간·기기 수·다시 만들기 수 |
+| 가입 스위치 | `CONFIG#SIGNUP` / `STATE` | 새 가입 열림/막힘 |
+| 관리자 감사 | `ADMIN_AUDIT#<yyyy-mm>` / `<시각>#<id>` | 운영자, 대상 사용자, 행동, 이전·이후 값 |
 | refresh 토큰 | `RTOKEN#<hash>` / `SESSION` | → user_id, family_id (TTL 30일) |
 | 기기 비밀 | `DTOKEN#<hash>` / `DEVICE` | → user_id, device_id |
 | RSS 토큰 | `FEEDTOKEN#<hash>` / `FEED` | → user_id |
 
+운영자 사용자 목록·이메일 찾기용 GSI2: `GSI2PK = USERS`, `GSI2SK = <email>`(Profile에만).
 워치독이 사용자를 돌 수 있게 GSI 하나: `GSI1PK = WORKERS`, `GSI1SK = <last_seen_at>`(Heartbeat 항목에만).
 
 연구 노트(`research/`)는 **클라우드에 올리지 않고** Mac에만 둬요. 클라우드에는 거기서 나온 검색 키워드만 올라가요.
