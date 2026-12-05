@@ -8,6 +8,7 @@
 |---|---|---|---|
 | `review` | 논문 리뷰 마크다운 | `review_rules` + `review` | Claude |
 | `script_writer` | 대본 초안(JSON) | `script_writer` | Codex |
+| `script_expander` | 대본 채우기 패스(분량 부족 시, 작가·편집 뒤 합쳐 최대 2번) | `script_expander` | Codex (기본은 작가와 같게) |
 | `script_editor` | 대본 편집 패스 | `script_editor` | Codex (기본은 작가와 같게) |
 | `rank` | 추천 후보 랭킹 | `rank` | Claude |
 | `pipeline` | 실행 보조: 끌어 올린 PDF에서 제목·저자 읽기, 실패 원인 한 줄 요약 | 코드에 내장 | 리뷰와 같은 엔진 |
@@ -23,6 +24,7 @@
 "engines": {
   "review":        {"engine": "claude", "model": "claude-opus-5-5", "fallback": "codex"},
   "script_writer": {"engine": "codex",  "model": null,              "fallback": "claude"},
+  "script_expander": {"same_as": "script_writer"},
   "script_editor": {"same_as": "script_writer"},
   "rank":          {"engine": "claude", "model": "claude-sonnet-5-5", "fallback": null},
   "pipeline":      {"same_as": "review"}

@@ -30,6 +30,7 @@ Papercast는 Python(일꾼·Lambda), Rust + GPUI(데스크톱), Flutter(iPhone),
 | **Spec Kit** (GitHub, 명세 주도) | `specify` → `plan` → `tasks` → `implement` 흐름과 명세 파일 | 기획팀이 이미 문서·ADR을 쓰고 있어 형식만 맞추면 Codex 브리프로 바로 씀 | `uvx --from git+https://github.com/github/spec-kit.git specify init` | 문서가 이중으로 생김(`docs/` vs `specs/`). 쓴다면 이슈별 명세만 `specs/`에 두고 기획 문서는 `docs/` 유지 |
 | **Caveman** 등 응답 압축 스킬 | 에이전트의 말투를 짧게 해 출력 토큰 절약 | 리드 세션 대화 비용 | 플러그인 | 한국어 문서 품질이 떨어질 수 있음 → 문서 쓰는 세션엔 끄기 |
 | **graphify** (설치됨, 전역) | 코드·문서를 지식 그래프로 | 저장소가 커진 뒤 구조 질문에 | `/graphify` | 지금은 문서뿐이라 필요 없음 |
+| **Beads (`bd`)** (사용 중, 2026-12-06) | 저장소 안(`.beads/`)에 두는 이슈 트래커. 의존 관계·하위 이슈·`bd ready`(막힌 것 없는 할 일) | Claude·Codex 둘 다 같은 이슈를 CLI로 보고 닫음, 커밋된 파일만 보는 Codex에 맞음. Linear 대신 | 매니저가 설치·초기화(앞이름 `pc`, 커밋 7b7ba1c). 보기: `bd list`, `bd show <id>`, 터미널 화면 `bv` | 원격 저장소가 없어 다른 기기와 동기화는 아직 안 됨(`.beads/issues.jsonl`은 내보낸 파일) |
 
 Rust·GPUI 전용 MCP는 쓸 만한 게 없어요. 대신 `rust-analyzer`가 켜진 상태에서 `cargo check`/`cargo clippy` 결과를 쓰고, Zed·gpui-component 소스를 로컬에 받아 두고 브리프에 경로를 넣는 게 가장 효과적이에요.
 

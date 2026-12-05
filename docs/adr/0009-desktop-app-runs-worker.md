@@ -1,6 +1,6 @@
 # 0009. 데스크톱 앱이 실행 주체
 
-- 상태: 확정 (실행 주체). Python 일꾼을 자식 프로세스로 두는 부분은 제안(사용자 답 없음)
+- 상태: 확정 (2026-12-06 사용자 확정: Rust는 GUI에만, 파이프라인·일꾼은 Python)
 - 날짜: 2026-12-06
 - 바뀌는 것: [worker-pipeline](../architecture/worker-pipeline.md)의 트리거 추천(Claude Desktop 예약 작업 → launchd)
 
@@ -10,7 +10,7 @@
 
 ## 결정
 
-Papercast 데스크톱 앱 안의 백그라운드 서비스(메뉴 막대 상주, 로그인 항목)가 스케줄·일꾼 실행·하트비트·연결 확인을 맡아요. 일꾼은 Python 그대로 두고 앱이 자식 프로세스로 띄워요(제안). Claude Desktop 예약 작업과 launchd는 **대안**으로 남기고 같은 `papercast tick`과 잠금 파일을 써요.
+Papercast 데스크톱 앱 안의 백그라운드 서비스(메뉴 막대 상주, 로그인 항목)가 스케줄·일꾼 실행·하트비트·연결 확인을 맡아요. 일꾼은 Python 그대로 두고 앱이 자식 프로세스로 띄워요. Rust는 GUI에만 써요. Claude Desktop 예약 작업과 launchd는 **대안**으로 남기고 같은 `papercast tick`과 잠금 파일을 써요.
 
 ## 이유
 

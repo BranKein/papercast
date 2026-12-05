@@ -10,6 +10,7 @@
 | `review_rules` | 리뷰 **자동화 규칙**: 출력 형식·필수 섹션·"더 읽을거리"·주입 방어 문구. `review`를 감싸는 틀 | 설정대로 |
 | `rank` | 추천 후보 랭킹 ([paper-discovery](../research/paper-discovery.md)) | 설정대로 |
 | `script_writer` | 대본 작가 ([audio-script-tts](../research/audio-script-tts.md)) | 설정대로 |
+| `script_expander` | 대본 **채우기** 패스: 분량이 최소(20분 ≈ 8,400자)보다 모자랄 때 작가 뒤·편집 뒤 합쳐 최대 2번 | 설정대로 |
 | `script_editor` | 대본 편집 패스 | 설정대로 |
 | `podcast` | NotebookLM 오디오 생성 지시문 | NotebookLM |
 
@@ -54,7 +55,7 @@ review_rules (틀)                        review (사용자 지침, 글만)
 
 ```json
 "made_with": {
-  "prompts": {"review": 2, "review_rules": 3, "script_writer": 7, "script_editor": 2},
+  "prompts": {"review": 2, "review_rules": 3, "script_writer": 7, "script_expander": 1, "script_editor": 2},
   "models": {"review": {"engine": "claude", "model": "claude-opus-5-5"}, "script_writer": {"engine": "codex", "model": null, "fallback_used": false}},
   "audio": {"backend": "script_tts", "engine": "qwen3-tts", "voices": {"A": "jiyun-v2", "B": "dohyun-v1"}}
 }

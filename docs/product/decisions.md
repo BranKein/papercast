@@ -15,11 +15,16 @@
 | 2026-12-05 | 워치독 알림은 ntfy 먼저, 앱 푸시(FCM→APNs)는 나중 | [watchdog](../ops/watchdog.md) |
 | 2026-12-05 | vibe-coding-playground에 아이디어 문서로 올림 | [deploy](../ops/deploy.md) |
 | 2026-12-06 | 대본·리뷰·랭킹·NotebookLM 프롬프트를 백엔드에 버전으로 저장하고 앱에서 고치기·되돌리기, 에피소드마다 쓴 버전 기록 | [ADR 0007](../adr/0007-prompts-in-backend.md) |
-| 2026-12-06 | 대본 기본 형식은 NotebookLM 심층분석(Deep Dive) 방식, 20~25분 | [audio-script-tts](../research/audio-script-tts.md) |
-| 2026-12-06 | TTS는 당분간 Qwen3, 두 진행자 모두 또렷한 진행자 톤 (OmniVoice는 목소리는 낫지만 느림) | [audio-script-tts](../research/audio-script-tts.md) |
+| 2026-12-06 | 대본 기본 형식은 NotebookLM 심층분석(Deep Dive) 방식(동료 두 명, 목표 선언 오프닝, 비판은 본론 곳곳에), 최소 20분 | [audio-script-tts](../research/audio-script-tts.md) |
+| 2026-12-06 | TTS는 당분간 Qwen3 유지, 지윤 목소리는 다시 설계(v2), 두 진행자 모두 또렷한 진행자 톤 (OmniVoice는 목소리는 낫지만 느림) | [audio-script-tts](../research/audio-script-tts.md) |
 | 2026-12-06 | 지금은 혼자 쓰지만 여러 사용자에게 나눠 줄 수 있는 구조로: 사용자별 데이터 분리, 사용자마다 자기 Mac 일꾼, Google 로그인 위에 자체 토큰·기기 등록 | [ADR 0008](../adr/0008-multi-user-and-own-tokens.md), [security](../architecture/security.md) |
 | 2026-12-06 | 데스크톱 앱이 실행 주체(메뉴 막대·로그인 항목, 6시간 스케줄, Claude·Codex 연결 버튼). Claude Desktop 예약 작업·launchd는 대안 | [ADR 0009](../adr/0009-desktop-app-runs-worker.md) |
 | 2026-12-06 | 리뷰·대본·랭킹 등 단계마다 Claude/Codex와 모델을 고르고, 한도면 폴백 | [ADR 0010](../adr/0010-per-stage-engines.md) |
 | 2026-12-06 | 리뷰 프롬프트도 백엔드 프롬프트 관리에 넣고 Codex로도 리뷰 (사용자 지침은 `worker/prompts/review.md`에 직접 붙여 넣음) | [prompts](../architecture/prompts.md) 1.1 |
 | 2026-12-06 | 논문마다 목표 단계(리뷰만 / 리뷰+대본 / 팟캐스트), 오디오만 쿼터·스케줄에 묶음 | [ADR 0011](../adr/0011-per-paper-target-stage.md) |
 | 2026-12-06 | UI 설계는 Figma 없이 문서 → Codex HTML 프로토타입 → GPUI | [ADR 0013](../adr/0013-ui-design-docs-then-html-prototype.md), [design](../design/README.md) |
+| 2026-12-06 | **Rust는 GUI(데스크톱 앱)에만**, 파이프라인·일꾼은 Python | [ADR 0009](../adr/0009-desktop-app-runs-worker.md) |
+| 2026-12-06 | 대본은 작가 → (부족하면 채우기) → 편집자 → (부족하면 채우기) → 자동 검사. 채우기(`script_expander`)는 **합쳐서 최대 2번**. 분량은 **최소만**(오디오 20분, Qwen3 실측 약 420자/분 → 약 8,400자 이상), 상한 없음 | [audio-script-tts](../research/audio-script-tts.md) 2절, [prompts](../architecture/prompts.md) |
+| 2026-12-06 | iPhone 앱은 백엔드 오디오를 **스트리밍** 또는 **오프라인 다운로드**, 다운로드만 모아 보는 화면(용량, 개별·일괄 삭제, 다 들은 것 자동 정리). 주소는 짧은 서명 URL, iPhone도 기기로 등록 | [mobile-app](../architecture/mobile-app.md) 1.1, [security](../architecture/security.md) 4.6a |
+| 2026-12-06 | 이슈 관리는 Linear 대신 **Beads(`bd`)**, 앞이름 `pc` | [AGENTS.md](../../AGENTS.md) "이슈 관리", [tooling](../dev/tooling.md) |
+| 2026-12-06 | 나중에도 기억할 결정은 정한 자리에서 바로 이 파일에 적고, 작업 방식이 바뀌면 AGENTS.md도 고침(대화에만 남기지 않음) | [AGENTS.md](../../AGENTS.md) |

@@ -13,7 +13,7 @@
 | D. n8n 같은 로컬 워크플로 도구 | 도구 내 크론 | 노드 조합 | 시각적 | 도구 하나 더 운영, 이 규모엔 과함 |
 | **E. 데스크톱 앱 서비스 + C안 코드** ★★ | Papercast 앱의 백그라운드 서비스(메뉴 막대 상주) | C안과 같음, 앱이 일꾼을 자식 프로세스로 | 연결 버튼·진행 상태를 앱에서 바로, 창을 닫아도 돎 | 앱(4단계)이 있어야 함 |
 
-**추천: C안 코드 + E안 트리거.** 2026-12-06부터 **실행 주체는 데스크톱 앱**이에요([runner](runner.md), [ADR 0009](../adr/0009-desktop-app-runs-worker.md)). 앱이 생기기 전(1~3단계)에는:
+**추천: C안 코드 + E안 트리거.** 2026-12-06 사용자 확정: **Rust는 GUI(데스크톱 앱)에만, 파이프라인·일꾼은 Python.** 2026-12-06부터 **실행 주체는 데스크톱 앱**이에요([runner](runner.md), [ADR 0009](../adr/0009-desktop-app-runs-worker.md)). 앱이 생기기 전(1~3단계)에는:
 - 처음엔 **트리거를 Claude Desktop 예약 작업**으로 두고(설정 쉽고 실행 결과를 앱에서 보기 좋음),
   안정화되면 **launchd**로 옮겨 앱을 꺼 둬도 돌게 해요. 
 - 예약 작업 프롬프트는 거의 `papercast tick 실행하고 결과 요약해 줘` 한 줄이 돼요.
@@ -58,7 +58,7 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 | `target` | 만드는 것 | 단계 |
 |---|---|---|
 | `review` | 리뷰만 | fetch → review |
-| `script` | 리뷰 + 대본 | fetch → review → script(writer → editor) |
+| `script` | 리뷰 + 대본 | fetch → review → script(writer → [expander] → editor → [expander] → 자동 검사, 채우기는 합쳐 최대 2번) |
 | `audio` | 팟캐스트까지 | fetch → review → (script) → audio |
 
 - `audio`인데 오디오 방식이 NotebookLM이면 script 단계는 건너뛰어요(NotebookLM은 PDF + 리뷰로 만듦).
