@@ -507,7 +507,7 @@ function stageDots(item) {
 }
 
 function badge(label, status = 'todo', glyph = status) {
-  return `<span class="badge ${status}">${icon(glyph)}${label}</span>`;
+  return `<span class="badge ${status}">${Object.hasOwn(icons, glyph) ? icon(glyph) : ''}${label}</span>`;
 }
 
 function orderBadge(order) {
