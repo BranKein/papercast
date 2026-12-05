@@ -5,6 +5,7 @@
 
 이름은 Paper + Podcast. (다른 후보: `paper-radio`, `ronmun-cast`, `listen-paper`)
 에이전트 지침은 [AGENTS.md](AGENTS.md) (`CLAUDE.md`는 이걸 불러와요).
+세션을 새로 시작할 때는 먼저 [HANDOFF.md](HANDOFF.md)를 읽어요.
 
 ## 한 줄 결론
 
