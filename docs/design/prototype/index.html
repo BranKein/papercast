@@ -293,6 +293,31 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d4-popover { position: fixed; inset: auto; margin: 0; }
 .d4-popover .button { margin: 2px; }
 #d4-toast:empty { display: none; }
+/* ==== SCREEN: D5 ==== */
+.d5 h1 { margin: 0 0 16px; font-size: 24px; }
+.d5 .d5-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.d5 [aria-pressed="true"] { background: var(--selection); font-weight: 700; }
+.d5 .button svg { width: 16px; height: 16px; }
+.d5 form { margin: 12px 0; }
+.d5 label { display: inline-flex; align-items: center; gap: 6px; }
+.d5 input, .d5 select {
+  font: inherit; color: var(--text); background: var(--bg);
+  border: 1px solid var(--off); border-radius: 6px; padding: 5px 8px;
+}
+.d5 summary { cursor: pointer; }
+.d5 details .d5-controls { padding-top: 8px; }
+.d5 ul { list-style: none; margin: 0; padding: 0; }
+.d5 li { border-top: 1px solid var(--line); }
+.d5-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px;
+  padding: 12px 8px; color: inherit; text-decoration: none;
+}
+.d5-row:hover { background: var(--selection); }
+.d5-row strong { font-size: 16px; overflow-wrap: anywhere; }
+.d5-row .d5-controls { grid-column: 1 / -1; font-size: 13px; }
+.d5-row svg { width: 16px; height: 16px; }
+.d5-row .badge { color: inherit; }
+.d5-empty { padding: 20px 0; }
 </style>
 </head>
 <body>
@@ -1191,6 +1216,142 @@ SCREENS.D4 = {
       drop.removeAttribute('data-over');
       if (!file.disabled) receive(event.dataTransfer.files[0]);
     });
+  }
+};
+
+// ==== SCREEN: D5 ====
+const libraryRows = [
+  ['episode-1', 7, 'Claude', 1, true],
+  ['episode-2', 7, 'Codex', 0, false],
+  ['episode-3', 6, 'Claude', 1, false],
+  ['episode-4', 6, 'Codex', -1, false],
+  ['episode-5', 5, 'Codex', 0, false],
+  ['episode-6', 5, 'Claude', 1, false],
+  ['item-9', 7, 'Codex', 1, true],
+  ['item-10', 6, 'Claude', 0, true],
+  ['item-2', 5, 'Claude', -1, false]
+].map(([id, version, engine, rating, fresh], index) => {
+  const episode = DATA.episodes.find(entry => entry.id === id);
+  const source = episode ?? DATA.queue.find(entry => entry.id === id);
+  return { id, episode, version, engine, rating, fresh,
+    paper: DATA.papers.find(entry => entry.id === source.paperId),
+    createdAt: episode?.createdAt ?? new Date(NOW - (index === 8 ? 96 : 8 + index) * 3600000).toISOString() };
+});
+const libraryMethods = { tts: 'TTS', notebooklm: 'NotebookLM', review: '리뷰만' };
+const libraryRatings = { 1: '좋아요', '-1': '아쉬워요', 0: '평점 없음' };
+
+SCREENS.D5 = {
+  render(ctx) {
+    if (ctx.global.loading) return '';
+    const select = (name, label, options) =>
+      `<label>${label}<select name="${name}">${options.map(([value, text]) =>
+        `<option value="${value}">${text}</option>`).join('')}</select></label>`;
+    return `<section class="d5"><h1>라이브러리</h1>
+      ${ctx.global.offline ? `<div class="banner" role="status">${icon('warning')}저장된 것만 보여요</div>` : ''}
+      ${ctx.state.id === 'empty' ? `<div class="d5-empty">
+        <p>아직 끝난 논문이 없어요. 큐에서 진행 상태를 볼 수 있어요</p>
+        ${button('큐 보기', { attributes: 'data-route="D3"' })}</div>` : `
+      <form id="d5-filters">
+        <div class="d5-controls" role="group" aria-label="결과 종류">
+          ${[['episode', '에피소드'], ['review', '리뷰'], ['all', '전부']].map(([value, label]) =>
+            button(label, { attributes: `data-d5-kind="${value}" aria-pressed="${value === 'all'}"` })).join('')}
+        </div>
+        <p class="d5-controls">
+          <input name="query" type="search" aria-label="라이브러리 검색" placeholder="제목·저자로 찾기">
+          ${select('sort', '정렬', [['recent', '최근'], ['rating', '평점'], ['duration', '길이']])}
+        </p>
+        <details><summary>필터</summary><div class="d5-controls">
+          ${select('rating', '평점', [['', '전체'], ...Object.entries(libraryRatings)])}
+          ${select('method', '오디오 방식', [['', '전체'], ...Object.entries(libraryMethods)])}
+          ${select('version', '프롬프트 버전', [['', '전체'], ...[7, 6, 5].map(v => [v, `v${v}`])])}
+          ${select('engine', '엔진', [['', '전체'], ['Claude', 'Claude'], ['Codex', 'Codex']])}
+        </div></details>
+      </form>
+      <p id="d5-chip" hidden></p>
+      <div id="d5-results"></div>`}
+    </section>`;
+  },
+  after(ctx) {
+    const form = control('d5-filters');
+    if (!form) return;
+    const fields = form.elements;
+    const chip = control('d5-chip');
+    const results = control('d5-results');
+    let kind = 'all';
+    if (ctx.state.id === 'filtered') fields.version.value = '7';
+    if (ctx.state.id === 'no-results') fields.query.value = '검색 예시 없음';
+    const update = () => {
+      const { query, sort, rating, method, version, engine } = Object.fromEntries(new FormData(form));
+      const term = query.trim().toLowerCase();
+      const rows = libraryRows.filter(row =>
+        (kind === 'all' || (kind === 'episode') === Boolean(row.episode)) &&
+        `${row.paper.title} ${row.paper.authors.join(' ')}`.toLowerCase().includes(term) &&
+        (!rating || Number(rating) === row.rating) &&
+        (!method || method === (row.episode?.method ?? 'review')) &&
+        (!version || Number(version) === row.version) && (!engine || engine === row.engine)
+      ).sort((a, b) => {
+        if (sort === 'rating' && a.rating !== b.rating) return b.rating - a.rating;
+        if (sort === 'duration') {
+          const difference = (b.episode?.durationSeconds ?? 0) - (a.episode?.durationSeconds ?? 0);
+          if (difference) return difference;
+        }
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+      chip.hidden = !version;
+      chip.innerHTML = version ? button(`프롬프트 v${version}로 만든 것 ${icon('failed')}`, {
+        attributes: 'data-d5-clear-version aria-label="프롬프트 버전 필터 풀기"'
+      }) : '';
+      results.innerHTML = rows.length ? `<ul>${rows.map(row => {
+        const { episode, id, paper, fresh } = row;
+        const route = episode ? 'D6' : 'D7';
+        const ratingIcon = row.rating === 1 ? 'like' : 'dislike';
+        return `<li><a class="d5-row" href="#${route}/normal/${app.theme}/${id}" data-route="${route}" data-sub="${id}">
+          <strong>${paper.title}</strong>${badge(libraryMethods[episode?.method ?? 'review'], 'todo', 'skip')}
+          <span class="d5-controls"><time datetime="${row.createdAt}">${ago(row.createdAt)}</time>
+            ${episode ? `<span>${playbackTime(episode.durationSeconds)}</span>
+              <span>${episode.positionSeconds ? `${playbackTime(episode.positionSeconds)} 들음` : '아직 안 들었어요'}</span>` : ''}
+            <span class="d5-controls">${row.rating ? icon(ratingIcon) : ''}${libraryRatings[row.rating]}</span>
+            ${fresh ? badge('새 결과', 'todo', 'done') : ''}
+          </span></a></li>`;
+      }).join('')}</ul>` : `<div class="d5-empty"><p role="status">검색 결과가 없어요</p>
+        ${button('검색·필터 풀기', { attributes: 'data-d5-reset' })}</div>`;
+    };
+    function setKind(value) {
+      kind = value;
+      form.querySelectorAll('[data-d5-kind]').forEach(tab =>
+        tab.setAttribute('aria-pressed', String(tab.dataset.d5Kind === kind)));
+      update();
+    }
+    form.addEventListener('click', event => {
+      const tab = event.target.closest('[data-d5-kind]');
+      if (tab) setKind(tab.dataset.d5Kind);
+    });
+    form.addEventListener('submit', event => event.preventDefault());
+    fields.query.addEventListener('input', update);
+    form.addEventListener('change', update);
+    chip.addEventListener('click', () => {
+      fields.version.value = '';
+      if (ctx.state.id === 'filtered') {
+        app.state = 'normal';
+        writeHash({ replace: true });
+        syncDock(ctx.screen);
+      }
+      update();
+      form.querySelector('summary').focus();
+    });
+    results.addEventListener('click', event => {
+      if (event.target.closest('a[data-route]')) event.preventDefault();
+      if (!event.target.closest('[data-d5-reset]')) return;
+      form.reset();
+      if (['filtered', 'no-results'].includes(app.state)) {
+        app.state = 'normal';
+        writeHash({ replace: true });
+        syncDock(ctx.screen);
+      }
+      setKind('all');
+      fields.query.focus();
+    });
+    update();
   }
 };
 
