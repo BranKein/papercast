@@ -40,3 +40,4 @@
 | 2026-12-06 | 운영자 회원 관리 도구는 **별도 관리 웹**(운영자 전용, 관리자 역할 + 감사 로그). CLI는 만들지 않음 | [membership](membership.md) 4절, [ADR 0014](../adr/0014-open-signup-and-tiers.md) |
 | 2026-12-06 | 화면 디자인은 **Impeccable** 스킬을 써서 AI풍 디자인을 피함. Claude·Codex 둘 다 프로젝트 범위로 설치, 텔레메트리 끔 | [AGENTS.md](../../AGENTS.md) "화면 디자인" |
 | 2026-12-06 | Codex에게 맡길 수 있는 일은 Codex에게 맡김(구현, 프로토타입, 대본 생성, 리뷰·검증 라운드). Claude는 앱 도구가 필요한 일만 | [AGENTS.md](../../AGENTS.md) "Team Harness" |
+| 2026-12-06 | **오디오 POC 마무리**: 대본(Codex 심층분석, 채우기 루프) + 로컬 Qwen3 TTS 경로로 진행. 목소리는 지윤 v2(또렷한 라디오 진행자 톤) + 도현 v1로 확정. 20분 전체 렌더는 하지 않음. NotebookLM 스파이크·Gemini TTS 비교는 보류 | [poc/README.md](../../poc/README.md), Beads pc-jcl |
