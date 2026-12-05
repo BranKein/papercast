@@ -9,7 +9,7 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
 ├── 창 (닫을 수 있음)                    화면: ../design/
 ├── 메뉴 막대 아이콘                      상태·지금 실행·일시 정지·창 열기·끝내기
 └── 백그라운드 서비스 (앱이 떠 있는 동안 항상)
-    ├── 스케줄러: 오디오 레인 6시간마다, 앞 단계 레인은 큐가 바뀌면 바로/여유 있을 때
+    ├── 스케줄러: 6시간마다 tick, 사용자의 수동 실행(지금 실행 / 항목 지금 리뷰), 중지
     ├── 감독: 일꾼 자식 프로세스 실행·진행 이벤트 읽기·시간 제한·재시작
     ├── 하트비트: 30분마다 POST /worker/heartbeat (일꾼이 안 돌 때도)
     ├── 연결 확인: Claude·Codex·NotebookLM 상태 주기 확인
@@ -17,12 +17,18 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
               │
               ▼ spawn
         papercast worker (Python, 앱이 함께 설치)
-        papercast tick --lane early|audio --events jsonl
+        papercast tick [--item <id> --until <stage>] --events jsonl
 ```
 
 - **일꾼은 Python 그대로**, 앱이 자식 프로세스로 띄워요. 2026-12-06 사용자 확정: Rust는 GUI에만, 파이프라인·일꾼은 Python([ADR 0001](../adr/0001-python-worker.md) 유지). TTS(Qwen3)·`notebooklm-py`가 Python이라 다시 짤 이유가 없어요.
 - 앱과 일꾼은 **표준 출력 JSON 줄**로 이야기해요: `{"event":"stage","item":"…","stage":"review","state":"running","pct":40}` 등. 앱은 이걸로 진행 상태를 바로 보여 주고, 같은 내용은 일꾼이 백엔드에도 보고해요(iPhone이 봄).
 - 한 번에 일꾼 하나: 파일 잠금 `data/papercast.lock`. 다른 트리거(4절)와도 같은 잠금을 써요.
+
+### 1.1 진행 보기와 중지 (2026-12-06 사용자 결정)
+
+- 화면에 늘 보이는 것: **지금 어떤 논문이 어느 단계인지**(엔진·모델·경과 시간·%), 이번 tick에 남은 항목, 엔진별 남은 사용량.
+- **중지 버튼**: 상단 상태 칩의 활동 팝오버, 큐의 "지금 하는 중" 항목, 항목 상세, 메뉴 막대. 누르면 앱이 일꾼 프로세스 그룹에 SIGTERM → 일꾼은 지금 단계를 `pending`으로 돌리고(실패로 세지 않음) 작업 폴더를 지우고 잡은 작업을 풀어 준 뒤 끝나요. 10초 안에 안 끝나면 SIGKILL.
+- **사용량 때문에 멈춤**: 단계 시작 전에 엔진의 남은 사용량이 설정 기준 아래면 폴백하거나, 폴백이 없거나 막히면 tick을 멈춰요. 이유를 이벤트 `{"event":"stopped","reason":"usage_low","engine":"claude","remaining_pct":18,"threshold_pct":20,"resets_at":"…"}`로 보내고, 화면에는 "Claude 남은 사용량 18% (기준 20%) — 수 23:00에 풀려요"처럼 보여요([engines](engines.md) 5절).
 
 ## 2. 창을 닫아도 계속 돌기
 

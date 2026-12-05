@@ -41,7 +41,7 @@ GET    /feed/{token}/audio/{episode_id}   → 짧은 서명 URL로 넘겨 줌
 POST   /feed/rotate                       새 RSS 주소 (옛 것 무효)
 
 # 설정
-GET    /settings | PUT /settings          키워드·주기·오디오·워치독·engines·engine_limits·default_target·early_stages
+GET    /settings | PUT /settings          키워드·주기·오디오·워치독·engines·engine_limits·default_target·items_per_tick
 
 # 프롬프트 (prompts.md)
 GET    /prompts                           종류별 현재 버전·지정 버전 요약
@@ -51,13 +51,13 @@ POST   /prompts/{kind}/versions           새 버전 {body, note, base_version, 
 PUT    /prompts/{kind}/active             현재 버전 바꾸기(되돌리기) {version}
 
 # 일꾼 전용 (기기 access)
-POST   /worker/claim                      {lane: early|audio, engines: {claude: ok|limit|off, codex: …}} → 다음 Job (조건부 쓰기로 한 기기만)
-POST   /worker/jobs/{id}/status           단계 보고 {state, pct, error?, engine_used?}
+POST   /worker/claim                      {item_id?, until?, engines: {claude: {state, remaining_pct}, codex: …}} → 다음 Job (이미 된 단계는 건너뜀, 조건부 쓰기로 한 기기만). item_id는 수동 실행
+POST   /worker/jobs/{id}/status           단계 보고 {state, pct, error?, engine_used?, stop_reason?(user|usage_low)}
 POST   /worker/jobs/{id}/artifacts        {kind, sha256, size, content_type} → 서명 URL (키는 서버가 정함)
 POST   /worker/jobs/{id}/artifacts/{kind}/complete   업로드 확인 → 해시·크기 맞으면 반영
 PUT    /worker/recommendations            추천 후보 일괄 갱신
 GET    /worker/prompts                    이번 실행에 쓸 종류별 버전·본문·sha256
-GET    /worker/settings                   engines·한도·early_stages 등 일꾼에 필요한 설정
+GET    /worker/settings                   engines·남은 사용량 기준·items_per_tick 등 일꾼에 필요한 설정
 POST   /worker/heartbeat                  살아 있음 + 다음 실행 예정·trigger·쿼터·엔진 연결 상태 (30분마다, 실행 시작·끝)
 
 # 상태 (앱 공용)

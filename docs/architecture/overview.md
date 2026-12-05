@@ -58,14 +58,13 @@
 ```
 앱/iPhone ── POST /queue {논문, target: review|script|audio} ──▶ 백엔드: Item + 단계별 Job 만들기
                                                                      │
-데스크톱 앱 서비스 ── "앞 단계 레인" (바로 또는 여유 있을 때) ───────┤
-   └▶ 일꾼: claim(lane=early) → fetch → review(엔진 설정대로) → script ─▶ 서명 URL로 업로드 → 완료 보고
-데스크톱 앱 서비스 ── "오디오 레인" (6시간 스케줄 + 쿼터) ───────────┤
-   └▶ 일꾼: claim(lane=audio) → NotebookLM 또는 TTS → 업로드 → Episode 생성
+데스크톱 앱 서비스 ── 6시간 tick (또는 사용자의 수동 실행) ───────────┤
+   └▶ 일꾼: claim → 이미 된 단계는 건너뛰고 fetch → review → script → audio(목표까지)
+            단계마다 엔진 남은 사용량 확인(기준 아래면 폴백 또는 멈춤) → 서명 URL로 업로드 → 완료 보고
                                                                      │
 iPhone·데스크톱·RSS ◀── 서명 URL로 듣기, 진행·평점 저장 ◀────────────┘
 ```
-- 목표 단계가 `review`인 논문은 리뷰에서 끝나요. 레인과 상태 흐름은 [worker-pipeline](worker-pipeline.md) 3절, [scheduling](../ops/scheduling.md).
+- 목표 단계가 `review`인 논문은 리뷰에서 끝나요. 실행 시점과 상태 흐름은 [worker-pipeline](worker-pipeline.md) 3절, [scheduling](../ops/scheduling.md).
 - 엔진(Claude·Codex)과 모델은 단계마다 설정에서 골라요([engines](engines.md)).
 
 ### 3.2 로그인과 기기 등록
@@ -89,8 +88,8 @@ iPhone·데스크톱·RSS ◀── 서명 URL로 듣기, 진행·평점 저장 
 | 데이터 분리 | 모든 사용자 데이터는 DynamoDB `PK = USER#<id>`, S3 `u/<user_id>/` 아래. `user_id`는 **토큰에서만** 꺼내요(요청 본문·경로 값은 안 믿음). 논문 메타데이터(제목·저자 같은 공개 정보)만 `PAPER#<key>`로 공유 |
 | 일꾼 | 사용자마다 **자기 Mac에서 자기 일꾼**, 자기 Claude·Codex·NotebookLM 계정. 한 사용자가 Mac을 여러 대 등록할 수 있지만 작업 하나는 한 기기만 가져가요(조건부 쓰기) |
 | 프롬프트 | 사용자마다 따로. 가입 때 저장소 기본값으로 1번 버전을 만들어 줘요. 남의 프롬프트를 쓰지 않아요 |
-| 가입 | 처음엔 **초대(허용 이메일 목록)** 만([ADR 0005](../adr/0005-google-login.md)의 목록을 가입 허용용으로 유지). 공개 가입은 열린 질문 |
-| 비용 | LLM·NotebookLM은 각자 구독. 클라우드(S3·Lambda)는 운영자 부담 → 사용자별 저장 용량·요청 한도 |
+| 가입 | 방향: **누구나 Google로 가입**(2026-12-06 사용자 생각, 확정 전). 확정 전까지는 초대 목록([ADR 0005](../adr/0005-google-login.md)의 목록). 공개 가입 때 필요한 장치는 [backend](backend.md) 5절 |
+| 비용 | **AI 사용량(Claude·Codex·NotebookLM)은 각 사용자 본인의 구독**이라 운영자 부담이 없어요. 운영자 비용은 S3 저장·CloudFront 전송·API(Lambda·API Gateway·DynamoDB)뿐 → 사용자별 저장 한도·보관 기간·요청 한도([backend](backend.md) 5절) |
 | 운영자 접근 | 리뷰·대본·오디오는 서버에서 암호화돼 저장되지만 운영자는 볼 수 있어요. 남에게 나눠 줄 때 이걸 알려야 해요(종단 암호화는 비목표, [security](security.md) 7절) |
 | 배포 | 남에게 줄 Mac 앱은 Developer ID 서명·공증이 필요(유료 Apple Developer 계정). 일꾼은 앱에 같이 들어가요([runner](runner.md)) |
 
@@ -125,5 +124,5 @@ iPhone·데스크톱·RSS ◀── 서명 URL로 듣기, 진행·평점 저장 
 | 워치독 | EventBridge Scheduler + Lambda + ntfy | [ADR 0006](../adr/0006-two-hour-watchdog.md) |
 | 프롬프트 | 사용자별 DynamoDB 버전 기록 + 일꾼 캐시 | [ADR 0007](../adr/0007-prompts-in-backend.md) |
 | 엔진 선택 | 단계별 Claude/Codex + 모델 | [ADR 0010](../adr/0010-per-stage-engines.md) |
-| 목표 단계 | 논문마다 리뷰/대본/오디오, 두 레인 | [ADR 0011](../adr/0011-per-paper-target-stage.md) |
+| 목표 단계 | 논문마다 리뷰/대본/오디오, 6시간 tick에서 이어서 | [ADR 0011](../adr/0011-per-paper-target-stage.md) |
 | 웹 | 낮은 우선순위. 필요해지면 읽기 위주로 나중에 | [ADR 0002](../adr/0002-rust-gpui-desktop.md) |

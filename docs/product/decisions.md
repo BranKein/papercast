@@ -28,3 +28,8 @@
 | 2026-12-06 | iPhone 앱은 백엔드 오디오를 **스트리밍** 또는 **오프라인 다운로드**, 다운로드만 모아 보는 화면(용량, 개별·일괄 삭제, 다 들은 것 자동 정리). 주소는 짧은 서명 URL, iPhone도 기기로 등록 | [mobile-app](../architecture/mobile-app.md) 1.1, [security](../architecture/security.md) 4.6a |
 | 2026-12-06 | 이슈 관리는 Linear 대신 **Beads(`bd`)**, 앞이름 `pc` | [AGENTS.md](../../AGENTS.md) "이슈 관리", [tooling](../dev/tooling.md) |
 | 2026-12-06 | 나중에도 기억할 결정은 정한 자리에서 바로 이 파일에 적고, 작업 방식이 바뀌면 AGENTS.md도 고침(대화에만 남기지 않음) | [AGENTS.md](../../AGENTS.md) |
+| 2026-12-06 | 일꾼은 데스크톱 앱이 실행하는 Python 자식 프로세스. GUI에 지금 어떤 논문이 어느 단계인지, **중지 버튼**, 사용량 때문에 멈추면 그 이유가 보여야 함 | [runner](../architecture/runner.md) 1.1 |
+| 2026-12-06 | 엔진별(Claude·Codex 각각) **"남은 사용량이 ○% 아래면 논문을 돌리지 않음"** 기준을 설정에 둠 | [engines](../architecture/engines.md) 2·5절 |
+| 2026-12-06 | 리뷰·대본은 따로 바로 돌리지 않고 **6시간 tick에서 같이**: 이미 된 단계는 건너뛰고 이어서. 사용자가 원할 때 먼저 돌리는 수동 실행은 유지 | [ADR 0011](../adr/0011-per-paper-target-stage.md) |
+| 2026-12-06 | "파이프라인 실행" 엔진 단계는 없음. 파이프라인은 Python 코드가 돌리고 LLM은 리뷰·대본(작가·채우기·편집)·추천 랭킹에서만 | [ADR 0010](../adr/0010-per-stage-engines.md) |
+| 2026-12-06 | (방향, 확정 전) 가입은 누구나 Google로. AI 사용량은 각 사용자 구독이라 운영자 부담 아님, 운영자 비용은 S3·CloudFront·API → 저장 한도·보관 기간·요청 한도 | [backend](../architecture/backend.md) 5절 |

@@ -11,9 +11,8 @@
 | `script_expander` | 대본 채우기 패스(분량 부족 시, 작가·편집 뒤 합쳐 최대 2번) | `script_expander` | Codex (기본은 작가와 같게) |
 | `script_editor` | 대본 편집 패스 | `script_editor` | Codex (기본은 작가와 같게) |
 | `rank` | 추천 후보 랭킹 | `rank` | Claude |
-| `pipeline` | 실행 보조: 끌어 올린 PDF에서 제목·저자 읽기, 실패 원인 한 줄 요약 | 코드에 내장 | 리뷰와 같은 엔진 |
 
-- `pipeline`은 해석이에요. 실행 자체(큐 가져오기·다운로드·업로드)는 데스크톱 앱과 Python 코드가 하고 LLM이 필요 없어서([runner](runner.md)), "파이프라인 실행"에 엔진을 고르는 뜻이 **대안 트리거(Claude Desktop 예약 작업 / Codex 자동화)에서 어느 에이전트가 `papercast tick`을 부르나**인지, 위처럼 **작은 보조 작업**인지 사용자 확인이 필요해요([roadmap](../product/roadmap.md) 3절).
+- **"파이프라인 실행" 단계는 없어요**(2026-12-06 사용자 결정). 파이프라인은 Python 코드가 순서대로 돌리고, LLM은 리뷰·대본(작가·채우기·편집)·추천 랭킹에서만 불러요. 업로드한 PDF의 제목·저자는 PDF 메타데이터·첫 쪽 텍스트와 외부 API로 코드가 찾아요.
 - 오디오(NotebookLM / 대본+TTS 엔진·목소리)는 LLM 엔진이 아니라 따로 설정해요([audio-script-tts](../research/audio-script-tts.md)).
 
 ## 2. 설정 모양
@@ -26,15 +25,16 @@
   "script_writer": {"engine": "codex",  "model": null,              "fallback": "claude"},
   "script_expander": {"same_as": "script_writer"},
   "script_editor": {"same_as": "script_writer"},
-  "rank":          {"engine": "claude", "model": "claude-sonnet-5-5", "fallback": null},
-  "pipeline":      {"same_as": "review"}
+  "rank":          {"engine": "claude", "model": "claude-sonnet-5-5", "fallback": null}
 },
 "engine_limits": {
-  "claude": {"weekly_max_pct": 70, "five_hour_max_pct": 90},
-  "codex":  {"weekly_max_pct": 80, "five_hour_max_pct": 90}
+  "claude": {"min_remaining_weekly_pct": 20, "min_remaining_5h_pct": 10},
+  "codex":  {"min_remaining_weekly_pct": 20, "min_remaining_5h_pct": 10}
 },
 "fallback_models": {"claude": "claude-sonnet-5-5", "codex": null}
 ```
+
+- `engine_limits`는 **남은 양 기준**이에요(2026-12-06 사용자 결정): "남은 주간 사용량이 20% 아래로 떨어지면 이 엔진으로 논문을 돌리지 않음". Claude·Codex 따로 정해요. 값은 제안.
 
 - `model`은 각 CLI가 받는 이름 그대로(`claude --model`, `codex -m`). `null`이면 CLI 기본 모델.
 - 앱은 **묶음 버튼**도 줘요: "모두 Claude", "모두 Codex", "리뷰 Claude · 대본 Codex(추천)". 누르면 위 값이 채워지고 단계별로 다시 바꿀 수 있어요.
@@ -50,7 +50,7 @@
 
 ## 4. 사용량 확인
 
-- 단계를 시작하기 직전에 그 엔진의 사용률을 읽어요(5시간 창, 주간 창). 지금 개인 환경에는 `~/.claude/scripts/claude-usage.mjs`, `codex-usage.mjs`가 있지만, 남에게 나눠 줄 앱에서는 일꾼의 `usage` 모듈이 같은 일을 해요(읽는 방법은 구현 때 조사).
+- 단계를 시작하기 직전에 그 엔진의 사용률을 읽어 **남은 양**(100 − 사용률)으로 바꿔요(5시간 창, 주간 창). 지금 개인 환경에는 `~/.claude/scripts/claude-usage.mjs`, `codex-usage.mjs`가 있지만, 남에게 나눠 줄 앱에서는 일꾼의 `usage` 모듈이 같은 일을 해요(읽는 방법은 구현 때 조사).
 - 결과는 하트비트에 실어 보내요 → 데스크톱 상단 상태 칩, 워치독의 "쿼터 대기" 예외에 써요.
 - 사용률을 못 읽으면(오류) 막지 않고 진행하되 "사용량 모름"으로 표시해요.
 
@@ -59,20 +59,21 @@
 단계 하나를 돌릴 때 엔진 고르는 순서:
 
 ```
-1. 주 엔진이 연결됨 + 한도 아래 → 주 엔진
-2. 아니면 fallback 엔진이 있고 연결됨 + 한도 아래 → fallback 엔진 (fallback_models의 모델)
-3. 둘 다 안 되면 → 이 단계는 waiting_quota (다음 tick 또는 창이 풀린 뒤 다시)
+1. 주 엔진이 연결됨 + 남은 양 ≥ 기준 → 주 엔진
+2. 아니면 fallback 엔진이 있고 연결됨 + 남은 양 ≥ 기준 → fallback 엔진 (fallback_models의 모델)
+3. 둘 다 안 되면 → 이 단계는 waiting_quota, **이번 tick은 멈춤**(다음 tick 또는 창이 풀린 뒤 다시)
 ```
 
 | 상황 | 처리 |
 |---|---|
-| 사용 한도(주간·5시간) 넘음 | 위 순서대로 폴백. 폴백도 막히면 `waiting_quota`, 하트비트에 "쿼터 대기" |
+| 남은 사용량이 기준 아래 | 위 순서대로 폴백. 폴백도 막히면 `waiting_quota` + tick 멈춤, 하트비트에 "쿼터 대기". 화면에 **멈춘 이유**("Claude 남은 사용량 18% (기준 20%) — 수 23:00에 풀려요") |
 | CLI가 "limit reached" 오류 | 한도 넘음과 같게 |
 | 연결 안 됨(설치 안 됨·로그아웃) | 폴백, 그리고 앱에 "Claude 연결 끊김" 경고 |
 | 결과 검사 실패(섹션 빠짐·JSON 깨짐) | 같은 엔진으로 1번 더 → 그래도 실패면 폴백 엔진으로 1번 → 그래도 실패면 `failed` |
 | 시간 초과·기타 오류 | 같은 엔진으로 최대 2번(백오프) → `failed` |
 
-- 한 엔진이 막혀도 다른 단계는 계속해요. 예: Claude가 한도면 리뷰는 기다리고, Codex 대본은 이미 리뷰가 있는 논문부터 진행.
+- 한 엔진이 막혀도 그 엔진이 필요 없는 단계는 계속해요. 예: Claude가 기준 아래면 리뷰는 기다리고, Codex 대본은 이미 리뷰가 있는 논문부터 진행.
+- 사용자는 언제든 **중지** 버튼으로 멈출 수 있어요([runner](runner.md) 1.1).
 - 폴백을 쓰면 결과 화면에 "Codex로 대신 만듦" 표시.
 - 리뷰와 대본이 같은 엔진이 될 때 한 tick 안에서 리뷰를 먼저 해요(대본이 리뷰를 씀).
 
