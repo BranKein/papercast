@@ -442,6 +442,35 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
   .d9-layout { grid-template-columns: minmax(0, 1fr); }
   .d9-nav { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); }
 }
+
+/* ==== SCREEN: D0 ==== */
+.surface.fullwindow:has(.d0) { max-width: none; min-height: 100%; place-items: center; background: var(--rail); }
+.d0 { display: grid; gap: 16px; width: min(100%, 500px); }
+.d0-progress { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.d0-progress [aria-current="step"] { color: var(--accent); }
+.d0-card { display: grid; align-content: start; gap: 14px; min-height: 236px;
+  padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.d0-card input[type="text"] { display: block; width: 100%; margin-top: 6px; padding: 6px 9px;
+  background: var(--bg); border: 1px solid var(--off); border-radius: 6px; }
+.d0-card label { display: block; }
+.d0-card label + label { margin-top: 6px; }
+.d0-card > .button { justify-self: start; }
+.d0-check { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 4px; }
+.d0-actions { display: flex; justify-content: space-between; gap: 8px; }
+
+/* ==== SCREEN: D10 ==== */
+.surface.menubar { max-width: none; min-height: 100%; padding: 0; align-content: start; gap: 0; background: var(--rail); }
+.d10-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 4px 24px; border-bottom: 1px solid var(--line); background: var(--bar); }
+.d10-bar .button { margin-left: auto; }
+.d10-bar [data-running="true"] svg { animation: rotate 1.6s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .d10-bar [data-running="true"] svg { animation: none; } }
+.d10-menu { justify-self: end; width: min(340px, calc(100% - 24px)); margin: 4px 24px 0 0;
+  padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.d10-summary { display: grid; gap: 5px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.d10-menu .button { width: 100%; text-align: left; border: 0; }
+.d10-menu .button:hover:not(:disabled) { background: var(--selection); }
+.d10-menu .d10-quit { margin-top: 4px; border-top: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -649,6 +678,10 @@ function writeHash({ replace = false } = {}) {
 
 // ==== COMPONENTS ====
 const icons = {
+  current: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
+  triangle: '<path d="M12 3 22 21H2zM12 9v5m0 3h.01"/>',
+  person: '<circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 5 0 0 1 14 0v2"/>',
   pin: '<path d="m15 3 6 6-4 1-4 5v3l-7-7h3l5-4zM9 15l-5 5"/>',
   grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
   more: '<circle cx="5" cy="12" r=".5"/><circle cx="12" cy="12" r=".5"/><circle cx="19" cy="12" r=".5"/>',
@@ -2289,11 +2322,13 @@ function d9Options(values, selected) {
   return values.map(value => `<option${value === selected ? ' selected' : ''}>${value}</option>`).join('');
 }
 
+const D9_PRESETS = [
+  ['Claude', '모두 Claude'], ['Codex', '모두 Codex'], ['mixed', '리뷰 Claude · 대본 Codex(추천)']
+];
+
 function d9Engines(disconnected) {
   return `<div class="d9-inline" role="group" aria-label="엔진 묶음">
-    ${button('모두 Claude', { attributes: 'data-d9-preset="Claude"' })}
-    ${button('모두 Codex', { attributes: 'data-d9-preset="Codex"' })}
-    ${button('리뷰 Claude · 대본 Codex(추천)', { attributes: 'data-d9-preset="mixed"' })}
+    ${D9_PRESETS.map(([value, label]) => button(label, { attributes: `data-d9-preset="${value}"` })).join('')}
   </div>
   <table class="d9-table" aria-label="단계별 엔진">
     <thead><tr><th scope="col">단계</th><th scope="col">엔진</th><th scope="col">모델</th><th scope="col">폴백</th></tr></thead>
@@ -2670,6 +2705,143 @@ SCREENS.D9 = {
       }
       if (trigger.hasAttribute('data-d9-folder')) screen.querySelector('[type="file"]').click();
     });
+  }
+};
+
+// ==== SCREEN: D0 ====
+const d0Steps = ['login', 'device', 'connection', 'engine', 'audio', 'default-goal', 'background'];
+const d0Values = { device: '연구실 Mac', engine: 'mixed', voiceA: '지윤', voiceB: '도현',
+  length: '20분', goal: 'audio', loginItem: true, hideDock: false };
+let d0Tested = false;
+
+SCREENS.D0 = {
+  render(ctx) {
+    ctx.notices = '';
+    const index = Math.max(0, d0Steps.indexOf(ctx.state.id));
+    const step = d0Steps[index];
+    const loginNotice = ctx.global.offline ? '오프라인이라 로그인할 수 없어요' :
+      ctx.global.loading ? '로그인 정보를 불러오는 중이에요' :
+      ctx.global.sessionExpired ? '세션이 만료됐어요. 다시 로그인해 주세요' : '';
+    const loginBlocked = ctx.global.offline || ctx.global.loading;
+    const radios = (name, options) => options.map(([value, label]) => `<label>
+      <input type="radio" name="${name}" value="${value}" ${d0Values[name] === value ? 'checked' : ''}> ${label}</label>`).join('');
+    const select = (name, label, options) => `<label>${label}
+      <select name="${name}">${d9Options(options, d0Values[name])}</select></label>`;
+    const cards = {
+      login: `<h1>Papercast에 로그인해요</h1><p>Google 계정으로 이 Mac을 연결해요.</p>
+        ${loginNotice ? `<p class="banner" role="status">${icon('warning')}${loginNotice}</p>` : ''}
+        ${button('Google로 계속하기', { variant: 'primary', disabled: loginBlocked, attributes: 'data-d0-step="device"' })}`,
+      device: `<h1>이 Mac을 등록해요</h1><p>이 Mac이 일꾼으로 등록돼요.</p>
+        <label>이 Mac 이름<input type="text" name="device"></label>`,
+      connection: `<h1>도구 연결을 확인해요</h1>
+        <div data-d0-status aria-live="polite">${d0Connections()}</div>
+        ${button('연결 테스트', { attributes: 'data-d0-test' })}`,
+      engine: `<h1>엔진 묶음을 골라요</h1><div role="group" aria-label="엔진 묶음">
+        ${radios('engine', D9_PRESETS)}</div>`,
+      audio: `<h1>오디오를 설정해요</h1><p>대본 + 로컬 TTS로 만들어요</p>
+        <div>${select('voiceA', '목소리 A', ['지윤', '도현', '서연'])}
+        ${select('voiceB', '목소리 B', ['지윤', '도현', '서연'])}
+        ${select('length', '길이 목표', ['10분', '20분', '30분'])}</div>`,
+      'default-goal': `<h1>기본 목표를 골라요</h1><div role="group" aria-label="기본 목표">
+        ${radios('goal', Object.entries(GOALS))}</div>`,
+      background: `<h1>백그라운드 실행을 설정해요</h1><p>창을 닫아도 메뉴 막대에서 계속 돌아요.</p>
+        <div><label><input type="checkbox" name="loginItem" ${d0Values.loginItem ? 'checked' : ''}> 로그인할 때 열기</label>
+        <label><input type="checkbox" name="hideDock" ${d0Values.hideDock ? 'checked' : ''}> Dock 아이콘 숨기기</label></div>`
+    };
+    return `<div class="d0">
+      <div class="d0-progress"><strong>${index + 1}/7 ${ctx.screen.states.find(({ id }) => id === step).label}</strong>
+        <span class="stage-dots">${d0Steps.map((id, i) => `<span class="stage-stop ${i < index ? 'done' : ''}"
+          ${i === index ? 'aria-current="step"' : ''}>${icon(i < index ? 'done' : i === index ? 'current' : 'todo')}</span>`).join('')}</span></div>
+      <section class="d0-card">${cards[step]}</section>
+      ${index ? `<footer class="d0-actions">
+        ${button('이전', { attributes: `data-d0-step="${d0Steps[index - 1]}"` })}
+        ${button(index === 6 ? '시작하기' : '다음', { variant: 'primary',
+          attributes: index === 6 ? 'data-route="D1"' : `data-d0-step="${d0Steps[index + 1]}"` })}
+      </footer>` : ''}
+    </div>`;
+  },
+  after() {
+    const card = viewport.querySelector('.d0-card');
+    const name = card.querySelector('[name="device"]');
+    if (name) name.value = d0Values.device;
+    card.oninput = ({ target }) => {
+      d0Values[target.name] = target.type === 'checkbox' ? target.checked : target.value;
+    };
+    viewport.querySelector('.d0').onclick = ({ target }) => {
+      const next = target.closest('[data-d0-step]');
+      if (next) {
+        app.state = next.dataset.d0Step;
+        writeHash();
+      }
+      if (target.closest('[data-d0-test]')) {
+        d0Tested = true;
+        card.querySelector('[data-d0-status]').innerHTML = d0Connections();
+      }
+    };
+  }
+};
+
+function d0Connections() {
+  return ['Claude Code', 'Codex', '로컬 TTS'].map(label => `<div class="d0-check"><strong>${label}</strong>
+    ${d0Tested ? badge('테스트 통과', 'done') : badge('연결됐어요', 'done')}</div>`).join('');
+}
+
+// ==== SCREEN: D10 ====
+const D10_STATES = {
+  idle: ['todo', '쉬는 중', '다음 실행은 19:00이에요.'],
+  running: ['running', '리뷰 만드는 중 · 논문 A 2/5', 'Claude Code가 리뷰를 쓰고 있어요.'],
+  waiting: ['clock', '사용량 한도를 기다려요 · 21:00 다시 시작', '한도가 초기화되면 계속 만들어요.'],
+  paused: ['pause', '일시 정지됨', '다시 시작할 때까지 기다려요.'],
+  warning: ['triangle', '연결을 확인해 주세요', 'Claude Code 연결이 끊겼어요.'],
+  'signed-out': ['person', '로그인 안 됨 — 창을 열어 로그인', '로그인하면 큐 작업을 시작할 수 있어요.']
+};
+
+SCREENS.D10 = {
+  render(ctx) {
+    ctx.notices = '';
+    const state = ctx.global.sessionExpired ? 'signed-out' : ctx.state.id;
+    const [glyph, title, detail] = D10_STATES[state] ?? D10_STATES.idle;
+    const notice = ctx.global.offline ? '오프라인이에요' :
+      ctx.global.sessionExpired ? '로그인이 만료됐어요' : ctx.global.loading ? '불러오는 중이에요' : '';
+    const reason = state === 'signed-out' ? '로그인한 뒤 실행하거나 일시 정지할 수 있어요.' :
+      ctx.global.offline ? '오프라인이에요.' : ctx.global.loading ? '불러오는 중이에요.' : '';
+    const action = (label, next) => button(label, { disabled: Boolean(reason),
+      attributes: `data-d10-state="${next}"${reason ? ' aria-describedby="d10-reason"' : ''}` });
+    return `<header class="d10-bar"><strong>Papercast</strong>
+      ${button(icon(glyph), { attributes: `data-d10-toggle data-running="${state === 'running'}" aria-label="Papercast · ${title}" aria-expanded="true" aria-controls="d10-menu"` })}
+      <span>18:42</span></header>
+      <section class="d10-menu" id="d10-menu" aria-label="Papercast 메뉴">
+        <div class="d10-summary">
+          ${notice ? `<p role="status">${icon('warning')} ${notice}</p>` : ''}
+          <strong>${icon(glyph)} ${title}</strong><p>${detail}</p>
+          <p>${state === 'running' ? stageDots({ stages: { pdf: 'done', review: 'running', script: 'todo', audio: 'todo' } }) + ' ' : ''}대기 3편</p>
+          ${reason ? `<p class="muted" id="d10-reason">${reason}</p>` : ''}
+        </div>
+        ${button('창 열기', { attributes: `data-route="${state === 'signed-out' ? 'D0' : 'D1'}"` })}
+        ${action('지금 한 번 돌리기', 'running')}
+        ${action(state === 'paused' ? '다시 시작' : '일시 정지', state === 'paused' ? 'idle' : 'paused')}
+        ${button('설정…', { attributes: 'data-route="D9"' })}
+        <div class="d10-quit">${button('종료', { attributes: 'data-d10-quit' })}</div>
+      </section>`;
+  },
+  after() {
+    const toggle = viewport.querySelector('[data-d10-toggle]');
+    const menu = control('d10-menu');
+    toggle.onclick = () => {
+      menu.hidden = !menu.hidden;
+      toggle.setAttribute('aria-expanded', String(!menu.hidden));
+    };
+    menu.onclick = ({ target }) => {
+      const next = target.closest('[data-d10-state]');
+      if (next) {
+        app.state = next.dataset.d10State;
+        writeHash();
+      }
+      if (target.closest('[data-d10-quit]')) {
+        toggle.click();
+        toggle.focus();
+      }
+    };
   }
 };
 
