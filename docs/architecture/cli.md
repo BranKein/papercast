@@ -1,0 +1,274 @@
+# papercast-cli: 일꾼의 명령줄 계약
+
+사용자 요청(2026-12-06): **Rust GUI 없이도** 큐에 논문을 넣고, 6시간마다 스케줄이 돌고, 리뷰·음성까지 만들 수 있게. 다른 Claude·Codex 세션이 `papercast-cli add paper.pdf --target audio --json`처럼 PDF를 넘겨줄 수도 있게. 데스크톱 앱(GUI)은 나중에 **이 CLI를 부르는 얇은 껍데기**예요([runner](runner.md), [ADR 0009](../adr/0009-desktop-app-runs-worker.md)). 일꾼 로직을 Rust에 다시 짜지 않아요.
+
+이 문서가 **계약**이에요. 구현(`worker/`)과 호출하는 쪽(GUI, 다른 에이전트, launchd)은 여기 적힌 것만 믿어요. 값은 "제안"이 붙은 곳 말고는 구현 전에 확정이에요.
+
+## 1. 공통 규칙
+
+- 패키지 이름 `papercast`, 콘솔 스크립트 `papercast-cli`(`uv run papercast-cli …` 또는 설치된 경로). Python 3.12 + uv, 표준 라이브러리 위주(`argparse`, `sqlite3`, `urllib`, `tomllib`).
+- **모든 명령은 비대화형**이에요. 묻지 않고, 터미널(TTY)이 없어도 돼요.
+- `--json`: 표준 출력에 **JSON 객체 하나**만 찍어요(2절). 없으면 사람이 읽는 짧은 글. 진단 로그는 항상 표준 오류(stderr).
+- `--events jsonl`(`tick`, `run`만): 표준 출력에 **이벤트 한 줄씩**(3절). 이때 `--json`은 안 써요(마지막 `finished` 이벤트가 결과).
+- `--home <경로>`(또는 환경 변수 `PAPERCAST_HOME`): 데이터 폴더. 기본 `~/Library/Application Support/Papercast/`(제안). 테스트는 임시 폴더를 써요.
+- 모든 JSON·이벤트에는 `"v": 1`(스키마 버전)이 있어요. 필드는 **추가만** 하고 이름·뜻은 바꾸지 않아요(바꾸면 `v` 올림).
+- 비밀 값은 출력하지 않아요. 환경 변수 `ANTHROPIC_API_KEY`가 있으면 엔진 실행 때 자식에게 넘기지 않고, `status`에 경고만 해요([security](security.md) 3.1).
+
+### 1.1 데이터 폴더 (제안)
+
+```
+<home>/
+├── config.toml              설정(엔진·한도·기본 목표·간격). 없으면 기본값
+├── papercast.db             SQLite: 큐·단계 상태·실행 기록
+├── papercast.lock           파일 잠금(flock) + {pid, run_id, trigger, started_at} JSON
+├── library/<id>/            paper.pdf  paper.txt  review.md  script.json  script.md  episode.m4a  meta.json
+├── jobs/<job_id>/           엔진 작업 폴더(끝나면 지움)
+├── prompts/                 프롬프트 캐시(나중에 백엔드에서 받은 것)
+└── logs/                    실행 로그(프롬프트·논문 전문은 안 남김)
+```
+
+`<id>`는 항목 id(아래)예요. 같은 논문을 두 번 넣으면 같은 항목이에요(중복 방지).
+
+### 1.2 항목 id
+
+| 넣은 것 | id | 예 |
+|---|---|---|
+| arXiv ID·주소 | `arxiv-<id>` (버전 접미사 `vN` 뗌) | `arxiv-2611.01234` |
+| DOI | `doi-<소문자 DOI, / 를 _ 로>` | `doi-10.1145_3411764.3445518` |
+| PDF 파일 | `pdf-<파일 sha256 앞 12자>` | `pdf-3fa9c1d2e4ab` |
+| 그 밖의 URL | `url-<URL sha256 앞 12자>` | `url-91c0d7a3b2ef` |
+
+## 2. 출력 모양 (`--json`)
+
+성공:
+
+```json
+{"v": 1, "ok": true, "data": { ... }}
+```
+
+실패(종료 코드 0이 아님):
+
+```json
+{"v": 1, "ok": false, "error": {"code": "not_found", "message": "item arxiv-2611.01234 does not exist"}}
+```
+
+`message`는 영어 한 줄(진단용). 화면에 보여 줄 글은 호출하는 쪽이 `code`를 보고 만들어요.
+
+### 2.1 종료 코드
+
+| 코드 | `error.code` | 뜻 |
+|---|---|---|
+| 0 | — | 성공(할 일이 없어도 성공) |
+| 1 | `error` | 예상 못 한 오류 |
+| 2 | `usage` | 명령·인자 잘못(argparse) |
+| 3 | `not_found` | 항목·단계가 없음 |
+| 4 | `busy` | 다른 일꾼이 실행 중(잠금) |
+| 5 | `stopped` | 이번 실행이 **사용량 때문에 멈춤**(`tick`·`run`, 4.7). 작업은 이어서 할 수 있음 |
+| 6 | `partial` | 일부 항목·단계가 실패(`failed`). 나머지는 진행됨 |
+| 7 | `needs_input` | 사람이 PDF를 줘야 함(`needs_pdf`) 등으로 지정한 단계까지 못 감 |
+
+`tick`·`run`에서 결과가 섞이면(예: 실패도 있고 멈춤도 있음) **번호가 큰 쪽**을 종료 코드로 써요(이 예는 6).
+
+### 2.2 항목(Item) 객체
+
+`add`·`list`·`show` 등이 같은 모양을 돌려줘요.
+
+```json
+{
+  "id": "arxiv-2611.01234",
+  "title": "Attention Sinks in …",
+  "source": {"kind": "arxiv", "ref": "2611.01234"},
+  "target": "audio",
+  "status": "in_progress",
+  "stages": {
+    "fetch":  {"state": "done"},
+    "review": {"state": "running", "attempts": 1, "engine": "claude", "model": "claude-opus-5-5", "started_at": "2026-12-06T09:00:00Z"},
+    "script": {"state": "pending"},
+    "audio":  {"state": "pending"}
+  },
+  "position": 1.0,
+  "tier": 1,
+  "note": null,
+  "files": {"pdf": "library/arxiv-2611.01234/paper.pdf", "review": null, "script": null, "audio": null},
+  "created_at": "2026-12-06T08:55:00Z",
+  "updated_at": "2026-12-06T09:00:02Z"
+}
+```
+
+- `target`: `review` | `script` | `audio` ([worker-pipeline](worker-pipeline.md) 3.1). `files`의 경로는 `<home>` 기준 상대 경로, 아직 없으면 `null`.
+- `stages.<단계>.state`: `pending` | `running` | `done` | `waiting_quota` | `needs_pdf`(fetch만) | `failed` | `skipped`. `failed`·`waiting_quota`에는 `error`(짧은 글)·`resets_at`(있으면)이 붙어요.
+- `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `blocked`(`needs_pdf`·`waiting_quota`) | `failed`.
+- 단계 이름은 `fetch`, `review`, `script`, `audio`. 목표 밖 단계는 `skipped`가 아니라 `pending`으로 두고 안 돌려요(목표를 올리면 바로 이어짐). `skipped`는 쓰지 않아요(예약).
+
+## 3. 이벤트 (`--events jsonl`)
+
+한 줄에 JSON 하나, 줄마다 바로 flush. 모든 줄에 `v`, `ts`(UTC ISO 8601), `run_id`가 있어요.
+
+| `event` | 때 | 주요 필드 |
+|---|---|---|
+| `started` | 실행 시작 | `trigger`(`schedule`·`manual`·`launchd`·`app`·`agent`), `mode`(`tick`·`run`), `pid` |
+| `item` | 항목 하나 시작·끝 | `item`, `state`(`started`·`finished`), `status` |
+| `stage` | 단계 상태 바뀜 | `item`, `stage`, `state`, `pct`(모르면 생략), `engine`, `model`, `fallback_used`, `elapsed_s` |
+| `stopped` | 사용량·한도로 멈춤 | `reason`(`usage_low`·`daily_limit`·`limit_reached`), `engine`, `remaining_pct`, `threshold_pct`, `resets_at` |
+| `warning` | 계속 가는 경고 | `code`(예: `api_key_in_env`, `usage_unknown`), `message` |
+| `finished` | 실행 끝(항상 마지막 줄) | `exit_code`, `summary`: `{items_started, stages_done, stages_failed, stopped}` |
+
+앱·에이전트는 `finished`가 안 오고 프로세스가 끝나면 **비정상 종료**로 봐요. `stopped`의 예: `{"event":"stopped","reason":"usage_low","engine":"claude","remaining_pct":12,"threshold_pct":15,"resets_at":"2026-12-06T14:00:00Z"}`([runner](runner.md) 1.1).
+
+## 4. 명령
+
+### 4.1 `add <ref>…`
+
+```
+papercast-cli add <ref>… [--target review|script|audio] [--tier N | --now] [--note TEXT] [--json]
+```
+
+- `<ref>`: PDF 파일 경로 / arXiv ID(`2611.01234`, `arXiv:2611.01234v2`, arxiv.org 주소) / DOI(`10.1145/…`, doi.org 주소) / 그 밖의 URL. 여러 개 가능.
+- PDF 파일은 `library/<id>/paper.pdf`로 **복사**하고 `fetch`를 바로 `done`으로. 나머지는 `fetch`가 `pending`(다음 실행 때 받음, 4.7).
+- `--target` 기본은 설정 `default_target`(6절, 기본값 제안 `review`). `--tier` 기본 1(수동), `--now`는 `--tier 0`(다음 실행 맨 앞). `--note`는 메모.
+- 이미 있는 항목이면 새로 만들지 않고 그 항목을 돌려줘요(`data.created: false`). 목표가 지금보다 낮으면 그대로 두고, 높으면 올려요.
+- 출력: `{"items": [Item…], "created": [true, false, …]}`. 하나라도 실패하면 나머지는 처리하고 종료 코드 1, `data.errors`에 `{ref, code, message}`.
+
+예: `papercast-cli add ~/Downloads/paper.pdf --target audio --json`
+
+### 4.2 `list`
+
+```
+papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target T] [--limit N] [--json]
+```
+
+큐 순서(`tier` 오름차순, `position` 오름차순)로. 출력: `{"items": [Item…], "total": N}`.
+
+### 4.3 `show <id>`
+
+항목 하나와 `stages` 자세히, 최근 실행 기록 5개: `{"item": Item, "runs": [{"run_id","started_at","finished_at","trigger","result"}…]}`. 없으면 3.
+
+### 4.4 `move`, `target`, `retry`, `remove`
+
+| 명령 | 하는 일 | 출력 `data` |
+|---|---|---|
+| `move <id> (--top \| --after <id2> \| --tier N)` | 큐 순서 바꿈(`position`은 실수형, 사이 끼우기) | `{"item": Item}` |
+| `target <id> review\|script\|audio` | 목표 단계 바꿈. 올리면 남은 단계만 다시 대기, 내려도 이미 만든 결과는 그대로 | `{"item": Item}` |
+| `retry <id> [--stage S]` | `failed`·`waiting_quota`·`needs_pdf` 단계를 `pending`으로(시도 횟수 0). `--stage` 없으면 막힌 첫 단계 | `{"item": Item}` |
+| `remove <id> [--delete-files]` | 큐에서 뺌. 실행 중이면 거절(종료 코드 4). 파일은 기본 보존 | `{"removed": "<id>", "files_deleted": bool}` |
+
+### 4.5 `status`
+
+```
+papercast-cli status [--json]
+```
+
+```json
+{
+  "v": 1, "ok": true,
+  "data": {
+    "home": "/Users/…/Papercast",
+    "worker_version": "0.1.0",
+    "running": {"run_id": "…", "pid": 4242, "trigger": "launchd", "started_at": "…", "item": "arxiv-…", "stage": "review"},
+    "queue": {"queued": 2, "in_progress": 1, "ready": 5, "blocked": 1, "failed": 0},
+    "last_run": {"run_id": "…", "finished_at": "…", "exit_code": 0, "trigger": "launchd"},
+    "next_run_due_at": "2026-12-06T15:00:00Z",
+    "engines": {
+      "claude": {"installed": true, "path": "/opt/homebrew/bin/claude", "remaining": {"five_hour_pct": 93, "weekly_pct": 75}, "min_remaining_pct": 15, "available": true},
+      "codex":  {"installed": true, "path": "…", "remaining": {"five_hour_pct": 87, "weekly_pct": 84}, "min_remaining_pct": 15, "available": true}
+    },
+    "warnings": ["ANTHROPIC_API_KEY is set in the environment"]
+  }
+}
+```
+
+- `running`은 잠금이 잡혀 있을 때만 객체, 아니면 `null`. `remaining.*`은 **남은 양**(100 − 사용률), 못 읽으면 `null`(4.7의 "사용량 모름").
+- `status`는 **엔진을 호출하지 않아요**(사용량 읽기 + `--version`만). 빠르고 가벼워서 GUI가 자주 불러도 돼요.
+
+### 4.6 `stop`
+
+```
+papercast-cli stop [--grace 10] [--json]
+```
+
+잠금 파일의 `pid`에 SIGTERM → 실행 중 단계는 `pending`으로 되돌아가고(실패로 안 셈) 작업 폴더가 지워져요([runner](runner.md) 1.1) → `--grace`초 안에 안 끝나면 SIGKILL. 출력: `{"stopped": true, "pid": 4242, "killed": false}`. 돌고 있는 게 없으면 `{"stopped": false}`와 종료 코드 0.
+
+### 4.7 `tick`, `run`
+
+```
+papercast-cli tick [--max-items N] [--if-due] [--trigger NAME] [--events jsonl | --json]
+papercast-cli run  --item <id> --until fetch|review|script|audio [--trigger NAME] [--events jsonl | --json]
+```
+
+- 같은 실행 엔진을 써요. 차이는 **무엇을 고르나**: `tick`은 큐 순서대로 최대 `items_per_tick`(기본 1)편을 골라 **목표 단계까지** 이어서, `run`은 지정한 항목 하나를 `--until` 단계까지(목표보다 높아도 됨, 목표는 안 바뀜).
+- 시작할 때 `papercast.lock`을 비차단으로 잡고, 이미 있으면 바로 종료 코드 4(`busy`).
+- 순서(항목마다): **이미 `done`인 단계는 건너뛰고**(ADR 0011) `fetch → review → script → audio` 중 남은 것을 진행. 단계마다 시작 전에 엔진 선택·사용량 확인([engines](engines.md) 4~5절):
+  1. 주 엔진 사용 가능(설치됨 + 남은 양 ≥ 기준) → 사용
+  2. 아니면 폴백 엔진
+  3. 둘 다 안 되면 그 단계는 `waiting_quota`, **이번 실행은 멈춤**(이벤트 `stopped`, 종료 코드 5). 그 엔진이 필요 없는 단계는 계속(예: Claude가 막혔어도 이미 리뷰가 있는 항목의 대본은 Codex로).
+- 사용량을 못 읽으면 막지 않고 `warning: usage_unknown`.
+- 단계 결과 검사 실패는 같은 엔진 1번 더 → 폴백 1번 → `failed`. 시간 초과·오류는 같은 엔진 최대 2번(백오프) → `failed`. (engines.md 5절 그대로)
+- `--if-due`: 마지막 **시작** 시각에서 `tick_interval_hours`(기본 6)가 안 지났으면 아무것도 안 하고 종료 코드 0(`{"skipped": "not_due"}`). launchd가 자주 깨워도 간격을 지키게 하고, 잠자기로 놓친 실행은 깨어난 뒤 첫 호출에서 보충돼요(5절).
+- SIGTERM을 받으면 `stop`과 같게 정리하고 종료 코드 5가 아니라 **0**, 이벤트 `finished`의 `summary.stopped: "user"`.
+- `--trigger`는 기록용(`launchd`·`app`·`agent`·`manual`, 기본 `manual`).
+- `--json` 출력 `data`: `{"run_id": "…", "exit_code": 0, "summary": {…}, "items": [{"item": "…", "stages_done": ["fetch","review"], "status": "ready"}…], "stopped": null | {…}}`.
+
+### 4.8 `service` (P2)
+
+```
+papercast-cli service install [--interval-hours 6] [--dry-run] [--json]
+papercast-cli service uninstall [--dry-run] [--json]
+papercast-cli service status [--json]
+```
+
+macOS LaunchAgent로 스케줄을 맡겨요(GUI가 없을 때의 기본, 5절). `--dry-run`은 만들 plist 내용과 실행할 명령만 출력하고 아무것도 등록하지 않아요. **실제 등록(`launchctl bootstrap`)은 사용자 승인 뒤에만** 해요(개발 중에는 쓰지 않음).
+
+## 5. 6시간 스케줄 (GUI 없을 때)
+
+- LaunchAgent `com.papercast.tick`(제안): 자주(예: **30분마다** + 로그인 때) `papercast-cli tick --if-due --trigger launchd --events jsonl`을 불러요. 로그는 `<home>/logs/launchd.log`.
+- 이유: launchd의 `StartInterval`은 Mac이 잠든 시간을 세지 않아서 6시간 간격 하나로는 놓치기 쉬워요. 자주 깨우고 **`--if-due`가 6시간을 지키게** 하면 잠자기 뒤 첫 호출에서 놓친 실행이 보충돼요([runner](runner.md) 2절).
+- 겹침 방지는 파일 잠금 하나. 데스크톱 앱이 스케줄을 맡게 되면 앱이 같은 CLI를 같은 잠금으로 불러서, **launchd는 `service uninstall`로 끄는** 구조예요([ADR 0009](../adr/0009-desktop-app-runs-worker.md)). 둘 다 켜져 있어도 잠금 때문에 한 번에 하나만 돌아요.
+
+## 6. 설정 `config.toml` (제안)
+
+```toml
+default_target = "review"        # add에서 --target 생략 시
+items_per_tick = 1
+tick_interval_hours = 6
+
+[engines.review]        # 단계: review, script_writer, script_expander, script_editor
+engine = "claude"       # claude | codex | fake(테스트용)
+model = ""              # 빈 값이면 CLI 기본 모델
+fallback = "codex"
+
+[engines.script_writer]
+engine = "codex"
+fallback = "claude"
+# script_expander, script_editor는 생략하면 script_writer와 같게
+
+[engine_limits]         # 남은 양 기준(%): 아래로 떨어지면 그 엔진으로 논문을 안 돌림
+claude_min_remaining_pct = 15
+codex_min_remaining_pct = 15
+
+[audio]
+backend = "qwen3"       # qwen3 | fake(테스트용)
+```
+
+- 한도 기본값은 사용자 규칙 "남은 사용량 15% 아래면 멈춤"(5시간·주간 어느 창이든)에 맞춰요([engines](engines.md) 2절의 20/10은 제안값이었음).
+- 설정 파일이 없어도 위 기본값으로 돌아요. 알 수 없는 키는 경고만.
+
+## 7. 구현 구조 (`worker/`)
+
+```
+worker/
+├── pyproject.toml           이름 papercast, 스크립트 papercast-cli = papercast.cli:main, 개발 의존성 ruff·pytest
+│                            (TTS 무거운 의존성은 extra `tts`로 분리)
+├── prompts/                 review.md, review_rules.md, script_writer.md, … (처음 값·비상용)
+├── src/papercast/
+│   ├── cli.py               argparse, 출력(JSON/글), 종료 코드, 서브명령 등록
+│   ├── paths.py config.py db.py lock.py events.py
+│   ├── queue.py resolver.py fetcher.py
+│   ├── engines/             base(어댑터 규약), claude, codex, fake, usage, select(폴백)
+│   ├── stages/              review.py script.py audio.py
+│   ├── tick.py              tick/run/stop
+│   └── service.py           launchd (P2)
+└── tests/                   가짜 엔진·가짜 TTS, 임시 home
+```
+
+- 테스트는 **실제 LLM·TTS를 부르지 않아요**: `engine = "fake"`, `audio.backend = "fake"`(작은 무음 파일). `uv run ruff check . && uv run pytest`가 완료 조건([AGENTS.md](../../AGENTS.md)).
+- `poc/`는 읽기만 하고, 대본·TTS 코드는 `worker/`로 **가져와** 정리해요(POC팀 폴더는 안 건드림).

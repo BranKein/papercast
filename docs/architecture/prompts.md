@@ -71,7 +71,7 @@ review_rules (틀)                        review (사용자 지침, 글만)
 2. 받은 것을 로컬 캐시에 저장: `data/prompts/<kind>/<version>.md` + `data/prompts/active.json`.
 3. **오프라인이거나 API가 실패하면** 캐시의 `active.json`을 그대로 써요. 하트비트에 "캐시 프롬프트 사용 중"을 표시해요.
 4. 캐시도 없으면(처음 설치) 저장소에 같이 들어 있는 **기본 프롬프트 파일**(`worker/prompts/`, 처음 내용은 POC팀의 `poc/prompts/`에서 가져옴)을 써요.
-5. 프롬프트 파일을 로컬에서 고쳐 올리는 CLI(제안): `papercast prompts pull`, `papercast prompts push <kind> <file> --note "…"`.
+5. 프롬프트 파일을 로컬에서 고쳐 올리는 CLI(제안): `papercast-cli prompts pull`, `papercast-cli prompts push <kind> <file> --note "…"`.
 
 ## 5. 고치는 화면
 

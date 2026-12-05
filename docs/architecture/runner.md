@@ -16,8 +16,8 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
     └── 잠자기 처리: 깨어나면 놓친 실행 확인, 실행 중엔 잠들기 막기
               │
               ▼ spawn
-        papercast worker (Python, 앱이 함께 설치)
-        papercast tick [--item <id> --until <stage>] --events jsonl
+        papercast-cli (Python, 앱이 함께 설치, 계약: cli.md)
+        papercast-cli tick | run --item <id> --until <stage>  (--events jsonl)
 ```
 
 - **일꾼은 Python 그대로**, 앱이 자식 프로세스로 띄워요. 2026-12-06 사용자 확정: Rust는 GUI에만, 파이프라인·일꾼은 Python([ADR 0001](../adr/0001-python-worker.md) 유지). TTS(Qwen3)·`notebooklm-py`가 Python이라 다시 짤 이유가 없어요.
@@ -68,10 +68,10 @@ NotebookLM 연결(로그인 쿠키 상태, `auth refresh`)과 TTS 엔진(로컬 
 | 방식 | 지위 | 쓰는 경우 | 겹침 방지 |
 |---|---|---|---|
 | **데스크톱 앱 서비스** | **기본** | 보통 | 잠금 파일 |
-| Claude Desktop 예약 작업 ("`papercast tick` 실행하고 요약해 줘") | 대안 | 앱 없이 Claude 앱에서 기록을 보고 싶을 때 | 잠금 파일, 하트비트의 `trigger` 값 |
-| launchd + `papercast tick` | 대안 | 창 없는 Mac(서버처럼), 앱을 아직 안 만든 1~3단계 | 같음 |
+| Claude Desktop 예약 작업 ("`papercast-cli tick` 실행하고 요약해 줘") | 대안 | 앱 없이 Claude 앱에서 기록을 보고 싶을 때 | 잠금 파일, 하트비트의 `trigger` 값 |
+| launchd + `papercast-cli tick` | 대안 | 창 없는 Mac(서버처럼), 앱을 아직 안 만든 1~3단계 | 같음 |
 
-- 셋 다 같은 `papercast tick`을 불러서 코드는 하나예요. 1~3단계(앱 전)에는 launchd나 예약 작업으로 시작하고, 4단계에 앱으로 옮겨요.
+- 셋 다 같은 `papercast-cli tick`을 불러서 코드는 하나예요. 1~3단계(앱 전)에는 launchd나 예약 작업으로 시작하고, 4단계에 앱으로 옮겨요.
 - 앱이 다른 트리거의 실행을 보면(잠금·하트비트의 `trigger`) "다른 곳에서 실행 중"으로 보여 주고 자기 스케줄을 건너뛰어요.
 - 하트비트는 누가 돌렸는지(`trigger: app|claude_desktop|launchd|manual`)를 같이 보내요.
 
