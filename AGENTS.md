@@ -45,7 +45,12 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 
 - 설명·대화·사용자용 문서는 **한국어**. 코드·식별자·커밋 키워드는 영어.
 - **커밋 메시지**: `- <keyword>: <message>` (예: `- feat: add queue claim endpoint`, `- docs: ...`). 키워드는 `feat`, `bug`, `refactor`, `chore`, `docs`, `test` 등.
-- 커밋 끝의 `Co-Authored-By` 줄은 넣어도 돼요. PR 설명에는 AI 표시 줄을 넣지 않아요.
+  - 메시지는 반드시 `- `(하이픈+공백)으로 시작하고, 그 뒤에 키워드와 콜론. 제목은 영어로 짧게, 필요하면 본문을 빈 줄 뒤에.
+  - 관련 Beads 이슈가 있으면 제목 끝에 붙여요: `- feat: add expander pass (pc-jcl.1)`.
+  - 한 커밋에는 한 가지 목적만. 여러 기능을 한 번에 커밋하지 않아요.
+- 커밋 끝의 `Co-Authored-By` 줄은 넣어도 돼요(예: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`). 안 넣어도 돼요.
+- **PR 설명에는 "Generated with Claude Code" 같은 AI 표시 줄을 넣지 않아요.**
+- 브랜치 전략은 아직 정하지 않았어요(다음 세션에서 정해 이 절에 적어요). 그 전까지는 `main` + 작업별 브랜치, 병합은 `--no-ff`.
 - 브랜치에서 일하고, `main`에는 리드가 검토 후 병합해요. 강제 push 금지. 원격 저장소는 아직 없어요.
 - 필요한 만큼만 코드를 써요(ponytail 플러그인 설치됨). 새 의존성은 꼭 필요할 때만.
 - 프롬프트(리뷰·랭킹·대본·NotebookLM 지시문)의 원본은 **백엔드**예요. 저장소의 `worker/prompts/`는 처음 값·비상용 기본값이에요([docs/architecture/prompts.md](docs/architecture/prompts.md)).
