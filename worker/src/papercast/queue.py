@@ -1,0 +1,288 @@
+import json
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+from sqlite3 import Connection, Row
+from tempfile import TemporaryDirectory
+
+from papercast import lock, paths, resolver
+
+STAGES = ("fetch", "review", "script", "audio")
+TARGETS = STAGES[1:]
+STATUSES = ("queued", "in_progress", "ready", "blocked", "failed")
+BLOCKED_STATES = ("waiting_quota", "needs_pdf")
+RETRY_STATES = ("failed", *BLOCKED_STATES)
+_FILES = {
+    "pdf": ("paper.pdf",),
+    "review": ("review.md",),
+    "script": ("script.md", "script.json"),
+    "audio": ("episode.m4a",),
+}
+
+
+class ItemNotFound(Exception):
+    def __init__(self, item_id: str):
+        super().__init__(f"item {item_id} does not exist")
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _stages(row: Row) -> dict:
+    stages = json.loads(row["stages"])
+    return {stage: stages.get(stage, {"state": "pending"}) for stage in STAGES}
+
+
+def item_status(target: str, stages: dict) -> str:
+    states = [
+        stages.get(stage, {}).get("state", "pending")
+        for stage in STAGES[: STAGES.index(target) + 1]
+    ]
+    if "running" in states:
+        return "in_progress"
+    if "failed" in states:
+        return "failed"
+    if any(state in BLOCKED_STATES for state in states):
+        return "blocked"
+    if all(state == "done" for state in states):
+        return "ready"
+    return "queued" if all(state == "pending" for state in states) else "in_progress"
+
+
+def status_counts(connection: Connection) -> dict[str, int]:
+    counts = dict.fromkeys(STATUSES, 0)
+    for row in connection.execute("SELECT target, stages FROM items"):
+        counts[item_status(row["target"], json.loads(row["stages"]))] += 1
+    return counts
+
+
+def get_row(connection: Connection, item_id: str) -> Row:
+    row = connection.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+    if row is None:
+        raise ItemNotFound(item_id)
+    return row
+
+
+def item_json(root: Path, row: Row) -> dict:
+    directory = paths.library_dir(root) / row["id"]
+    files = {}
+    for kind, filenames in _FILES.items():
+        files[kind] = next(
+            (
+                str(file.relative_to(root))
+                for name in filenames
+                if (file := directory / name).is_file()
+            ),
+            None,
+        )
+    stages = _stages(row)
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "source": {"kind": row["source_kind"], "ref": row["source_ref"]},
+        "target": row["target"],
+        "status": item_status(row["target"], stages),
+        "stages": stages,
+        "position": row["position"],
+        "tier": row["tier"],
+        "note": row["note"],
+        "files": files,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_items(
+    connection: Connection,
+    root: Path,
+    *,
+    status: str | None = None,
+    target: str | None = None,
+    limit: int | None = None,
+) -> tuple[list[dict], int]:
+    rows = [
+        row
+        for row in connection.execute("SELECT * FROM items ORDER BY tier, position, id")
+        if (target is None or row["target"] == target)
+        and (status is None or item_status(row["target"], _stages(row)) == status)
+    ]
+    return [item_json(root, row) for row in rows[:limit]], len(rows)
+
+
+def _writable_item_dir(root: Path, item_id: str) -> Path:
+    library = paths.library_dir(root)
+    directory = library / item_id
+    relative = directory.relative_to(library)
+    if (
+        not relative.parts
+        or ".." in relative.parts
+        or directory.resolve() != root.resolve() / library.name / relative
+    ):
+        raise ValueError("Invalid library item directory")
+    return directory
+
+
+def _copy_pdf(root: Path, item_id: str, source: Path) -> None:
+    directory = _writable_item_dir(root, item_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=directory) as temporary:
+        temp_path = Path(temporary) / "paper.pdf"
+        shutil.copyfile(source, temp_path)
+        temp_path.replace(directory / "paper.pdf")
+
+
+def add(
+    connection: Connection,
+    root: Path,
+    ref: str,
+    *,
+    target: str,
+    tier: int,
+    note: str | None,
+) -> tuple[dict, bool]:
+    kind, source_ref, item_id = resolver.resolve(ref)
+    stages = {stage: {"state": "pending"} for stage in STAGES}
+    if kind == "pdf":
+        stages["fetch"]["state"] = "done"
+    now = _now()
+    with connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO items (
+                id, source_kind, source_ref, target, tier, position,
+                note, stages, created_at, updated_at
+            ) VALUES (
+                ?, ?, ?, ?, ?,
+                (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE tier = ?),
+                ?, ?, ?, ?
+            ) ON CONFLICT(id) DO NOTHING
+            """,
+            (
+                item_id,
+                kind,
+                source_ref,
+                target,
+                tier,
+                tier,
+                note,
+                json.dumps(stages),
+                now,
+                now,
+            ),
+        )
+        created = cursor.rowcount == 1
+        row = get_row(connection, item_id)
+        if created and kind == "pdf":
+            _copy_pdf(root, item_id, Path(source_ref))
+        if TARGETS.index(target) > TARGETS.index(row["target"]):
+            row = _set_target(connection, row, target)
+        return item_json(root, row), created
+
+
+def move(
+    connection: Connection,
+    item_id: str,
+    *,
+    top: bool = False,
+    after: str | None = None,
+    tier: int | None = None,
+) -> Row:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = get_row(connection, item_id)
+        if after == item_id:
+            return row
+        if after is not None:
+            tier = get_row(connection, after)["tier"]
+        elif top:
+            tier = connection.execute("SELECT MIN(tier) FROM items").fetchone()[0]
+
+        peers = connection.execute(
+            "SELECT id, position FROM items WHERE tier = ? AND id != ? ORDER BY position, id",
+            (tier, item_id),
+        ).fetchall()
+        index = len(peers)
+        if top:
+            index = 0
+        elif after is not None:
+            index = next(i + 1 for i, peer in enumerate(peers) if peer["id"] == after)
+
+        before = peers[index - 1]["position"] if index else None
+        following = peers[index]["position"] if index < len(peers) else None
+        if before is None:
+            position = following - 1 if following is not None else 1.0
+        elif following is None:
+            position = before + 1
+        else:
+            position = before / 2 + following / 2
+
+        if (before is not None and position <= before) or (
+            following is not None and position >= following
+        ):
+            # Re-space the tier when repeated moves exhaust the float gap.
+            connection.executemany(
+                "UPDATE items SET position = ? WHERE id = ?",
+                ((2 * i, peer["id"]) for i, peer in enumerate(peers, start=1)),
+            )
+            position = 2 * index + 1
+
+        connection.execute(
+            "UPDATE items SET tier = ?, position = ?, updated_at = ? WHERE id = ?",
+            (tier, position, _now(), item_id),
+        )
+        return get_row(connection, item_id)
+
+
+def _set_target(connection: Connection, row: Row, target: str) -> Row:
+    if target == row["target"]:
+        return row
+    stages = _stages(row)
+    for stage in STAGES[STAGES.index(row["target"]) + 1 : STAGES.index(target) + 1]:
+        if stages[stage]["state"] in RETRY_STATES:
+            stages[stage] = {"state": "pending", "attempts": 0}
+    connection.execute(
+        "UPDATE items SET target = ?, stages = ?, updated_at = ? WHERE id = ?",
+        (target, json.dumps(stages), _now(), row["id"]),
+    )
+    return get_row(connection, row["id"])
+
+
+def set_target(connection: Connection, item_id: str, target: str) -> Row:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        return _set_target(connection, get_row(connection, item_id), target)
+
+
+def retry(connection: Connection, item_id: str, stage: str | None) -> Row:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = get_row(connection, item_id)
+        stages = _stages(row)
+        for name in (stage,) if stage is not None else STAGES:
+            if stages[name]["state"] in RETRY_STATES:
+                stages[name] = {"state": "pending", "attempts": 0}
+                connection.execute(
+                    "UPDATE items SET stages = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(stages), _now(), item_id),
+                )
+                return get_row(connection, item_id)
+        return row
+
+
+def remove(
+    connection: Connection, root: Path, item_id: str, *, delete_files: bool
+) -> bool:
+    get_row(connection, item_id)
+    # shortcut: The lock is worker-wide, narrow removal once runs track the active item in pc-dc9.7.
+    with lock.acquire(paths.lock_path(root), {}), connection:
+        connection.execute("BEGIN IMMEDIATE")
+        get_row(connection, item_id)
+        deleted = False
+        if delete_files:
+            directory = _writable_item_dir(root, item_id)
+            if directory.exists():
+                shutil.rmtree(directory)
+                deleted = True
+        connection.execute("DELETE FROM items WHERE id = ?", (item_id,))
+        return deleted
