@@ -425,6 +425,16 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d9-table select { width: 100%; }
 .d9-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; }
 .d9-list li { display: flex; align-items: center; gap: 6px; padding: 3px 5px 3px 9px; background: var(--side); border-radius: 8px; overflow-wrap: anywhere; }
+.d9-connection {
+  margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--bg); overflow-wrap: anywhere;
+}
+.d9-connection h3 { margin: 0; }
+.d9-connection p { margin: 4px 0 8px; }
+.d9-meter { width: min(120px, 100%); accent-color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .d9-connection .badge.running svg { animation: rotate 1.6s linear infinite; }
+}
 @media (max-width: 720px) {
   .d9-layout { grid-template-columns: minmax(0, 1fr); }
   .d9-nav { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); }
@@ -2329,6 +2339,77 @@ function d9Recommendations() {
     </section>`;
 }
 
+let d9ModelReceived = true;
+
+function d9Connections(state) {
+  const tools = [...DATA.engines, { id: 'tts', name: '로컬 TTS(Qwen3)' }];
+  const installs = {
+    claude: ['2.4.1', '/opt/homebrew/bin/claude'],
+    codex: ['0.92.0', '/opt/homebrew/bin/codex'],
+    tts: ['0.1.1', '~/.local/bin/qwen-tts']
+  };
+  return `${state === 'api-key-warning' ? `<div class="banner" role="alert">${icon('warning')}
+    ANTHROPIC_API_KEY가 설정돼 있어요. API 요금이 나갈 수 있어요. 지우고 다시 시작해 주세요</div>` : ''}
+    ${tools.map(({ id, name, usedPercent }) => {
+      const claude = id === 'claude';
+      const tts = id === 'tts';
+      const title = claude ? 'Claude Code' : name;
+      const missing = id === 'codex' && state === 'missing';
+      const signedOut = claude && state === 'signed-out';
+      const testing = claude && state === 'testing';
+      const failed = claude && state === 'test-failed';
+      const limited = claude && state === 'usage-limit';
+      const [version, path] = installs[id];
+      const percent = limited ? 100 : usedPercent;
+      const status = missing ? badge('찾지 못했어요', 'failed') :
+        signedOut ? badge('로그아웃됐어요', 'blocked') :
+        testing ? badge('테스트 중', 'running') :
+        failed ? badge('테스트 실패', 'failed') :
+        limited ? badge('한도 도달', 'blocked') : badge('연결됐어요', 'done');
+      return `<section class="d9-connection" aria-labelledby="d9-connection-${id}">
+        <div class="d9-inline"><h3 id="d9-connection-${id}">${title}</h3>
+          <span data-d9-connection-status role="status">${status}</span>
+        </div>
+        ${missing ? '' : `<p class="muted">${version} · <code>${path}</code></p>`}
+        ${tts ? `<p>모델 · ${d9ModelReceived ? '받았어요' : '아직 받지 않았어요'}</p>` : missing ? '' : `
+          <p>${signedOut ? '로그아웃됐어요. 터미널에서 <code>claude</code>로 로그인해 주세요' :
+            `로그인 · ${id}@example.test`}</p>
+          ${signedOut ? '' : `<div class="d9-inline">사용률 <progress class="d9-meter" max="100"
+            value="${percent}" aria-label="${title} 사용률"></progress> ${percent}%</div>`}`}
+        ${limited ? '<p>한도를 넘었어요. 다음 초기화 때까지 쉬어요<br>초기화 · 오늘 21:00</p>' : ''}
+        ${failed ? '<p>응답이 없어요. 경로를 확인해 주세요</p>' : ''}
+        <div class="d9-inline">
+          ${button(failed ? '다시 테스트' : '연결 테스트', { disabled: missing || signedOut || testing,
+            attributes: `data-d9-test="${title}"` })}
+          ${button('다시 찾기', { variant: missing ? 'primary' : 'secondary',
+            attributes: 'data-d9-find' })}
+          ${button('경로 지정', { variant: missing ? 'primary' : 'secondary',
+            attributes: 'data-d9-path' })}
+          ${tts ? button('모델 받기', { attributes: 'data-d9-section="model-download"' }) : ''}
+          <label hidden>실행 파일 경로 <input type="text" data-d9-path-input></label>
+        </div>
+      </section>`;
+    }).join('')}`;
+}
+
+function d9Audio(downloading) {
+  const previewBlocked = downloading || !d9ModelReceived;
+  return `<section class="d9-group"><h3>오디오 방식</h3><p>대본 + 로컬 TTS로 만들어요</p></section>
+    ${downloading ? `<section class="d9-group">
+      <div class="d9-inline"><span id="d9-model-progress">Qwen3 모델 받는 중 42%</span>
+        <progress class="d9-meter" value="42" max="100" aria-labelledby="d9-model-progress"></progress>
+        ${button('취소', { attributes: 'data-d9-section="audio" data-d9-cancel-download' })}
+      </div>
+      <p id="d9-preview-reason" class="muted">모델을 다 받으면 미리 들을 수 있어요.</p>
+    </section>` : previewBlocked ? '<p id="d9-preview-reason" class="muted">모델을 다 받으면 미리 들을 수 있어요.</p>' : ''}
+    ${['A', 'B'].map((voice, index) => `<div class="d9-group d9-inline">
+      <label>TTS 목소리 ${voice} <select>${d9Options(['지윤', '도현', '서연'], index ? '도현' : '지윤')}</select></label>
+      ${button('미리 듣기', { disabled: previewBlocked,
+        attributes: `data-d9-preview aria-label="목소리 ${voice} 미리 듣기"${previewBlocked ? ' aria-describedby="d9-preview-reason"' : ''}` })}
+    </div>`).join('')}
+    <div class="d9-group"><label>길이 목표 <select>${d9Options(['10분', '20분', '30분'], '20분')}</select></label></div>`;
+}
+
 SCREENS.D9 = {
   render(ctx) {
     const state = ctx.state.id;
@@ -2337,7 +2418,8 @@ SCREENS.D9 = {
     const reason = ctx.global.sessionExpired ? '다시 로그인하면 바꿀 수 있어요' :
       ctx.global.offline ? '오프라인이라 설정을 바꿀 수 없어요' : '';
     const content = {
-      general: d9General, engines: () => d9Engines(warning), recommendations: d9Recommendations
+      general: d9General, engines: () => d9Engines(warning), recommendations: d9Recommendations,
+      connections: () => d9Connections(state), audio: () => d9Audio(state === 'model-download')
     };
     return `<div class="d9"><h1>설정</h1>
       ${reason ? `<div class="banner" role="status">${icon('warning')}${reason}</div>` : ''}
@@ -2359,6 +2441,11 @@ SCREENS.D9 = {
   },
   after() {
     const screen = viewport.querySelector('.d9');
+    function connectionFeedback(message) {
+      viewport.insertAdjacentHTML('beforeend', toast(message));
+      const feedback = viewport.lastElementChild;
+      setTimeout(() => feedback.remove(), 2200);
+    }
     function updateEngine(stage, engine) {
       stage.querySelector('[data-d9-engine]').value = engine;
       stage.querySelector('[data-d9-model]').innerHTML = d9Options(d9Models[engine]);
@@ -2376,10 +2463,51 @@ SCREENS.D9 = {
       const trigger = target.closest('button');
       if (!trigger) return;
       const { d9Section, d9Preset } = trigger.dataset;
+      if (trigger.hasAttribute('data-d9-cancel-download')) d9ModelReceived = false;
       if (d9Section) {
         app.state = d9Section;
         app.sub = '';
         writeHash();
+      }
+      if (trigger.hasAttribute('data-d9-preview')) {
+        const label = trigger.getAttribute('aria-label');
+        trigger.disabled = true;
+        trigger.textContent = '재생 중…';
+        trigger.setAttribute('aria-label', `${label}, 재생 중`);
+        setTimeout(() => {
+          trigger.textContent = '미리 듣기';
+          trigger.setAttribute('aria-label', label);
+          trigger.disabled = false;
+        }, 900);
+      }
+      if (trigger.hasAttribute('data-d9-path')) {
+        const input = trigger.closest('.d9-connection').querySelector('[data-d9-path-input]');
+        input.closest('label').hidden = false;
+        input.focus();
+      }
+      if (trigger.hasAttribute('data-d9-find')) {
+        const card = trigger.closest('.d9-connection');
+        if (app.state === 'missing' && card.id === 'd9-connection-codex') {
+          app.state = 'connections';
+          writeHash();
+        }
+        connectionFeedback(`${card.querySelector('h3').textContent} 설치 경로를 확인했어요`);
+      }
+      if (trigger.hasAttribute('data-d9-test')) {
+        const status = trigger.closest('.d9-connection').querySelector('[data-d9-connection-status]');
+        const previous = status.innerHTML;
+        trigger.disabled = true;
+        status.innerHTML = badge('테스트 중', 'running');
+        setTimeout(() => {
+          status.innerHTML = trigger.textContent === '다시 테스트' ? badge('연결됐어요', 'done') : previous;
+          trigger.disabled = false;
+          if (!screen.isConnected) return;
+          if (trigger.textContent === '다시 테스트') {
+            app.state = 'connections';
+            writeHash();
+          }
+          connectionFeedback(`${trigger.dataset.d9Test} 연결을 확인했어요`);
+        }, 900);
       }
       if (d9Preset) screen.querySelectorAll('[data-d9-stage]').forEach((stage, index) => {
         const engine = d9Preset === 'mixed' ? (index === 0 || index === 4 ? 'Claude' : 'Codex') : d9Preset;
