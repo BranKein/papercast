@@ -1,0 +1,18 @@
+[project]
+name = "papercast"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+tts = []
+
+[project.scripts]
+papercast-cli = "papercast.cli:main"
+
+[dependency-groups]
+dev = ["ruff", "pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
