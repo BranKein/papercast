@@ -203,7 +203,6 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .queue-menu .button + .button { margin-top: 4px; }
 .queue-footer { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; color: var(--text-2); font-size: 12px; }
 .queue-empty { padding: 8px 3px; }
-.surface.phone { max-width: 420px; }
 .placeholder { display: grid; gap: 8px; padding-block: 12px; }
 .muted { color: var(--text-2); }
 .kit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
@@ -501,6 +500,63 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d10-menu .button { width: 100%; text-align: left; border: 0; }
 .d10-menu .button:hover:not(:disabled) { background: var(--selection); }
 .d10-menu .d10-quit { margin-top: 4px; border-top: 1px solid var(--line); }
+/* ==== SCREEN: M-SHELL ==== */
+#viewport:has(> .phone) { display: grid; place-items: center; background: var(--rail); }
+.surface.phone {
+  display: flex; flex-direction: column; gap: 0; padding: 0;
+  width: min(392px, calc(100% - 12px)); max-width: none;
+  height: min(846px, calc(100dvh - 48px)); min-height: 300px;
+  border: 1px solid var(--off); border-radius: 30px; overflow: hidden; background: var(--bg);
+  font-size: 16px;
+}
+.phone-status, .phone-tabs, .phone-mini, .phone-home { flex-shrink: 0; background: var(--bar); }
+.phone-status { display: flex; justify-content: space-between; padding: 10px 22px 6px; font-size: 13px; font-weight: 700; }
+.phone-main { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px 22px; }
+.phone-main > * + * { margin-top: 14px; }
+.phone-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.phone-tabs .button {
+  display: grid; justify-items: center; align-content: center; gap: 2px;
+  border: 0; background: transparent; color: var(--text-2); font-size: 12px;
+  min-height: 54px; padding-inline: 0;
+}
+.phone-tabs .button[aria-current="page"] { color: var(--accent); font-weight: 700; background: var(--selection); }
+.phone-tabs svg { width: 20px; height: 20px; }
+.phone-home { display: grid; place-items: center; height: 17px; }
+.phone-home::after { content: ""; width: 104px; height: 4px; border-radius: 4px; background: var(--text); }
+.phone :is(.button, select, summary, input[type="range"]) { min-height: 44px; }
+.phone .button { min-width: 44px; }
+.phone-mini { border-top: 1px solid var(--line); padding: 4px 10px; }
+.phone-mini .button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.phone-mini, .phone-controls, .phone-row { display: flex; align-items: center; gap: 8px; }
+.phone .banner { font-size: 14px; }
+/* ==== SCREEN: M1–M3 ==== */
+.phone-continue { background: var(--side); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.phone-continue > * + *, .phone-player > * + * { margin-top: 8px; }
+.phone h2 { font-size: 20px; }
+.phone-list { list-style: none; padding: 0; margin: 6px 0 0; }
+.phone-list > li { border-top: 1px solid var(--line); padding-block: 8px; }
+.phone-row { justify-content: space-between; }
+.phone-row > :first-child { min-width: 0; }
+.phone-row small, .phone-time { display: block; color: var(--text-2); font-size: 13px; }
+.phone-row .badge { flex-shrink: 0; font-size: 13px; }
+.phone-row .button, .phone-queue .button { flex-shrink: 0; font-size: 13px; }
+.phone .phone-link.button { font-size: 16px; border: 0; padding-inline: 0; background: transparent; text-align: left; overflow-wrap: anywhere; }
+.phone progress, .phone input[type="range"] { display: block; width: 100%; margin-inline: 0; }
+.phone-time { display: flex; justify-content: space-between; }
+.phone-controls { flex-wrap: wrap; }
+.phone-player .phone-controls button { min-width: 44px; }
+.phone [aria-pressed="true"], .phone [aria-current="true"] { background: var(--selection); }
+.phone-script { list-style: none; padding: 0; }
+.phone-script .button { width: 100%; text-align: left; border-color: transparent; }
+.phone-script small { color: var(--text-2); margin-right: 8px; }
+.phone-queue summary { align-content: center; font-weight: 700; }
+.phone-queue details { border-top: 1px solid var(--line); }
+.phone-queue .phone-controls { margin-top: 6px; justify-content: flex-end; }
+.phone-queue .phone-row { justify-content: flex-start; align-items: flex-start; }
+.phone-queue .order-badge { flex-shrink: 0; font-size: 13px; }
+@media (prefers-reduced-motion: no-preference) {
+  .phone-buffering svg { animation: rotate 1.6s linear infinite; }
+}
 </style>
 </head>
 <body>
@@ -961,7 +1017,7 @@ function render() {
   const ctx = { app, screen, state, global, data: DATA };
   const view = SCREENS[screen.id];
   document.documentElement.dataset.theme = app.theme;
-  ctx.notices = `${global.offline ? `<div class="banner" role="status">${icon('warning')}오프라인 — 마지막 동기화 ${ago(DATA.devices[1].lastSeen)}</div>` : ''}
+  ctx.notices = `${global.offline ? `<div class="banner" role="status">${icon('warning')}오프라인 — 마지막 동기화 ${screen.kind === 'phone' ? clock.format(new Date(DATA.devices[1].lastSeen)) : ago(DATA.devices[1].lastSeen)}</div>` : ''}
     ${global.sessionExpired ? `<div class="banner" role="status">${icon('warning')}세션이 만료됐어요. 다시 로그인해 주세요.</div>` : ''}
     ${global.loading ? skeleton() : ''}
     ${state.id === 'error' ? `<div class="banner" role="status">${icon('warning')}이 영역을 불러오지 못했어요.
@@ -973,13 +1029,20 @@ function render() {
   const content = (libraryContext ? SCREENS.D5.render(libraryContext) : '') + view.render(ctx);
   const desktop = ['desktop', 'overlay'].includes(screen.kind) || screen.id === '_kit';
   viewport.innerHTML = `<section class="surface ${desktop ? 'desktop' : screen.kind}" aria-label="${screen.name}">
-    ${desktop ? shell(libraryContext ?? ctx, content) : ctx.notices + content}
+    ${desktop ? shell(libraryContext ?? ctx, content) : screen.kind === 'phone'
+      ? phoneShell(ctx, content, ({ M2: 'M1', M6: 'M4' })[screen.id] ?? screen.id)
+      : ctx.notices + content}
   </section>`;
   const search = control('shell-search');
   if (search) search.value = shellState.search;
   positionActivity();
   syncDock(screen);
   if (libraryContext) SCREENS.D5.after(libraryContext);
+  const pause = viewport.querySelector('[data-phone-pause]');
+  if (pause) pause.onclick = () => {
+    phonePlaying = '';
+    refreshPhone('.phone-tabs [aria-current="page"]');
+  };
   view.after?.(ctx);
 }
 
@@ -3048,6 +3111,270 @@ SCREENS.D13 = {
       : `<div class="paper-notification" role="status">${header}${content}</div>`;
   }
 };
+
+// ==== SHELL: PHONE ====
+const phoneIcons = {
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  queue: '<path d="M8 6h13M8 12h13M8 18h13M3 6h1m-1 6h1m-1 6h1"/>',
+  wifi: '<path d="M3 8a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 4a5 5 0 0 1 6 0m-3 4h.01"/>',
+  battery: '<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M23 10v4M5 10h12v4H5z" fill="currentColor"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>'
+};
+Object.assign(icons, phoneIcons);
+
+const phoneTabs = [
+  ['M1', '듣기', 'play'], ['M3', '큐', 'queue'], ['M4', '추천', 'library'],
+  ['M5', '상태', 'current'], ['M7', '다운로드', 'download']
+];
+const phonePlayback = new Map();
+let phonePlaying = '';
+const phoneDownloads = new Set();
+const phoneEpisode = id => DATA.episodes.find(episode => episode.id === id) ?? DATA.episodes[0];
+const phonePaper = item => DATA.papers.find(paper => paper.id === item.paperId);
+
+function phoneShell(ctx, mainHtml, activeTab) {
+  const playing = phonePlaying && phoneEpisode(phonePlaying);
+  return `<div class="phone-status" aria-hidden="true"><span>17:00</span><span>${icon('wifi')} ${icon('battery')}</span></div>
+    <main class="phone-main" id="phone-main">${ctx.notices}${ctx.global.loading ? '' : mainHtml}</main>
+    ${playing && ctx.screen.id !== 'M2' ? `<div class="phone-mini">
+      ${button(phonePaper(playing).title, { attributes: `data-route="M2" data-sub="${playing.id}"` })}
+      ${button(icon('pause'), { attributes: 'aria-label="일시 정지" data-phone-pause' })}
+    </div>` : ''}
+    <nav class="phone-tabs" aria-label="iPhone 탭">${phoneTabs.map(([id, label, glyph]) =>
+      button(`${icon(glyph)}<span>${label}</span>`, {
+        attributes: `data-route="${id}" ${id === activeTab ? 'aria-current="page"' : ''}`
+      })).join('')}</nav><div class="phone-home" aria-hidden="true"></div>`;
+}
+
+function refreshPhone(selector) {
+  const scroll = control('phone-main').scrollTop;
+  render();
+  control('phone-main').scrollTop = scroll;
+  if (selector) viewport.querySelector(selector)?.focus({ preventScroll: true });
+}
+
+// ==== SCREEN: M1–M3 ====
+SCREENS.M1 = {
+  render(ctx) {
+    const episode = phoneEpisode();
+    const position = phonePlayback.get(episode.id) ?? episode.positionSeconds;
+    const locked = ctx.global.offline || ctx.global.sessionExpired;
+    const state = ctx.state.id;
+    if (state === 'empty') return '<h1>듣기</h1><p class="muted">아직 에피소드가 없어요. Mac에서 논문을 넣으면 여기에 나타나요</p>';
+    return `<h1>듣기</h1><section class="phone-continue">
+      <h2>이어 듣기</h2><p>${phonePaper(episode).title}</p>
+      <progress aria-label="들은 분량" value="${position}" max="${episode.durationSeconds}"></progress>
+      <div class="phone-row"><small>${playbackTime(episode.durationSeconds - position)} 남음</small>
+        ${button(`${icon('play')} 재생`, { variant: 'primary', attributes: `data-phone-start="${episode.id}"` })}</div>
+    </section>
+    <section><h2>새 에피소드</h2><ul class="phone-list">${DATA.episodes.slice(0, 4).map((entry, index) => {
+      const downloaded = phoneDownloads.has(entry.id) || state === 'downloaded';
+      return `<li class="phone-row"><div>
+        ${button(phonePaper(entry).title, { variant: 'phone-link', attributes: `data-phone-open="${entry.id}"` })}
+        <small>${playbackTime(entry.durationSeconds)}</small></div>
+        ${downloaded ? badge('받음', 'done') : state === 'downloading' && index === 0
+          ? badge('받는 중 62%', 'running') : button(`${icon('download')} 받기`, {
+            disabled: locked, attributes: `data-phone-download="${entry.id}"`
+          })}</li>`;
+    }).join('')}</ul></section>`;
+  },
+  after(ctx) {
+    control('phone-main').onclick = ({ target }) => {
+      const action = target.closest('button')?.dataset;
+      if (!action) return;
+      const id = action.phoneStart || action.phoneOpen;
+      if (id) {
+        if (ctx.state.id === 'downloaded') phoneDownloads.add(id);
+        if (action.phoneStart && (!ctx.global.offline || phoneDownloads.has(id))) phonePlaying = id;
+        if (ctx.global.offline) {
+          Object.assign(ctx.app, { screen: 'M2', state: phoneDownloads.has(id) ? 'offline' : 'offline-not-downloaded', sub: id });
+          writeHash();
+        } else navigate('M2', id);
+      }
+      if (action.phoneDownload) {
+        phoneDownloads.add(action.phoneDownload);
+        refreshPhone(`[data-phone-open="${action.phoneDownload}"]`);
+      }
+    };
+  }
+};
+
+const phonePlayerSettings = { tab: 'script', speed: '1', ratings: new Map() };
+SCREENS.M2 = {
+  render(ctx) {
+    const episode = phoneEpisode(ctx.app.sub);
+    const paper = phonePaper(episode);
+    const position = phonePlayback.get(episode.id) ?? episode.positionSeconds;
+    const downloaded = phoneDownloads.has(episode.id);
+    const offline = ctx.state.id === 'offline-not-downloaded' || ctx.global.offline;
+    const blocked = offline && !downloaded;
+    const buffering = ctx.state.id === 'buffering' && !blocked;
+    const expired = ctx.state.id === 'url-expired' && !blocked;
+    const playing = !blocked && (phonePlaying === episode.id || expired && !phonePlaying && !phonePlayback.has(episode.id));
+    const settings = phonePlayerSettings;
+    const current = Math.min(episodeScript.length - 1, Math.floor(position / episode.durationSeconds * episodeScript.length));
+    return `<article class="phone-player">
+      ${button('듣기로', { attributes: 'data-route="M1"' })}
+      <h1>${paper.title}</h1>
+      <div class="phone-row">${badge(downloaded ? '받은 파일' : '스트리밍', downloaded ? 'done' : 'todo', downloaded ? 'done' : 'link')}
+        ${button(downloaded ? '받음' : `${icon('download')} 받기`, {
+          disabled: downloaded || offline || ctx.global.sessionExpired, attributes: 'data-phone-save'
+        })}</div>
+      ${expired ? '<p role="status">주소가 만료돼서 다시 받아 이어 재생해요</p>' : ''}
+      ${blocked ? '<p role="status">연결되면 들을 수 있어요</p>' : ''}
+      <input id="phone-seek" type="range" min="0" max="${episode.durationSeconds}" value="${position}"
+        aria-label="재생 위치" aria-valuetext="${playbackTime(position)}" ${blocked ? 'disabled' : ''}>
+      <p class="phone-time"><output id="phone-position">${playbackTime(position)}</output>
+        ${buffering ? `<span class="phone-buffering" role="status">${icon('running')} 불러오는 중…</span>` : ''}
+        <span>${playbackTime(episode.durationSeconds)}</span></p>
+      <div class="phone-controls">
+        ${button('−15초', { disabled: blocked, attributes: 'data-phone-skip="-15" aria-label="15초 되감기"' })}
+        ${button(playing ? `${icon('pause')} 일시 정지` : `${icon('play')} 재생`, {
+          variant: 'primary', disabled: blocked, attributes: `data-phone-play aria-pressed="${playing}"`
+        })}
+        ${button('+15초', { disabled: blocked, attributes: 'data-phone-skip="15" aria-label="15초 빨리 감기"' })}
+        <select id="phone-speed" aria-label="배속" ${blocked ? 'disabled' : ''}>${[0.75, 1, 1.25, 1.5, 2].map(speed =>
+          `<option value="${speed}" ${String(speed) === settings.speed ? 'selected' : ''}>${speed}×</option>`).join('')}</select>
+      </div>
+      <div class="phone-controls" role="group" aria-label="에피소드 내용">${[['script', '대본'], ['review', '리뷰'], ['info', '정보']].map(([tab, label]) =>
+        button(label, { attributes: `data-phone-tab="${tab}" aria-pressed="${settings.tab === tab}"` })).join('')}</div>
+      ${settings.tab === 'script' ? `<ol class="phone-script">${episodeScript.map((line, index) => {
+        const seconds = Math.ceil(index * episode.durationSeconds / episodeScript.length);
+        return `<li>${button(`<small>${playbackTime(seconds)}</small>${line}`, {
+          disabled: blocked, attributes: `data-phone-line="${seconds}" aria-current="${index === current}"`
+        })}</li>`;
+      }).join('')}</ol>` : settings.tab === 'review' ? reviewSections[0][1]
+        : `<p>Claude · 로컬 TTS</p><p>만든 시각 ${ago(episode.createdAt)}</p>`}
+      <div class="phone-controls" role="group" aria-label="평점">${[['like', '좋아요'], ['dislike', '아쉬워요']].map(([rating, label]) =>
+        button(`${icon(rating)} ${label}`, { attributes: `data-phone-rating="${rating}" aria-pressed="${settings.ratings.get(episode.id) === rating}"` })).join('')}</div>
+    </article>`;
+  },
+  after(ctx) {
+    const panel = viewport.querySelector('.phone-player');
+    if (!panel) return;
+    const episode = phoneEpisode(ctx.app.sub);
+    const seek = control('phone-seek');
+    const settings = phonePlayerSettings;
+    const play = panel.querySelector('[data-phone-play]');
+    if (play.getAttribute('aria-pressed') === 'true') phonePlaying = episode.id;
+    else if (play.disabled && phonePlaying === episode.id) phonePlaying = '';
+    function setPosition(value) {
+      seek.value = value;
+      const seconds = Number(seek.value);
+      phonePlayback.set(episode.id, seconds);
+      const time = playbackTime(seconds);
+      seek.setAttribute('aria-valuetext', time);
+      control('phone-position').value = time;
+      const lines = [...panel.querySelectorAll('[data-phone-line]')];
+      const current = lines.findLast(line => Number(line.dataset.phoneLine) <= seconds);
+      lines.forEach(line => line.setAttribute('aria-current', String(line === current)));
+    }
+    seek.oninput = () => setPosition(seek.value);
+    control('phone-speed').onchange = ({ target }) => { settings.speed = target.value; };
+    panel.onclick = ({ target }) => {
+      const pressed = target.closest('button');
+      if (!pressed) return;
+      const { phoneSkip, phoneLine, phoneTab, phoneRating } = pressed.dataset;
+      if (phoneSkip) setPosition(Number(seek.value) + Number(phoneSkip));
+      if (phoneLine) setPosition(phoneLine);
+      if (phoneTab) {
+        settings.tab = phoneTab;
+        refreshPhone(`[data-phone-tab="${phoneTab}"]`);
+      }
+      if (phoneRating) {
+        settings.ratings.set(episode.id, settings.ratings.get(episode.id) === phoneRating ? '' : phoneRating);
+        refreshPhone(`[data-phone-rating="${phoneRating}"]`);
+      }
+      if (pressed.hasAttribute('data-phone-play')) {
+        phonePlaying = phonePlaying === episode.id ? '' : episode.id;
+        phonePlayback.set(episode.id, Number(seek.value));
+        refreshPhone('[data-phone-play]');
+      }
+      if (pressed.hasAttribute('data-phone-save')) {
+        phoneDownloads.add(episode.id);
+        refreshPhone('[data-phone-play]');
+      }
+    };
+  }
+};
+
+const phoneQueue = DATA.queue.map(item => ({ ...item, stages: { ...item.stages } }));
+const phoneQueueGroups = [
+  ['running', '지금 하는 중'], ['next', '다음'], ['blocked', '기다림'],
+  ['failed', '실패'], ['done', '방금 끝남']
+];
+
+SCREENS.M3 = {
+  render(ctx) {
+    const locked = ctx.global.offline || ctx.global.sessionExpired;
+    return `<h1>큐</h1><div class="phone-queue">${phoneQueueGroups.map(([group, label]) => {
+      const entries = phoneQueue.filter(item => item.group === group);
+      return `<details data-phone-group="${group}" ${['running', 'next'].includes(group) ? 'open' : ''}>
+        <summary>${label} <small class="muted">${entries.length}편</small></summary>
+        <ul class="phone-list">${entries.map((item, index) => `<li data-phone-item="${item.id}">
+          <div class="phone-row">${orderBadge(phoneQueue.indexOf(item) + 1)}
+            <div><strong>${phonePaper(item).title}</strong>
+              <small>${GOALS[item.goal]} · ${label}</small>${stageDots(item)}</div></div>
+          ${group === 'done' ? '' : `<div class="phone-controls">
+            <select data-phone-goal aria-label="목표 바꾸기" ${locked ? 'disabled' : ''}>
+              ${Object.entries(GOALS).map(([goal, name]) => `<option value="${goal}" ${goal === item.goal ? 'selected' : ''}>${name}</option>`).join('')}
+            </select>
+            ${button('지금 바로', { disabled: locked || group === 'running', attributes: 'data-phone-queue="run"' })}
+            ${button('빼기', { disabled: locked, attributes: 'data-phone-queue="remove"' })}
+            ${group === 'next' ? [-1, 1].map(offset => button(icon(offset < 0 ? 'up' : 'down'), {
+              disabled: locked || !entries[index + offset],
+              attributes: `data-phone-queue="${offset}" aria-label="${offset < 0 ? '위로' : '아래로'} 옮기기"`
+            })).join('') : ''}
+          </div>`}</li>`).join('')}</ul></details>`;
+    }).join('')}</div>`;
+  },
+  after() {
+    const panel = viewport.querySelector('.phone-queue');
+    if (!panel) return;
+    panel.onchange = ({ target }) => {
+      const item = phoneQueue.find(entry => entry.id === target.closest('[data-phone-item]').dataset.phoneItem);
+      item.goal = target.value;
+      const cutoff = Object.keys(STAGES).indexOf(item.goal);
+      Object.keys(STAGES).forEach((stage, index) => {
+        if (index > cutoff) item.stages[stage] = 'skip';
+        else if (item.stages[stage] === 'skip') item.stages[stage] = 'todo';
+      });
+      refreshPhoneQueue(`[data-phone-item="${item.id}"] select`);
+    };
+    panel.onclick = ({ target }) => {
+      const action = target.closest('[data-phone-queue]')?.dataset.phoneQueue;
+      if (!action) return;
+      const row = target.closest('[data-phone-item]');
+      const index = phoneQueue.findIndex(item => item.id === row.dataset.phoneItem);
+      const item = phoneQueue[index];
+      let focus = `[data-phone-item="${item.id}"] select`;
+      if (action === 'remove') {
+        phoneQueue.splice(index, 1);
+        focus = `[data-phone-group="${item.group}"] summary`;
+      } else if (action === 'run') {
+        const stage = Object.keys(STAGES).find(key => !['done', 'skip'].includes(item.stages[key]));
+        item.group = stage ? 'running' : 'done';
+        if (stage) item.stages[stage] = 'running';
+        focus = `[data-phone-group="${item.group}"] summary`;
+      } else {
+        const members = phoneQueue.filter(entry => entry.group === item.group);
+        const other = phoneQueue.indexOf(members[members.indexOf(item) + Number(action)]);
+        [phoneQueue[index], phoneQueue[other]] = [phoneQueue[other], phoneQueue[index]];
+      }
+      refreshPhoneQueue(focus);
+    };
+  }
+};
+
+function refreshPhoneQueue(focus) {
+  const scroll = control('phone-main').scrollTop;
+  const open = new Set([...viewport.querySelectorAll('[data-phone-group][open]')].map(group => group.dataset.phoneGroup));
+  render();
+  viewport.querySelectorAll('[data-phone-group]').forEach(group => { group.open = open.has(group.dataset.phoneGroup); });
+  control('phone-main').scrollTop = scroll;
+  viewport.querySelector(focus)?.focus();
+}
 
 // ==== SCREEN: _kit ====
 SCREENS._kit = {
