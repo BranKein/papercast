@@ -17,3 +17,10 @@ __pycache__/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+# Claude worktrees and Impeccable caches
+.claude/worktrees/
+**/.impeccable/hook.cache.json
+**/.impeccable/hook.pending.json
+**/.impeccable/*.png
+**/.impeccable/review/
+**/.impeccable/questions/

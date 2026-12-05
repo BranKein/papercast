@@ -38,3 +38,5 @@
 | 2026-12-06 | 지금은 **Pro 사용자 한 명** 기준으로 개발·테스트, 등급 한도 적용과 관리 도구는 자리만 잡고 배포 때 구현 | [membership](membership.md) 5절 |
 | 2026-12-06 | 하루 편수 한도는 **오디오(에피소드) 업로드에만**. 리뷰만·대본까지만인 논문은 세지 않음 | [membership](membership.md) 2절, [scheduling](../ops/scheduling.md) 2절 |
 | 2026-12-06 | 운영자 회원 관리 도구는 **별도 관리 웹**(운영자 전용, 관리자 역할 + 감사 로그). CLI는 만들지 않음 | [membership](membership.md) 4절, [ADR 0014](../adr/0014-open-signup-and-tiers.md) |
+| 2026-12-06 | 화면 디자인은 **Impeccable** 스킬을 써서 AI풍 디자인을 피함. Claude·Codex 둘 다 프로젝트 범위로 설치, 텔레메트리 끔 | [AGENTS.md](../../AGENTS.md) "화면 디자인" |
+| 2026-12-06 | Codex에게 맡길 수 있는 일은 Codex에게 맡김(구현, 프로토타입, 대본 생성, 리뷰·검증 라운드). Claude는 앱 도구가 필요한 일만 | [AGENTS.md](../../AGENTS.md) "Team Harness" |

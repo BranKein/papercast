@@ -72,11 +72,19 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 - 문서를 옮기거나 이름을 바꾸면 상대 링크와 `README.md` 색인을 같이 고쳐요.
 - 기획·명세 변경은 기획팀을 거쳐요.
 
+## 화면 디자인 (Impeccable, 2026-12-06)
+
+화면(HTML 프로토타입, 관리 웹, 데스크톱 GPUI, Flutter 앱)을 만들거나 고칠 때는 **Impeccable** 디자인 스킬을 써요. AI풍 디자인(보라 그라데이션, 유리 카드, 판에 박힌 배치, 기본 글꼴)을 피하는 게 목적이에요.
+- 설치 위치: Claude Code는 `.claude/skills/impeccable`, Codex는 `.agents/skills/impeccable`(둘 다 커밋됨). Claude는 `/impeccable …`, Codex는 `$impeccable …`.
+- 디자인 맥락은 `/impeccable init`(Codex는 `$impeccable init`)이 만드는 `PRODUCT.md`에 둬요. 화면 작업 전에 먼저 읽어요. Flutter·iOS 화면은 `PRODUCT.md`의 `## Platform`을 맞춰요.
+- 편집 후 자동 디자인 검사 훅: Codex는 `.codex/hooks.json`(커밋됨, Codex에서 `/hooks`로 한 번 승인 필요), Claude는 `.claude/settings.local.json`(커밋 안 됨, 이 Mac에만). 훅은 HTML·CSS에만 동작해요.
+- 텔레메트리는 꺼 둠(`~/.impeccable/config.json`). 켜면 새 디자인 때 카탈로그 방향을 받아 와요.
+
 ## Team Harness
 
 여러 세션으로 일할 때는 사용자 전역 지침(`~/.claude/CLAUDE.md`)의 **Team Harness** 절을 따라요.
 - 매니저 1명 + 분야별 리드(기획·디자인·개발·검증 등, 필요할 때만 만듦) + 이슈별 워크트리 서브세션.
-- 리드는 Claude, 구현은 기본으로 Codex(`/codex:rescue`). Codex 브리프에는 7항목(이슈·목표, 파일 경로, 따를 패턴 file:line, 건드리면 안 되는 것, 완료 명령, 커밋 규칙, 막히면 멈추고 보고)을 꼭 넣어요.
+- 리드는 Claude, 구현은 기본으로 Codex(`/codex:rescue`). **Codex에게 맡길 수 있는 일(구현, 프로토타입, 대본 생성, 리뷰·검증 라운드)은 Codex에게 맡겨요**(사용자 요청 2026-12-06). Claude 세션은 앱 도구가 필요한 일(세션 관리, 브라우저, 시뮬레이터, Figma 등)이나 Codex가 실패한 일만. Codex 브리프에는 7항목(이슈·목표, 파일 경로, 따를 패턴 file:line, 건드리면 안 되는 것, 완료 명령, 커밋 규칙, 막히면 멈추고 보고)을 꼭 넣어요.
 - 리드는 자기 워크트리에 `TEAM_STATUS.md`(커밋하지 않음)를 두고, 매니저는 `MANAGER_NOTES.md`(커밋하지 않음)를 둬요.
 - 사용자 결정이 필요하면 바로 질문 카드로, 한 카드에 한 질문, 내용을 말로 설명해요.
 
