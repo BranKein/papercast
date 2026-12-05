@@ -14,11 +14,15 @@
 | Worker | `WORKER#<id>` / `HEARTBEAT` | `last_seen_at`, 일꾼 버전, 마지막 tick 결과, 다음 tick 예정 시각, 쿼터 상태(NotebookLM·Claude) |
 | Alert | `ALERT#<kind>` / `<open_at>` | 워치독 알림 종류, 처음 보낸 시각, 마지막 보낸 시각, 해결 시각 (중복 방지용, [watchdog](../ops/watchdog.md)) |
 | Device | `USER#<id>` / `DEVICE#<id>` | (나중) 앱 푸시 토큰, 플랫폼 |
-| Settings | `USER#<id>` / `SETTINGS` | 키워드, arXiv 카테고리, 주기, 하루 편수, 기본 오디오 방식, 조용한 시간, 워치독 켜기·끄기 |
+| Prompt (버전) | `PROMPT#<kind>` / `V#<0007>` | 본문(템플릿), `sha256`, 메모, 만든 곳(desktop/iphone/cli/seed), 만든 시각, 이전 버전 번호 |
+| Prompt (현재) | `PROMPT#<kind>` / `ACTIVE` | 현재 버전 번호, 바꾼 시각 (되돌리기 = 이 값만 바꿈). 지정 버전(pin)은 Settings에 |
+
+Episode·Job에는 `made_with`(쓴 프롬프트 버전, 모델, 오디오 엔진·목소리)와, 다시 만들기 요청이면 `prompt_overrides`가 붙어요. 자세히는 [prompts](prompts.md).
+| Settings | `USER#<id>` / `SETTINGS` | 키워드, arXiv 카테고리, 주기, 하루 편수, 기본 오디오 방식, 조용한 시간, 워치독 켜기·끄기, 프롬프트 지정 버전(`prompt_pins`) |
 
 연구 노트(`research/`)는 개인 연구 내용이라 **클라우드에 올리지 않고** Mac에만 둬요. 클라우드에는 거기서 나온 검색 키워드만 올라가요.
 
-S3 키: `papers/<key>/paper.pdf`, `episodes/<id>/{episode.m4a, script.md, script.vtt, review.md}`, `uploads/<uuid>.pdf`(데스크톱에서 끌어 놓은 PDF).
+S3 키: `papers/<key>/paper.pdf`, `episodes/<id>/{episode.m4a, script.md, script.vtt, review.md}`, `uploads/<uuid>.pdf`(데스크톱에서 끌어 놓은 PDF), (본문이 커질 때만) `prompts/<kind>/<version>.md`.
 
 ## 2. Mac 일꾼: SQLite (MVP의 큐, 플랫폼 단계에서는 캐시)
 

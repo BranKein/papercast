@@ -33,6 +33,7 @@
 | [데이터 모델](docs/architecture/data-model.md) | DynamoDB 항목, S3 키, 일꾼 SQLite |
 | [PC 데스크톱 앱](docs/architecture/desktop-app.md) | GPUI 화면, 끌어 놓기, 성숙도·리스크·대안 |
 | [iPhone 앱](docs/architecture/mobile-app.md) | Flutter, yometeku에서 가져올 것, 알림 |
+| [프롬프트 저장·버전](docs/architecture/prompts.md) | 리뷰·대본 프롬프트를 백엔드에 버전으로, 앱에서 고치기·되돌리기 |
 | [전달과 알림](docs/architecture/delivery.md) | 듣는 곳, ntfy 알림, 피드백 |
 
 ### 조사 (`docs/research/`)
@@ -52,5 +53,5 @@
 ### 결정·개발
 | 문서 | 내용 |
 |---|---|
-| [ADR 목록](docs/adr/README.md) | Python 일꾼, GPUI 데스크톱, Flutter iOS, AWS 서버리스, Google 로그인, 2시간 워치독 |
+| [ADR 목록](docs/adr/README.md) | Python 일꾼, GPUI 데스크톱, Flutter iOS, AWS 서버리스, Google 로그인, 2시간 워치독, 프롬프트 백엔드 저장 |
 | [개발 도구 추천](docs/dev/tooling.md) | 스킬·플러그인·MCP·하네스 비교, Top 5 |
