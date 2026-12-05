@@ -10,8 +10,10 @@
 | `episode-qwen3.m4a` | 전체 12.1분 |
 | `episode-omnivoice.m4a` | 전체 12.8분 |
 | `script.md` / `script.json` | 대본 (읽기용 / TTS용) |
+| `script-deepdive.md` / `.json` | 심층분석(Deep Dive) 버전 대본 — **오디오는 아직 안 만듦** |
 
-목소리는 두 엔진 모두 같아요: 지윤(A) = Qwen3 내장 한국어 여성 'Sohee', 도현(B) = Qwen3 VoiceDesign으로 만든 한국어 남성. 참조 음성은 `out/voices/`.
+위 오디오의 목소리(v1, 두 엔진 공통): 지윤(A) = Qwen3 내장 한국어 여성 'Sohee' + 대사별 말투 지시, 도현(B) = Qwen3 VoiceDesign으로 만든 한국어 남성을 복제. 참조 음성은 `out/voices/`.
+지금 `tts.py`는 다음 시도용 **v2 목소리**로 바뀌어 있어요(아래 "사용자 청취 피드백").
 
 ## 다시 만들기
 
@@ -19,22 +21,26 @@
 cd poc
 mkdir -p inputs && cp <논문>.pdf inputs/paper.pdf && cp <리뷰>.md inputs/review.md
 ./gen_script.sh                          # Codex: 작가 패스 → 편집 패스 → 자동 검사, out/script.json + script.md
+./gen_script.sh deepdive                 # 심층분석 버전 → out/script-deepdive.json + .md
 uv run python tts.py qwen3               # out/episode-qwen3.m4a
 uv run python tts.py qwen3 --excerpt     # out/excerpt-qwen3.m4a (1분)
 uv run python tts.py omnivoice           # out/episode-omnivoice.m4a
 uv run python tts.py omnivoice --excerpt
+uv run python tts.py qwen3 --script out/script-deepdive.json  # out/episode-qwen3-deepdive.m4a
 ```
 
-- 대사별 wav는 `out/lines-<engine>/`에 캐시돼요. 대본을 바꾸면 그 폴더를 지우고 다시 돌려요.
+- 대사별 wav는 `out/lines-<engine><-deepdive>/`에 캐시돼요. **대본이나 목소리를 바꾸면 그 폴더를 지우고** 다시 돌려요(기존 `lines-qwen3/`, `lines-omnivoice/`는 v1 목소리).
+- v2 목소리 참조 음성(`out/voices-v2/A.wav`, `B.wav`)은 첫 실행 때 VoiceDesign으로 만들어져요. 전체를 돌리기 전에 `--excerpt`로 먼저 들어 보고, 마음에 안 들면 그 파일만 지우고 다시 만들어요.
 - 시스템 설치 없음: ffmpeg 대신 Python(`pyloudnorm`)으로 -16 LUFS 맞추고 macOS 내장 `afconvert`로 m4a(AAC 64kbps) 인코딩.
-- 모델은 처음 실행 때 Hugging Face에서 자동으로 받아요(Qwen3-TTS 1.7B ×3: CustomVoice·Base·VoiceDesign, OmniVoice 1개).
+- 모델은 처음 실행 때 Hugging Face에서 자동으로 받아요(v2 기준 Qwen3-TTS 1.7B VoiceDesign·Base, OmniVoice. v1에서 쓴 CustomVoice는 이제 안 씀).
 - 쉼: 화자 바뀔 때 350ms, 장 사이 800ms, 대본의 `pause_after_ms`가 더 길면 그 값.
 
 ## 파일
 
-- `prompts/script-writer.md`, `prompts/script-editor.md` — 대본 작가·편집자 프롬프트 (등장인물, 구성 6장, 듣기 규칙, `text`/`tts_text`, JSON 스키마)
+- `prompts/script-writer.md`, `prompts/script-editor.md` — 첫 버전 대본 작가·편집자 프롬프트 (묻는 지윤/설명하는 도현, 구성 6장 + 별도 "비판과 토론" 장, 15~20분)
+- `prompts/script-writer-deepdive.md`, `prompts/script-editor-deepdive.md` — 심층분석 버전 (아래 참고)
 - `gen_script.sh` — `codex exec`로 두 패스 실행 (PDF는 `pdftotext` 텍스트로 넘김)
-- `check_script.py` — 자동 검사(총 글자 수, 가장 긴 대사, 화자 비율, 비판 장, `tts_text`에 영어·숫자 금지, 같은 화자 연속 금지) + `script.md` 생성
+- `check_script.py` — 자동 검사(총 글자 수, 가장 긴 대사, 화자 비율, 비판 장, `tts_text`에 영어·숫자 금지, 같은 화자 연속 금지) + `script.md` 생성. `--deepdive`면 분량 7,000~8,800자, 두 화자 각 40~60%, 비판 대사(`critique: true`) 6개 이상·3개 장 이상, "여러분" 4~8번, 마지막 대사가 청취자 질문, 장 구성(오프닝 → 주제 3~5개 → 큰 그림 → 마무리), 별도 비판 장 없음
 - `tts.py` — TTS, 쉼, 음량 맞추기, m4a
 
 ## 측정 (2026-12-05, M-series 32GB)
@@ -72,9 +78,39 @@ Claude 사용량: 이 POC 세션 전체(프롬프트 설계, 도구 작성, 검�
 - **턴 주고받기**: 대사 사이 쉼은 고정값(350ms)이라 끼어들기·겹침은 없어요. NotebookLM과 가장 크게 다를 부분.
 - **분량**: 대본은 약 5,100자로 1분 350자 기준 14.6분 예상이었지만 실제 TTS가 더 빨라 12~13분. 15~20분을 원하면 대본 목표를 6,500~8,000자로 올려야 해요(1분 약 420자).
 
+## 사용자 청취 피드백 (v1 오디오, 2026-12-06)
+
+- **Qwen3**: 도현은 또렷하고 좋음. **지윤 목소리가 많이 별로**였음 — 학생 같은 캐릭터 설정(묻는 비전문가 역할, 참조 문장 말투) 탓일 수도. → 다음엔 두 진행자 모두 **또렷한 진행자 톤**.
+- **OmniVoice**: 목소리는 더 괜찮았지만 생성이 더 오래 걸림(RTF 1.43 vs 1.05).
+- 결정: 당분간 **Qwen3**를 쓰고 지윤 목소리 설계를 바꿔 봄.
+
+준비해 둔 v2 설정(`tts.py`, 아직 렌더링 안 함):
+- 지윤도 도현과 같은 방식: VoiceDesign으로 "삼십대 한국인 여성, 서울 표준어, 또렷하고 안정적인 중음, 라디오 팟캐스트 진행자처럼 자신감 있고 편안한 대화체" 목소리를 만들고 Base로 매 대사 복제. 참조 문장도 진행자 오프닝 말투로 바꿈.
+- 도현은 v1 설계 그대로(새로 만들어지므로 목소리가 조금 다를 수 있어요 — 마음에 들었던 v1을 그대로 쓰려면 `cp out/voices/B.wav out/voices-v2/B.wav`).
+- 대가: 지윤도 복제 방식이라 대사별 말투 지시(`style`)는 이제 안 들어가요. 대본의 `style`은 남겨 둠(Gemini 등 지시를 받는 엔진용).
+
+## 심층분석(Deep Dive) 대본
+
+사용자 요청으로 NotebookLM 심층분석 모드처럼 바꾼 버전. 첫 버전과 다른 점:
+
+| | 첫 버전 | 심층분석 |
+|---|---|---|
+| 길이 | 15~20분 (5,500~7,000자) | 20~25분 (7,000~8,800자) |
+| 진행자 | 지윤 = 묻는 비전문가, 도현 = 설명하는 전문가 | 둘 다 자료를 읽은 동료·탐험가, 놀라는 쪽·정리하는 쪽을 번갈아 |
+| 오프닝 | 일상 질문으로 콜드 오픈 | "오늘 여러분이랑 같이 파고들 건…" 목표 선언 + 왜 지금 중요한지 |
+| 본론 | 배경 / 핵심 아이디어 / 실험 | 주제 덩어리 3~5개를 "그게 왜 중요하냐면…"으로 연결, 덩어리마다 설계 이유·숫자·예시 장면·의외의 디테일 |
+| 비판 | 별도 "비판과 토론" 장, 3~4개 | 본론 곳곳에 녹임("근데 여기서 좀 걸리는 게…"), 6개 이상 |
+| 청취자 | 부르지 않음 | "여러분" 4~8번, 중간 정리 한 번 |
+| 끝 | 세 줄 정리 + 다음 논문 | 큰 그림 장 + 청취자에게 생각할 질문 |
+| 편집 패스 | 듣기 다듬기 | + 깊이 검사(방법·데이터 건너뛴 곳 채우기), 호명·비판 분포 검사 |
+
+결과(`out/script-deepdive.json`, "로봇과 만든 긴 별명"): 89대사, 7,246자, 자동 검사 모두 통과. 주제 덩어리 3개(공통 기반을 게임판에 올리기 / 파일럿과 코퍼스의 빈틈 / 길어도 관습일까) + 큰 그림 + 마무리. 비판 대사 12개가 4개 장에 퍼져 있고 "여러분" 7번, 마지막 대사는 청취자 질문. Codex 작가 4.1분 + 편집 4.7분.
+- 작가 패스 원고는 6,551자로 분량 미달이었고 편집 패스가 깊이 검사로 채워 7,246자가 됐어요.
+- 분량 주의: 1분 350자 기준 20.7분이지만, v1 측정상 Qwen3는 1분 약 420자로 읽어서 실제로는 **17분 안팎**일 거예요. 오디오로 20~25분을 원하면 목표를 8,400~10,500자로 올려야 해요.
+
 ## 다음에 해 볼 것
 
-1. 사용자가 1분 발췌본 A/B → 나은 엔진 고르기, NotebookLM과 비교해 거슬린 점을 `prompts/`의 규칙에 추가.
+1. 심층분석 대본을 v2 목소리 Qwen3로 렌더링: 먼저 `--excerpt`로 지윤 v2 목소리 확인 → 전체. NotebookLM과 비교해 거슬린 점을 `prompts/`의 규칙에 추가.
 2. **Gemini TTS multi-speaker** (API 키 필요): 대화 전체를 한 번에 넣어 두 목소리로 합성 → 턴 주고받기 자연스러움이 로컬과 가장 다를 부분. 비용 한 편 수백 원 수준.
 3. 도현 목소리를 남성 한국어 녹음(예: 직접 녹음 10초)으로 복제해 억양 문제 제거.
 4. 대본 분량 상향(위 참고), 쉼을 대사 성격에 따라 다르게(맞장구 뒤 짧게, 질문 뒤 길게).
