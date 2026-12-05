@@ -50,7 +50,7 @@ EventBridge Scheduler가 2시간마다 워치독 Lambda를 깨워, 일꾼 하트
 | S3 저장 | 오디오(편당 20~30MB), PDF, 업로드 | **등급별 저장 한도**(Free 1GB·Plus 5GB·Pro 20GB, 제안), **등급별 보관 기간**(예: 다 들은 오디오 Free 30일·Plus 90일 뒤 삭제 — 리뷰·대본 글은 남김, PDF는 결과가 끝나면 30일 뒤 삭제), 업로드 크기(50MB)·형식(PDF만) 제한 |
 | CloudFront·S3 전송 | 스트리밍·다운로드·RSS | 짧은 서명 URL, 사용자별 하루 서명 URL·전송량 한도, 같은 에피소드 다시 받기 줄이기(iPhone 캐시) |
 | API (API Gateway·Lambda·DynamoDB) | 잦은 폴링, 스크립트 남용 | 경로별 throttle, 사용자·기기별 요청 한도, 클라이언트 폴링 간격 최소값 |
-| 계정 남용 | 가입만 많이 함 | 등급별 하루 편수(Free 1편)·등록 기기 수, 운영자 정지, 오래 안 쓴 계정(예: 180일) 데이터 정리 안내 후 삭제, 필요하면 WAF·가입 속도 제한 |
+| 계정 남용 | 가입만 많이 함 | 등급별 하루 오디오 편수(Free 1편)·등록 기기 수, 운영자 정지, 오래 안 쓴 계정(예: 180일) 데이터 정리 안내 후 삭제, 필요하면 WAF·가입 속도 제한 |
 | 예상 못 한 증가 | — | AWS Budgets 알람(월 금액), 운영자 회원 관리의 사용량 보기, **새 가입 막기 스위치** ([membership](../product/membership.md) 4절) |
 
 이 값들은 모두 제안이에요. 보안 쪽 한도는 [security](security.md) 4.8, 데이터 항목은 [data-model](data-model.md)의 `Usage`·`Profile`.

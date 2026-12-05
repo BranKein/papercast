@@ -51,16 +51,16 @@ POST   /prompts/{kind}/versions           새 버전 {body, note, base_version, 
 PUT    /prompts/{kind}/active             현재 버전 바꾸기(되돌리기) {version}
 
 # 일꾼 전용 (기기 access)
-POST   /worker/claim                      {item_id?, until?, engines: {claude: {state, remaining_pct}, codex: …}} → 다음 Job (이미 된 단계는 건너뜀, 조건부 쓰기로 한 기기만). item_id는 수동 실행. 새 논문을 시작할 때 등급의 하루 편수를 넘으면 Job 없이 {stop_reason: daily_limit, resets_at}
+POST   /worker/claim                      {item_id?, until?, engines: {claude: {state, remaining_pct}, codex: …}} → 다음 Job (이미 된 단계는 건너뜀, 조건부 쓰기로 한 기기만). item_id는 수동 실행. **오디오 단계**를 줄 때만 등급의 하루 오디오 편수를 검사: 그날 올라간 오디오 + 지금 생성 중인 오디오 작업 ≥ 한도면 오디오 Job 없이 {stop_reason: daily_limit, resets_at}. 리뷰·대본 Job은 한도와 상관없이 줌
 POST   /worker/jobs/{id}/status           단계 보고 {state, pct, error?, engine_used?, stop_reason?(user|usage_low)}
 POST   /worker/jobs/{id}/artifacts        {kind, sha256, size, content_type} → 서명 URL (키는 서버가 정함)
-POST   /worker/jobs/{id}/artifacts/{kind}/complete   업로드 확인 → 해시·크기 맞으면 반영
+POST   /worker/jobs/{id}/artifacts/{kind}/complete   업로드 확인 → 해시·크기 맞으면 반영. kind=audio면 그날 episodes_uploaded +1
 PUT    /worker/recommendations            추천 후보 일괄 갱신
 GET    /worker/prompts                    이번 실행에 쓸 종류별 버전·본문·sha256
 GET    /worker/settings                   engines·남은 사용량 기준·items_per_tick 등 일꾼에 필요한 설정
 POST   /worker/heartbeat                  살아 있음 + 다음 실행 예정·trigger·쿼터·엔진 연결 상태 (30분마다, 실행 시작·끝)
 
-# 운영자 (role=admin, membership.md 4절 — 자리만, 구현은 배포 때)
+# 운영자 (role=admin, 관리 웹이 부름, membership.md 4절 — 자리만, 구현은 배포 때)
 GET    /admin/users?email=&tier=&cursor=  사용자 목록·이메일 찾기 (사용량·용량 포함, 내용은 안 줌)
 GET    /admin/users/{id}/usage?from=&to=  날짜별 편수·용량·서명 URL 수
 PATCH  /admin/users/{id}                  {tier?, status?: active|suspended, note}

@@ -28,7 +28,7 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
 
 - 화면에 늘 보이는 것: **지금 어떤 논문이 어느 단계인지**(엔진·모델·경과 시간·%), 이번 tick에 남은 항목, 엔진별 남은 사용량.
 - **중지 버튼**: 상단 상태 칩의 활동 팝오버, 큐의 "지금 하는 중" 항목, 항목 상세, 메뉴 막대. 누르면 앱이 일꾼 프로세스 그룹에 SIGTERM → 일꾼은 지금 단계를 `pending`으로 돌리고(실패로 세지 않음) 작업 폴더를 지우고 잡은 작업을 풀어 준 뒤 끝나요. 10초 안에 안 끝나면 SIGKILL.
-- **사용량 때문에 멈춤**: 단계 시작 전에 엔진의 남은 사용량이 설정 기준 아래면 폴백하거나, 폴백이 없거나 막히면 tick을 멈춰요. 이유를 이벤트 `{"event":"stopped","reason":"usage_low","engine":"claude","remaining_pct":18,"threshold_pct":20,"resets_at":"…"}`로 보내고(등급 하루 편수면 `reason:"daily_limit"`), 화면에는 "Claude 남은 사용량 18% (기준 20%) — 수 23:00에 풀려요"처럼 보여요([engines](engines.md) 5절).
+- **사용량 때문에 멈춤**: 단계 시작 전에 엔진의 남은 사용량이 설정 기준 아래면 폴백하거나, 폴백이 없거나 막히면 tick을 멈춰요. 이유를 이벤트 `{"event":"stopped","reason":"usage_low","engine":"claude","remaining_pct":18,"threshold_pct":20,"resets_at":"…"}`로 보내고(등급 하루 오디오 편수면 `reason:"daily_limit"` — 이때는 오디오만 멈추고 리뷰·대본은 계속), 화면에는 "Claude 남은 사용량 18% (기준 20%) — 수 23:00에 풀려요"처럼 보여요([engines](engines.md) 5절).
 
 ## 2. 창을 닫아도 계속 돌기
 
