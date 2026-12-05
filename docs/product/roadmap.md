@@ -14,7 +14,7 @@
 - [ ] `codex exec`가 PDF를 직접 읽는지, 아니면 `pdftotext` 텍스트를 넘겨야 하는지 확인
 
 ### 1단계 — MVP 파이프라인 (1주)
-- 큐(SQLite) + CLI(add/list/move/target/tick/status), **목표 단계·두 레인**
+- 큐(SQLite) + CLI(add/list/move/target/tick/status), **목표 단계, tick에서 남은 단계 이어서, 수동 실행(`--item --until`), 중지**
 - Fetcher(arXiv·OA PDF), Reviewer(**Claude·Codex 엔진 어댑터**, 작업 폴더 읽기 전용 실행), NotebookLMPyBackend, ntfy 알림
 - Claude Desktop 예약 작업으로 6시간마다 `papercast tick`
 - 성공 기준: 1주 동안 수동 큐 논문이 사람 손 없이 하루 2편 이상 생성
@@ -87,9 +87,9 @@
 14. ~~휴대폰 앱~~ → Flutter, iPhone만 ([ADR 0003](../adr/0003-flutter-ios-app.md)). 워치독 알림은 ntfy 먼저 (2026-12-05)
 15. 유료 Apple Developer 계정($99/년)을 만들지 — 앱 푸시·TestFlight에 필요
 16. 웹 화면을 언제 만들지 (지금은 낮은 우선순위)
-17. 엔진 설정의 **"파이프라인 실행" 단계**가 뜻하는 것: 대안 트리거(Claude Desktop 예약 작업 / Codex 자동화)에서 tick을 부르는 에이전트인지, 업로드 PDF 제목 읽기 같은 작은 보조 작업인지 ([engines](../architecture/engines.md) 1절)
+17. ~~"파이프라인 실행" 엔진 단계~~ → 없음. 파이프라인은 Python 코드, LLM은 리뷰·대본·랭킹에서만 (2026-12-06). 옛 질문: 대안 트리거(Claude Desktop 예약 작업 / Codex 자동화)에서 tick을 부르는 에이전트인지, 업로드 PDF 제목 읽기 같은 작은 보조 작업인지 ([engines](../architecture/engines.md) 1절)
 18. ~~일꾼 위치~~ → Rust는 GUI에만, 파이프라인·일꾼은 Python (2026-12-06, [ADR 0009](../adr/0009-desktop-app-runs-worker.md))
-19. 가입: 초대 목록만 vs 공개 가입 (공개면 WAF·이용 약관·개인정보 고지)
+19. 가입: 방향은 **누구나 Google로 가입**(2026-12-06 사용자 생각, 운영 비용 설명 뒤 확정). 운영자 비용·막는 장치는 [backend](../architecture/backend.md) 5절
 20. 남에게 나눠 줄 때 운영자가 리뷰·오디오를 볼 수 있다는 점을 받아들일지, 종단 암호화를 할지 ([security](../architecture/security.md) 7절)
-21. 앞 단계 기본값: 큐에 넣으면 **바로** vs **여유 있을 때** ([worker-pipeline](../architecture/worker-pipeline.md) 3.3)
+21. ~~앞 단계 시점~~ → 별도 레인 없이 6시간 tick에서 이어서, 수동 실행은 유지 (2026-12-06). ([worker-pipeline](../architecture/worker-pipeline.md) 3.3)
 22. 남에게 줄 Mac 앱의 서명·공증(유료 Apple Developer 계정, 15번과 같은 계정)

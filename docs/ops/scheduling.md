@@ -1,11 +1,11 @@
 # 큐 우선순위와 스케줄링
 
 > 저장 구조(SQLite 캐시, DynamoDB)는 [data-model](../architecture/data-model.md), 일꾼이 죽었는지 감시하는 건 [watchdog](watchdog.md).
-> 2026-12-06: 실행 주체는 **데스크톱 앱의 백그라운드 서비스**([runner](../architecture/runner.md)). 논문마다 **목표 단계**(리뷰만 / 리뷰+대본 / 팟캐스트)를 고르고, 앞 단계와 오디오를 **두 레인**으로 나눠 돌려요([worker-pipeline](../architecture/worker-pipeline.md) 3절).
+> 2026-12-06: 실행 주체는 **데스크톱 앱의 백그라운드 서비스**([runner](../architecture/runner.md)). 논문마다 **목표 단계**(리뷰만 / 리뷰+대본 / 팟캐스트)를 고르고, **6시간 tick이 돌 때** 이미 된 단계는 건너뛰고 남은 단계를 이어서 해요. 원하면 수동으로 먼저 돌릴 수 있어요([worker-pipeline](../architecture/worker-pipeline.md) 3.3).
 
 ## 1. 우선순위
 
-레인마다 다음 항목 = 그 레인 단계가 `pending`인 항목 중 **tier 오름차순 → position 오름차순 → score 내림차순**.
+다음 항목 = 목표까지 남은 단계가 있는 항목 중 **tier 오름차순 → position 오름차순 → score 내림차순**.
 
 | tier | 의미 | 들어오는 길 |
 |------|------|------------|
@@ -22,7 +22,7 @@ papercast move <id> --to 1 | --before <id>
 papercast skip <id> / remove <id>
 papercast rate <id> +1|-1
 papercast target <id> audio   # 목표 단계 바꾸기
-papercast tick [--lane early|audio]   # 한 회차 실행 (없으면 두 레인 다)
+papercast tick [--item <id> --until review|script|audio]   # 한 회차 실행 / 항목 하나 수동 실행
 papercast discover        # 추천 갱신
 papercast status          # 쿼터·최근 실행·실패 요약
 ```
@@ -31,25 +31,23 @@ papercast status          # 쿼터·최근 실행·실패 요약
 
 | 작업 | 주기 | 내용 |
 |------|------|------|
-| `tick --lane audio` | **6시간마다** (예: 01·07·13·19시) | 생성 중인 것 회수 → 앞 단계가 끝난 `audio` 목표 항목 1편 오디오 생성 |
-| `tick --lane early` | 큐가 바뀌면 바로(`early_stages=now`) 또는 엔진 사용률이 낮을 때(`idle`), 그리고 오디오 tick 끝에 | fetch·리뷰·대본을 목표 단계까지. 하루 앞 단계 편수 한도 |
+| `tick` | **6시간마다** (예: 01·07·13·19시) | 생성 중인 오디오 회수 → 다음 항목을 이미 된 단계는 건너뛰고 목표까지(fetch → 리뷰 → 대본 → 오디오) |
+| `tick --item <id> --until …` | 사용자가 원할 때(데스크톱 "지금 리뷰 돌리기" 등) | 그 항목만 지정 단계까지 |
 | `discover` | 매일 1회 (예: 06시) | 후보 수집·점수·Claude 랭킹·큐 투입, 아침 추천 요약 알림 |
 | `research-profile` | 주 1회 | `research/` 읽고 검색 쿼리 갱신 |
 | `notebooklm auth refresh` | 매일 | 쿠키 세션 연장 |
 
-기본 설정 = **오디오 6시간 × 1편 = 하루 최대 4편**. 리뷰·대본은 이 한도에 묶이지 않아요. 플랫폼 단계에서는 백엔드 설정(앱 설정 화면), MVP에서는 `config.toml`:
+기본 설정 = **6시간 × 1편 = 하루 최대 4편**. 오디오가 쿼터로 막히면 같은 tick에서 다음 항목의 리뷰·대본까지 진행(제안). 플랫폼 단계에서는 백엔드 설정(앱 설정 화면), MVP에서는 `config.toml`:
 ```toml
 [schedule]
-episodes_per_tick = 1
+items_per_tick = 1
 max_episodes_per_day = 4
 quiet_hours = []            # 이 시간엔 알림 안 보냄 (생성은 함)
 
 [pipeline]
 default_target = "audio"    # review | script | audio
-early_stages = "now"        # now | idle
-max_early_per_day = 10
 
-# 엔진별 한도·폴백은 engines.md (engines, engine_limits)
+# 엔진별 남은 사용량 기준·폴백은 engines.md (engines, engine_limits)
 ```
 
 ## 3. 쿼터·사용량 관리

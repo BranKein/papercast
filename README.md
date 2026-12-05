@@ -30,7 +30,7 @@
 | [보안](docs/architecture/security.md) | LLM CLI 권한, 프롬프트·논문 주입, 비밀 보관, 토큰·기기 등록·업로드, 위협 모델 |
 | [실행 주체(러너)](docs/architecture/runner.md) | 데스크톱 앱 백그라운드 서비스, 메뉴 막대, Claude·Codex 연결 버튼, 다른 트리거 |
 | [엔진 설정](docs/architecture/engines.md) | 단계별 Claude/Codex·모델, 사용량 확인, 폴백 |
-| [Mac 일꾼 파이프라인](docs/architecture/worker-pipeline.md) | 실행 방식 비교, 모듈, 목표 단계·단계별 상태·두 레인, 스택 |
+| [Mac 일꾼 파이프라인](docs/architecture/worker-pipeline.md) | 실행 방식 비교, 모듈, 목표 단계·단계별 상태·6시간 tick과 수동 실행, 스택 |
 | [리뷰와 팟캐스트 생성](docs/architecture/review-and-podcast.md) | Claude 리뷰 프롬프트, NotebookLM 생성 옵션 |
 | [백엔드](docs/architecture/backend.md) | AWS 서버리스, Google 로그인, 비용 |
 | [API](docs/architecture/api.md) | 엔드포인트 초안 (사용자·일꾼·상태) |
