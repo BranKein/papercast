@@ -10,3 +10,10 @@ poc/out/
 __pycache__/
 .claude/settings.local.json
 .DS_Store
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
