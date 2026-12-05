@@ -30,6 +30,7 @@
 | PC 데스크톱 앱 | Rust + GPUI | [desktop-app](desktop-app.md) | [ADR 0002](../adr/0002-rust-gpui-desktop.md) |
 | iPhone 앱 | Flutter (iOS만) | [mobile-app](mobile-app.md) | [ADR 0003](../adr/0003-flutter-ios-app.md) |
 | 워치독 | EventBridge Scheduler + Lambda + ntfy | [ops/watchdog](../ops/watchdog.md) | [ADR 0006](../adr/0006-two-hour-watchdog.md) |
+| 프롬프트 저장 | DynamoDB 버전 기록 + 일꾼 캐시 | [prompts](prompts.md) | [ADR 0007](../adr/0007-prompts-in-backend.md) |
 | 웹 | (낮은 우선순위) | 아래 3절 | — |
 
 ## 2. 원칙

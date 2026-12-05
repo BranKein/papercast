@@ -43,6 +43,7 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 | `notebook` | `NotebookBackend` 인터페이스. 구현체: `NotebookLMPyBackend`(지금), `GeminiNotebookApiBackend`(나중) |
 | `publisher` | 결과 파일 정리, RSS 갱신, 알림 ([delivery](delivery.md)) |
 | `discoverer` | 추천 후보 수집·점수·큐 투입 ([paper-discovery](../research/paper-discovery.md)) |
+| `prompts` | 프롬프트 받기·캐시·템플릿 채우기. 클라우드에서 현재(또는 지정) 버전을 받고, 오프라인이면 `data/prompts/` 캐시, 그것도 없으면 기본 파일 ([prompts](prompts.md)) |
 | `cloud` (3단계) | 클라우드 API 클라이언트: 작업 가져오기, 하트비트, 결과 올리기 ([api](api.md)) |
 
 ## 3. 논문 한 편의 상태 흐름
@@ -71,15 +72,14 @@ queued → fetching → fetched → reviewing → reviewed → uploading → gen
 ~/papercast/
 ├── README.md, docs/              # 이 기획 문서들 (저장소 전체 구조는 ../ops/deploy.md)
 ├── config.toml                   # 주기, 편수, 키워드, 모델, 알림 설정
-├── prompts/
-│   ├── review.md                 # 기존 Claude 리뷰 프로젝트 지침을 옮겨 올 곳
-│   ├── podcast.md                # NotebookLM 생성 지시문
-│   └── rank.md                   # 추천 후보 랭킹 지시문
+├── prompts/                      # 기본 프롬프트(처음 값·비상용). 원본은 백엔드 (prompts.md)
+│   ├── review.md  rank.md  podcast.md
+│   └── script-writer.md  script-editor.md   # 처음 내용은 POC팀 poc/prompts/
 ├── research/                     # 내가 지금 하는 연구 노트·초안 (추천의 기준)
 ├── inbox/                        # 직접 받은 PDF를 여기 넣으면 큐에 자동 추가/매칭
 ├── library/<paper-key>/
 │   ├── meta.json  paper.pdf  review.md  episode.m4a
-├── data/papercast.db
+├── data/papercast.db, data/prompts/   # 받아 둔 프롬프트 캐시
 ├── logs/
 └── src/papercast/
 ```

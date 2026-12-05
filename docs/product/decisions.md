@@ -14,3 +14,6 @@
 | 2026-12-05 | 백엔드가 2시간마다 일꾼을 감시하고 늦으면 휴대폰에 알림 | [ADR 0006](../adr/0006-two-hour-watchdog.md) |
 | 2026-12-05 | 워치독 알림은 ntfy 먼저, 앱 푸시(FCM→APNs)는 나중 | [watchdog](../ops/watchdog.md) |
 | 2026-12-05 | vibe-coding-playground에 아이디어 문서로 올림 | [deploy](../ops/deploy.md) |
+| 2026-12-06 | 대본·리뷰·랭킹·NotebookLM 프롬프트를 백엔드에 버전으로 저장하고 앱에서 고치기·되돌리기, 에피소드마다 쓴 버전 기록 | [ADR 0007](../adr/0007-prompts-in-backend.md) |
+| 2026-12-06 | 대본 기본 형식은 NotebookLM 심층분석(Deep Dive) 방식, 20~25분 | [audio-script-tts](../research/audio-script-tts.md) |
+| 2026-12-06 | TTS는 당분간 Qwen3, 두 진행자 모두 또렷한 진행자 톤 (OmniVoice는 목소리는 낫지만 느림) | [audio-script-tts](../research/audio-script-tts.md) |

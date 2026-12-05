@@ -15,7 +15,7 @@ Claude Code와 Codex가 함께 읽는 **단 하나의 지침 파일**이에요. 
 AGENTS.md / CLAUDE.md   에이전트 지침 (CLAUDE.md = @AGENTS.md)
 README.md               문서 색인
 docs/product/           PRD, 로드맵·리스크·열린 질문, 결정 기록
-docs/architecture/      전체 구조, 일꾼, 백엔드, API, 데이터 모델, 데스크톱 앱, iPhone 앱, 전달
+docs/architecture/      전체 구조, 일꾼, 백엔드, API, 데이터 모델, 데스크톱 앱, iPhone 앱, 프롬프트, 전달
 docs/research/          NotebookLM, 대본+TTS, 논문 탐색 조사
 docs/ops/               스케줄링, 워치독, 배포
 docs/adr/               결정 하나에 파일 하나 (NNNN-제목.md)
@@ -46,6 +46,7 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 - 커밋 끝의 `Co-Authored-By` 줄은 넣어도 돼요. PR 설명에는 AI 표시 줄을 넣지 않아요.
 - 브랜치에서 일하고, `main`에는 리드가 검토 후 병합해요. 강제 push 금지. 원격 저장소는 아직 없어요.
 - 필요한 만큼만 코드를 써요(ponytail 플러그인 설치됨). 새 의존성은 꼭 필요할 때만.
+- 프롬프트(리뷰·랭킹·대본·NotebookLM 지시문)의 원본은 **백엔드**예요. 저장소의 `worker/prompts/`는 처음 값·비상용 기본값이에요([docs/architecture/prompts.md](docs/architecture/prompts.md)).
 - `ANTHROPIC_API_KEY`를 실행 환경에 두지 않아요(Claude Code가 API 과금으로 바뀜).
 
 ## 문서 갱신 규칙
