@@ -1,0 +1,11 @@
+[project]
+name = "papercast-poc"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "mlx-audio>=0.6.9",
+    "pyloudnorm>=0.2.0",
+    "soundfile>=0.14.0",
+    "torchaudio>=2.11.1",
+    "transformers>=5.26.0",
+]
