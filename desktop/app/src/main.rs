@@ -1,6 +1,7 @@
 mod menu_bar;
 mod settings;
 mod state;
+mod theme;
 mod ui;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
@@ -9,6 +10,8 @@ use ui::Shell;
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         menu_bar::install();
+        let settings = settings::Settings::default();
+        theme::Theme::set(cx, settings.palette, settings.mode);
         // slot: Keep the app running after the last window closes.
         let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
         cx.open_window(
@@ -21,7 +24,7 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| Shell::new(settings::Settings, state::AppState)),
+            move |window, cx| cx.new(|cx| Shell::new(settings, state::AppState, window, cx)),
         )
         .detach_and_log_err(cx);
         cx.activate(true);
