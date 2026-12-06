@@ -29,7 +29,7 @@ impl Views {
         Self {
             library: cx.new(|cx| Library::new(state.clone(), cx)),
             recommendations: cx.new(|_| Recommendations::new(&SampleSource)),
-            prompts: cx.new(|_| PromptsView::new(Box::new(SampleSource))),
+            prompts: cx.new(|cx| PromptsView::new(state.clone(), cx)),
             settings: cx.new(|cx| SettingsView::new(state.clone(), cx)),
         }
     }
