@@ -12,6 +12,7 @@ use crate::{
     widgets::{ButtonKind, StageStatus, button, status_chip, step_dots},
 };
 
+mod episode;
 mod review;
 use review::{Document, Reader};
 
@@ -241,24 +242,8 @@ impl Library {
                     .child(section_heading("메모"))
                     .child(item.note.as_deref().unwrap_or("메모가 없어요").to_owned()),
             )
-            .child(
-                div().child(section_heading("결과")).child(
-                    results
-                        .child(button(
-                            "episode",
-                            "에피소드 듣기",
-                            ButtonKind::Secondary,
-                            true,
-                            c,
-                        ))
-                        .child(
-                            div()
-                                .text_size(FS_SM)
-                                .text_color(c.text_2)
-                                .child("곧 지원(pc-xmi.13)"),
-                        ),
-                ),
-            )
+            .child(div().child(section_heading("결과")).child(results))
+            .child(self.made_info_block(item, c))
             .child(
                 div()
                     .flex()
@@ -419,7 +404,7 @@ fn timeline_step(key: &str, label: &'static str, item: &Item, c: &Colors) -> Div
         }))
 }
 
-fn section_heading(text: &'static str) -> Div {
+pub(super) fn section_heading(text: &'static str) -> Div {
     div()
         .pb(SP_2)
         .text_size(FS_LG)
