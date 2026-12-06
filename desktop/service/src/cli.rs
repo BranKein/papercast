@@ -140,7 +140,8 @@ pub struct Running {
 pub struct LastRun {
     pub run_id: String,
     pub finished_at: Option<String>,
-    pub exit_code: i32,
+    /// `None` while the run is still going.
+    pub exit_code: Option<i32>,
     pub trigger: String,
 }
 

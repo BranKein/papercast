@@ -386,12 +386,12 @@ fn activity_popover(state: &AppState, c: &Colors, window: &Window) -> gpui::Stat
             status
                 .last_run
                 .as_ref()
-                .map(|run| {
-                    format!(
-                        "{} · 종료 코드 {}",
-                        run.finished_at.as_deref().unwrap_or("시각 없음"),
-                        run.exit_code
-                    )
+                .map(|run| match run.exit_code {
+                    Some(code) => format!(
+                        "{} · 종료 코드 {code}",
+                        run.finished_at.as_deref().unwrap_or("시각 없음")
+                    ),
+                    None => "실행 중".into(),
                 })
                 .unwrap_or_else(|| "최근 실행 없음".into()),
             c,
