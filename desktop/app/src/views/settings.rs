@@ -51,6 +51,7 @@ fn mode_label(mode: Mode) -> &'static str {
 /// Settings screen: appearance and sample device/account information.
 pub struct SettingsView {
     state: Entity<AppState>,
+    pub(super) engines: Entity<super::engines::EnginesView>,
     welcome: Option<Entity<Welcome>>,
     _observer: Subscription,
 }
@@ -59,6 +60,7 @@ impl SettingsView {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let observer = cx.observe(&state, |_, _, cx| cx.notify());
         Self {
+            engines: cx.new(|cx| super::engines::EnginesView::new(state.clone(), cx)),
             state,
             welcome: None,
             _observer: observer,
@@ -348,6 +350,7 @@ impl Render for SettingsView {
                         .child(div().flex().gap(SP_2).children(modes)),
                 )
                 .child(self.auto_run_card(ui, cx))
+                .child(self.engines.clone())
                 .children(error.map(|message| {
                     div()
                         .text_size(FS_SM)
