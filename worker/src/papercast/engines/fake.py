@@ -2,7 +2,7 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from time import monotonic
 
-from .base import EngineKind, EngineRequest, EngineResult
+from .base import EngineKind, EngineRequest, EngineResult, cancel
 
 
 class FakeEngine:
@@ -15,9 +15,11 @@ class FakeEngine:
         | None = None,
         *,
         kind: EngineKind = "ok",
+        wait_s: float = 0,
     ):
         self.calls: list[EngineRequest] = []
         self._kind = kind
+        self._wait_s = wait_s
         self._respond = responses if callable(responses) else None
         self._responses = (
             {
@@ -32,7 +34,11 @@ class FakeEngine:
         started = monotonic()
         self.calls.append(request)
         text = ""
-        ok = self._kind == "ok"
+        kind = self._kind
+        # Stand-in for a slow engine CLI: ends early when SIGTERM sets `cancel`.
+        if self._wait_s and cancel.wait(self._wait_s):
+            kind = "cancelled"
+        ok = kind == "ok"
         if ok:
             if self._respond is not None:
                 text = self._respond(request)
@@ -45,8 +51,8 @@ class FakeEngine:
             ok=ok,
             text=text,
             exit_code=0 if ok else None,
-            error=None if ok else self._kind,
-            kind=self._kind,
+            error=None if ok else kind,
+            kind=kind,
             engine=self.name,
             model=request.model,
             elapsed_s=monotonic() - started,
