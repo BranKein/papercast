@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use papercast_service::event::{EventLine, WorkerEvent};
 use papercast_service::scheduler::DEFAULT_INTERVAL;
@@ -254,6 +254,32 @@ fn paused_start_runs_nothing_until_asked() {
     assert_started(&rx, "tick");
     service.shutdown();
     assert_stopped(&rx);
+}
+
+#[test]
+fn resuming_respects_the_previous_start_time() {
+    let fixture = Fixture::new(&graceful_worker());
+    let interval = Duration::from_secs(1);
+    for age in [Duration::ZERO, interval] {
+        let (tx, rx) = mpsc::channel();
+        let mut service = Service::start_paused(fixture.config.clone(), interval, tx);
+        service.resume_after(Some(SystemTime::now() - age));
+        if age.is_zero() {
+            assert!(matches!(
+                rx.recv_timeout(Duration::from_millis(150)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ));
+        } else {
+            assert!(matches!(
+                rx.recv_timeout(Duration::from_millis(750)),
+                Ok(ServiceMessage::Event(EventLine {
+                    event: WorkerEvent::Started { mode, .. },
+                    ..
+                })) if mode == "tick"
+            ));
+        }
+        service.shutdown();
+    }
 }
 
 #[test]

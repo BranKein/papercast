@@ -45,6 +45,12 @@ impl Scheduler {
         self.running = true;
     }
 
+    pub fn set_last_started(&mut self, started: SystemTime) {
+        if self.last_started.is_none_or(|last| started > last) {
+            self.last_started = Some(started);
+        }
+    }
+
     pub fn mark_finished(&mut self) {
         self.running = false;
     }
@@ -66,6 +72,23 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_start_only_moves_the_next_run_forward() {
+        let mut scheduler = Scheduler::default();
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+        scheduler.set_last_started(start);
+        scheduler.set_last_started(SystemTime::UNIX_EPOCH);
+        assert_eq!(scheduler.next_due(start), Some(start + DEFAULT_INTERVAL));
+
+        scheduler.mark_started(start + Duration::from_secs(1));
+        scheduler.mark_finished();
+        scheduler.set_last_started(start);
+        assert_eq!(
+            scheduler.next_due(start),
+            Some(start + Duration::from_secs(1) + DEFAULT_INTERVAL)
+        );
+    }
 
     #[test]
     fn runs_immediately_then_every_six_hours_from_start() {
