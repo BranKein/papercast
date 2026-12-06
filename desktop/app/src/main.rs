@@ -33,7 +33,7 @@ fn main() {
         let state = cx.new(|cx| AppState::new(settings, cx));
         cx.set_global(Resident(state.clone()));
         // On macOS closing the last window does not quit (gpui `QuitMode::Default`), so the
-        // menu bar item below stays; "Papercast 끝내기" there is the way to quit.
+        // menu bar item below stays; "종료" there is the way to quit.
         menu_bar::install(state, open_shell, cx);
         open_shell(cx);
     });

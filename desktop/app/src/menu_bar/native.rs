@@ -74,7 +74,7 @@ impl StatusItem {
             menu.addItem(&self.entry("중지", Some(sel!(stopRun:))));
         }
         menu.addItem(&NSMenuItem::separatorItem(self.mtm));
-        menu.addItem(&self.entry("Papercast 끝내기", Some(sel!(quitApp:))));
+        menu.addItem(&self.entry("종료", Some(sel!(quitApp:))));
         self.item.setMenu(Some(&menu));
     }
 
