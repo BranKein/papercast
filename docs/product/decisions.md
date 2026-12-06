@@ -49,4 +49,4 @@
 | 2026-12-06 | 사용자에게 하는 **답변은 반드시 한국어**(Claude·Codex 모두, 보고·질문 카드 포함). 코드·식별자·커밋 메시지는 영어 | [AGENTS.md](../../AGENTS.md) "작업 규칙" |
 | 2026-12-06 | **NotebookLM·Gemini는 완전히 제외**: 오디오는 대본 + 로컬 TTS(Qwen3)만. 프로토타입·설정·코드에 선택지로 넣지 않고, 관련 이슈(pc-jcl.4, pc-jcl.5, pc-c8r)는 닫음. 기존 문서의 NotebookLM 언급은 기획팀이 정리(조사 문서는 참고용 보관) | [AGENTS.md](../../AGENTS.md) "작업 규칙" |
 | 2026-12-06 | 남은 사용량이 15% 아래(5시간·주간, Claude·Codex 각각)면 작업을 멈추고 초기화 시각 직후로 `schedule_task` 예약해 이어서 함 | [AGENTS.md](../../AGENTS.md) "사용량 한도" |
-| 2026-12-06 | Codex 서브스레드 모델을 `gpt-6.1-sol`로 (사용량 절약, `gpt-6.2-sol`은 쓰지 않음) | [AGENTS.md](../../AGENTS.md) "Team Harness" |
+| 2026-12-06 | Codex 사용량 절약: `gpt-6.1-sol`은 목록에 없어(모델은 `gpt-6.2-sol` 하나뿐) 추론 강도를 high→medium으로 낮춰 위임 | [AGENTS.md](../../AGENTS.md) "Team Harness" |
