@@ -67,8 +67,11 @@ pub fn parse_line(line: &str) -> Option<EventLine> {
 
 fn parse_event(value: &Value) -> Option<WorkerEvent> {
     let string = |key| value[key].as_str().map(str::to_owned);
-    let nullable_string =
-        |key| nullable(value.get(key)?, |field| field.as_str().map(str::to_owned));
+    // The worker omits optional fields on some events (e.g. a stage that has just started).
+    let nullable_string = |key| match value.get(key) {
+        None => Some(None),
+        Some(field) => nullable(field, |field| field.as_str().map(str::to_owned)),
+    };
     let percent = |field: &Value| u8::try_from(field.as_u64()?).ok();
 
     Some(match value["event"].as_str()? {
@@ -80,17 +83,21 @@ fn parse_event(value: &Value) -> Option<WorkerEvent> {
         "item" => WorkerEvent::Item {
             item: string("item")?,
             state: string("state")?,
-            status: string("status")?,
+            status: string("status").unwrap_or_default(),
         },
         "stage" => WorkerEvent::Stage {
             item: string("item")?,
             stage: string("stage")?,
             state: string("state")?,
-            pct: nullable(&value["pct"], percent)?,
+            pct: if value.get("pct").is_none() {
+                None
+            } else {
+                nullable(&value["pct"], percent)?
+            },
             engine: nullable_string("engine")?,
             model: nullable_string("model")?,
-            fallback_used: value["fallback_used"].as_bool()?,
-            elapsed_s: value["elapsed_s"].as_f64()?,
+            fallback_used: value["fallback_used"].as_bool().unwrap_or(false),
+            elapsed_s: value["elapsed_s"].as_f64().unwrap_or(0.0),
         },
         "stopped" => WorkerEvent::Stopped {
             reason: string("reason")?,
@@ -133,6 +140,27 @@ mod tests {
     }
 
     #[test]
+    fn worker_events_without_optional_fields_still_parse() {
+        let item = event(json!({"event": "item", "item": "paper", "state": "started"}));
+        assert!(matches!(
+            item.event,
+            WorkerEvent::Item { ref status, .. } if status.is_empty()
+        ));
+        let stage = event(json!({
+            "event": "stage", "item": "paper", "stage": "review", "state": "running"
+        }));
+        assert!(matches!(
+            stage.event,
+            WorkerEvent::Stage {
+                pct: None,
+                engine: None,
+                fallback_used: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn stage_does_not_require_progress() {
         let line = event(json!({
             "event": "stage", "item": "paper", "stage": "fetch", "state": "running",
@@ -166,7 +194,7 @@ mod tests {
         assert!(parse_line("starting...").is_none());
         for fields in [
             json!({"event": "new_event"}),
-            json!({"event": "item", "item": "paper", "state": "finished"}),
+            json!({"event": "item", "item": "paper"}),
             json!({"event": "warning", "message": "test", "code": "test", "run_id": null}),
         ] {
             assert!(matches!(event(fields).event, WorkerEvent::Unknown(_)));
