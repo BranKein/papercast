@@ -254,6 +254,32 @@ def set_target(connection: Connection, item_id: str, target: str) -> Row:
         return _set_target(connection, get_row(connection, item_id), target)
 
 
+def set_fetch_result(
+    connection: Connection,
+    item_id: str,
+    *,
+    state: str,
+    title: str | None,
+    error: str | None,
+) -> None:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        stages = _stages(get_row(connection, item_id))
+        previous = stages["fetch"]
+        stage = {"state": state}
+        if state == "failed":
+            stage["attempts"] = previous.get("attempts", 0) + 1
+        elif "attempts" in previous:
+            stage["attempts"] = previous["attempts"]
+        if error is not None:
+            stage["error"] = error
+        stages["fetch"] = stage
+        connection.execute(
+            "UPDATE items SET stages = ?, title = COALESCE(?, title), updated_at = ? WHERE id = ?",
+            (json.dumps(stages), title if state == "done" else None, _now(), item_id),
+        )
+
+
 def retry(connection: Connection, item_id: str, stage: str | None) -> Row:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
