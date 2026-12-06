@@ -481,6 +481,19 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 }
 
 /* ==== SCREEN: D9 ==== */
+.d9-looks { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block: var(--sp-1); }
+.d9-look {
+  display: flex; align-items: center; gap: var(--sp-2); min-width: 190px; padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg);
+}
+.d9-look:has(:checked) { border-color: var(--accent); background: var(--selection); }
+.d9-look:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.d9-swatch {
+  display: inline-flex; flex: none; width: 40px; height: 28px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg);
+}
+.d9-swatch i { flex: 1; background: var(--rail); }
+.d9-swatch i + i { background: var(--accent); }
 .d9-layout { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 16px; }
 .d9-nav { display: grid; align-content: start; gap: 4px; padding: 6px; background: var(--side); border-radius: var(--r-lg); }
 .d9-nav .button { justify-content: start; gap: 5px; border-color: transparent; background: transparent; }
@@ -747,7 +760,9 @@ const DATA = {
 
 const THEMES = { mac: 'macOS', line: '노선도' };
 const PALETTES = { ink: '먹 — 종이와 잉크', metro: '지하철 — 노선 파랑', celadon: '청자 — 차분한 청록' };
-const SCHEMES = { light: '라이트', dark: '다크' };
+const SCHEMES = { light: '라이트', dark: '다크', system: '시스템' };
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+const resolveScheme = scheme => scheme === 'system' ? (darkQuery.matches ? 'dark' : 'light') : scheme;
 const CHIPS = {
   idle: '쉬는 중', running: '리뷰 만드는 중', waiting: '사용량 한도를 기다리는 중',
   stopped: '중지됨', paused: '일시 정지', disconnected: 'Codex 연결 끊김',
@@ -797,7 +812,7 @@ const SCREEN_LIST = [
     ['empty-review', '리뷰 지침이 비어 있어요']
   ]],
   ['D9', '설정', 'desktop', [
-    ['general', '일반·스케줄'], ['engines', '엔진'], ['connections', '연결'], ['audio', '오디오'],
+    ['general', '일반·스케줄'], ['appearance', '화면 모양'], ['engines', '엔진'], ['connections', '연결'], ['audio', '오디오'],
     ['recommendations', '추천'], ['notifications', '알림·워치독'], ['devices', '기기·보안'], ['account', '계정'],
     ['engine-disconnected', '연결 안 된 엔진'], ['missing', '연결 · 찾지 못함'],
     ['signed-out', '연결 · 로그아웃'], ['testing', '연결 테스트 중'], ['test-failed', '연결 테스트 실패'],
@@ -857,7 +872,7 @@ function readHash() {
   const [screenId, stateId, theme, sub] = location.hash.slice(1).split('/', 4);
   const screen = SCREEN_LIST.find(entry => entry.id === screenId) ?? SCREEN_LIST[2];
   const state = screen.states.find(entry => entry.id === stateId) ?? screen.states[0];
-  Object.assign(app, { screen: screen.id, state: state.id, theme: Object.hasOwn(THEMES, theme) ? theme : 'mac', sub: sub ?? '' });
+  Object.assign(app, { screen: screen.id, state: state.id, theme: Object.hasOwn(THEMES, theme) ? theme : app.theme, sub: sub ?? '' });
 }
 
 function writeHash({ replace = false } = {}) {
@@ -875,14 +890,16 @@ function readLook() {
   const pick = (key, list) => [query.get(key), saved[key]].find(value => Object.hasOwn(list, value)) ?? app[key];
   app.palette = pick('palette', PALETTES);
   app.scheme = pick('scheme', SCHEMES);
+  app.theme = pick('theme', THEMES);
 }
 
 function writeLook() {
   const query = new URLSearchParams(location.search);
   query.set('palette', app.palette);
   query.set('scheme', app.scheme);
+  query.set('theme', app.theme);
   history.replaceState(null, '', `?${query}${location.hash}`);
-  try { localStorage.setItem('papercast-look', JSON.stringify({ palette: app.palette, scheme: app.scheme })); } catch {}
+  try { localStorage.setItem('papercast-look', JSON.stringify({ palette: app.palette, scheme: app.scheme, theme: app.theme })); } catch {}
 }
 
 // ==== COMPONENTS ====
@@ -1139,7 +1156,7 @@ function render() {
   };
   const ctx = { app, screen, state, global, data: DATA };
   const view = SCREENS[screen.id];
-  Object.assign(document.documentElement.dataset, { theme: app.theme, palette: app.palette, scheme: app.scheme });
+  Object.assign(document.documentElement.dataset, { theme: app.theme, palette: app.palette, scheme: resolveScheme(app.scheme) });
   ctx.notices = `${global.offline ? `<div class="banner" role="status">${icon('warning')}오프라인 — 마지막 동기화 ${screen.kind === 'phone' ? clock.format(new Date(DATA.devices[1].lastSeen)) : ago(DATA.devices[1].lastSeen)}</div>` : ''}
     ${global.sessionExpired ? `<div class="banner" role="status">${icon('warning')}세션이 만료됐어요. 다시 로그인해 주세요.</div>` : ''}
     ${global.loading ? skeleton() : ''}
@@ -2497,7 +2514,7 @@ SCREENS.D3 = {
 // ==== SCREEN: D9 ====
 
 const d9Sections = {
-  general: '일반·스케줄', engines: '엔진', connections: '연결', audio: '오디오',
+  general: '일반·스케줄', appearance: '화면 모양', engines: '엔진', connections: '연결', audio: '오디오',
   recommendations: '추천', notifications: '알림·워치독', devices: '기기·보안', account: '계정'
 };
 const d9SpecialSections = {
@@ -2532,6 +2549,23 @@ function d9General() {
     <label><input type="checkbox"> Dock 아이콘 숨기기</label>
   </div>
   <p class="muted">바꾼 값은 다음 단계부터 적용돼요.</p>`;
+}
+
+const D9_LOOKS = {
+  palette: ['색 세트', Object.entries(PALETTES).map(([id, label]) => [id, ...label.split(' — ')]), '색은 상태 표시에 가장 크게 써요.'],
+  scheme: ['밝기', [['light', '라이트', '밝은 바탕'], ['dark', '다크', '어두운 바탕'], ['system', '시스템', 'Mac 설정을 따라가요']]],
+  theme: ['화면 구조', [['mac', 'macOS', '단정한 기본 모양'], ['line', '노선도', '둥근 번호 배지, 정거장 모양 단계 점']]]
+};
+
+function d9Appearance() {
+  const scheme = resolveScheme(app.scheme);
+  return Object.entries(D9_LOOKS).map(([key, [legend, options, hint]]) => `<fieldset class="d9-group"><legend>${legend}</legend>
+    <div class="d9-looks">${options.map(([value, label, note]) => `<label class="d9-look">
+      <input type="radio" name="d9-look-${key}" value="${value}" data-look="${key}"${app[key] === value ? ' checked' : ''}>
+      ${key === 'palette' ? `<span class="d9-swatch" data-palette="${value}" data-scheme="${scheme}" aria-hidden="true"><i></i><i></i></span>` : ''}
+      <span><strong>${label}</strong><br><span class="muted">${note ?? ''}</span></span></label>`).join('')}</div>
+    ${hint ? `<div class="muted">${hint}</div>` : ''}</fieldset>`).join('') +
+    '<p class="muted">고른 값은 이 브라우저에 저장되고, 하단 도구 막대와 같은 값이에요.</p>';
 }
 
 const d9EngineNames = DATA.engines.map(engine => engine.name);
@@ -2757,7 +2791,7 @@ SCREENS.D9 = {
     const reason = ctx.global.sessionExpired ? '다시 로그인하면 바꿀 수 있어요' :
       ctx.global.offline ? '오프라인이라 설정을 바꿀 수 없어요' : '';
     const content = {
-      general: d9General, engines: () => d9Engines(warning), recommendations: d9Recommendations,
+      general: d9General, appearance: d9Appearance, engines: () => d9Engines(warning), recommendations: d9Recommendations,
       connections: () => d9Connections(state), audio: () => d9Audio(state === 'model-download'),
       notifications: () => d9Notifications(state === 'notification-failed'),
       devices: d9Devices, account: () => d9Account(state)
@@ -3715,7 +3749,11 @@ SCREENS.M7 = {
           <div class="phone-controls">${action('선택한 것 삭제', 'selected', !selected.length)}
           ${action('다 들은 것 모두 삭제', 'listened', !listened.length)}${action('완료', 'finish')}</div>` : ''}
       </section>
-      <section><h2>설정</h2>${settings.map(([key, label, options]) => `<label class="m7-setting"><span>${label}</span>
+      <section><h2>설정</h2>
+        ${[['palette', '색 세트', PALETTES], ['scheme', '밝기', SCHEMES]].map(([key, label, list]) =>
+          `<label class="m7-setting"><span>${label}</span><select data-look="${key}">${Object.entries(list).map(([value, name]) =>
+          `<option value="${value}"${app[key] === value ? ' selected' : ''}>${name.split(' — ')[0]}</option>`).join('')}</select></label>`).join('')}
+        ${settings.map(([key, label, options]) => `<label class="m7-setting"><span>${label}</span>
         ${options ? `<select data-m7-setting="${key}">${options.map(value =>
           `<option value="${value}" ${m7Settings[key] === value ? 'selected' : ''}>${value}${key === 'limit' ? 'GB' : ''}</option>`).join('')}</select>`
           : `<input type="checkbox" role="switch" data-m7-setting="${key}" ${m7Settings[key] ? 'checked' : ''}>`}</label>`).join('')}</section>
@@ -3830,6 +3868,17 @@ setOptions(control('screen'), SCREEN_LIST.map(({ id, name }) => [id, id === '_ki
 setOptions(control('chip'), Object.entries(CHIPS));
 setOptions(control('player'), Object.entries(PLAYERS));
 
+// 설정 화면(D9 화면 모양, M7)의 라디오·선택이 하단 도구 막대와 같은 값을 써요.
+viewport.addEventListener('change', ({ target }) => {
+  const key = target.dataset.look;
+  if (!key) return;
+  app[key] = target.value;
+  writeLook();
+  if (key === 'theme') writeHash();
+  else render();
+});
+darkQuery.addEventListener('change', () => { if (app.scheme === 'system') render(); });
+
 control('dock').addEventListener('change', ({ target }) => {
   const key = target.id;
   if (Object.hasOwn(app.global, key)) {
@@ -3849,6 +3898,7 @@ control('dock').addEventListener('change', ({ target }) => {
     return;
   }
   app[key] = target.value;
+  if (key === 'theme') writeLook();
   if (key === 'state' && (app.screen === 'D4' ||
       (app.screen === 'D8' && ['empty-review', 'validation-failed'].includes(app.state)))) app.sub = '';
   if (key === 'screen') {
