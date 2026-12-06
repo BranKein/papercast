@@ -166,6 +166,29 @@ impl Library {
                 );
             }
         }
+        let audio = item
+            .files
+            .get("audio")
+            .and_then(Option::as_ref)
+            .map(|path| {
+                self.state
+                    .read(cx)
+                    .status
+                    .as_ref()
+                    .map_or_else(|| path.clone(), |status| status.home.join(path))
+            });
+        let audio_title = item_title(item).to_owned();
+        if let Some(path) = audio {
+            results = results.child(
+                button("listen", "들어보기", ButtonKind::Primary, false, c).on_click(cx.listener(
+                    move |_, _, _, cx| {
+                        let (path, title) = (path.clone(), audio_title.clone());
+                        let player = cx.global::<crate::areas::mini_player::Handle>().0.clone();
+                        player.update(cx, |player, cx| player.play(path, title, cx));
+                    },
+                )),
+            );
+        }
         let retry_id = item.id.clone();
         let remove_id = item.id.clone();
 
