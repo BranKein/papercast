@@ -59,3 +59,5 @@
 | 2026-12-06 | **`service` LaunchAgent 모양**: 30분마다 + 로그인 때 `tick --if-due`를 부르는 plist 하나. `--interval-hours`는 plist가 아니라 `config.toml`의 `tick_interval_hours`가 정하므로 plist에 넣지 않고 안내만 함. install은 bootout 후 bootstrap으로 멱등, 실제 등록은 사용자 승인 뒤에만(개발·테스트는 dry-run과 가짜 launchctl) | [cli.md](../architecture/cli.md) 4.8 (pc-dc9.13) |
 | 2026-12-06 | **리뷰 지침 v3 채택**: 사용자의 Paper Review Writing Guideline v3(헤더 `Title/Venue/One line summary`, ML 5섹션·CHI 6섹션, 마지막에 저자 Limitations)를 리뷰 출력 형식으로 씀. **"더 읽을거리" 섹션 삭제**, "한 줄 요약"은 비워 두고 사용자가 직접 씀, 리뷰에 연구 프로필은 넣지 않음. 추천 후보의 새 출처와 [+큐] 버튼 재설계는 기획팀 몫 | [review-and-podcast](../architecture/review-and-podcast.md) |
 | 2026-12-06 | **설정 > 화면 모양**(색 세트·밝기 라이트/다크/시스템·화면 구조)을 D9에 추가, iPhone은 M7 설정에 색 세트·밝기만. 값은 한 곳에 저장해 프로토타입 도구 막대와 공유 | [PRODUCT.md](../../PRODUCT.md) "디자인 방향", Beads pc-fjb |
+| 2026-12-06 | 코드 저장소는 `~/papercast` 그대로 두고 `vibe-coding-playground`에 서브모듈(`projects/papercast`)로만 등록. 원격은 github.com/BranKein/papercast | [AGENTS.md](../../AGENTS.md) |
+| 2026-12-06 | 기본 주기 확정: 6시간에 1편(하루 4편) | [runner](../architecture/runner.md) |
