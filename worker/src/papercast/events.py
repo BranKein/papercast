@@ -2,6 +2,8 @@ import json
 from datetime import UTC, datetime
 from typing import TextIO
 
+from papercast import runlog
+
 STARTED = "started"
 ITEM = "item"
 STAGE = "stage"
@@ -25,3 +27,4 @@ class Emitter:
         }
         self.stream.write(json.dumps(payload, allow_nan=False) + "\n")
         self.stream.flush()
+        runlog.write(event, **fields)

@@ -3,13 +3,14 @@
 import json
 import subprocess
 import time
+import traceback
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from sqlite3 import Connection
 
-from papercast import events, fetcher, paths, queue
+from papercast import events, fetcher, paths, queue, runlog
 from papercast.config import Config
 from papercast.engines import registry
 from papercast.engines.base import Engine
@@ -80,14 +81,26 @@ def _render_audio(
             progress=progress,
         )
     except ImportError:
-        return StageOutcome("failed", error="tts_not_installed")
+        return _audio_failed(item_id, "tts_not_installed")
     except RuntimeError as error:
         if isinstance(error.__cause__, ImportError):
-            return StageOutcome("failed", error="tts_not_installed")
-        return StageOutcome("failed", error="audio_error")
+            return _audio_failed(item_id, "tts_not_installed")
+        return _audio_failed(item_id, "audio_error")
     except (ValueError, TypeError, KeyError, OSError, subprocess.CalledProcessError):
-        return StageOutcome("failed", error="audio_error")
+        return _audio_failed(item_id, "audio_error")
     return StageOutcome("done")
+
+
+def _audio_failed(item_id: str, code: str) -> StageOutcome:
+    # Called inside an except block, so the traceback is the audio failure's.
+    runlog.write(
+        "exception",
+        item=item_id,
+        stage="audio",
+        code=code,
+        traceback=traceback.format_exc()[-4000:],
+    )
+    return StageOutcome("failed", error=code)
 
 
 def _extract_if_needed(item: dict, home: Path) -> fetcher.FetchResult | None:
@@ -201,6 +214,14 @@ def execute(
                 queue.set_stage_result(connection, item_id, stage, state=state)
             else:
                 state = outcome.state
+                if state != "done":
+                    runlog.write(
+                        "stage_failed" if state == "failed" else "stage_blocked",
+                        item=item_id,
+                        stage=stage,
+                        state=state,
+                        error=getattr(outcome, "error", None),
+                    )
             engine_outcome = outcome if isinstance(outcome, StageOutcome) else None
             emitter.emit(
                 events.STAGE,

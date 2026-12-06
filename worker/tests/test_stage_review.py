@@ -2,8 +2,9 @@ from contextlib import closing
 
 import pytest
 
-from papercast import db, paths, prompts, queue
+from papercast import db, paths, prompts, queue, runlog
 from papercast.config import Config, EngineConfig
+from papercast.engines.base import EngineResult
 from papercast.engines.fake import FakeEngine
 from papercast.engines.usage import Usage, Window
 from papercast.stages import review
@@ -310,3 +311,61 @@ def test_engine_sees_only_copied_paper_files(home, paper):
 
     assert run_review(home, item, {"claude": Spy({"review": VALID})}).state == "done"
     assert seen == [["paper.pdf", "paper.txt"]]
+
+
+def test_engine_attempts_and_failures_are_logged_without_the_prompt(home, paper):
+    import json
+
+    item, _ = paper
+
+    class Failing(FakeEngine):
+        def run(self, request):
+            return EngineResult(
+                False,
+                "",
+                71,
+                "CLI exited unsuccessfully.",
+                "error",
+                "claude",
+                request.model,
+                1.234,
+                "sandbox helper failed",
+            )
+
+    runlog.configure(home, "run-x")
+    try:
+        run_review(home, item, {"claude": Failing()})
+    finally:
+        runlog.close()
+    lines = (paths.logs_dir(home) / runlog.NAME).read_text(encoding="utf-8")
+    (record,) = map(json.loads, lines.splitlines())
+    assert record["event"] == "engine"
+    assert (record["item"], record["stage"], record["attempt"]) == (
+        item["id"],
+        "review",
+        1,
+    )
+    assert (record["kind"], record["exit_code"], record["elapsed_s"]) == (
+        "error",
+        71,
+        1.2,
+    )
+    assert record["stderr_tail"] == "sandbox helper failed"
+    assert "원본 논문" not in lines
+
+
+def test_rejected_review_is_logged_as_validation(home, paper):
+    import json
+
+    item, _ = paper
+    runlog.configure(home, "run-y")
+    try:
+        run_review(home, item, {"claude": FakeEngine({"review": [BAD, VALID]})})
+    finally:
+        runlog.close()
+    lines = (
+        (paths.logs_dir(home) / runlog.NAME).read_text(encoding="utf-8").splitlines()
+    )
+    kinds = [json.loads(line)["event"] for line in lines]
+    assert kinds == ["engine", "validation", "engine"]
+    assert BAD not in "\n".join(lines)
