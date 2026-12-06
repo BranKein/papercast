@@ -226,9 +226,7 @@ def execute(
                         "remaining_pct": None,
                         "threshold_pct": getattr(
                             config.engine_limits, f"{engine}_min_remaining_pct", None
-                        )
-                        if stage == "review"
-                        else None,
+                        ),
                         "resets_at": engine_outcome.resets_at,
                     }
                     emitter.emit(events.STOPPED, **stopped)
