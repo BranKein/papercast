@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::{
+    areas::cli_guide,
     settings::Settings,
     state::AppState,
     theme::{
@@ -204,10 +205,9 @@ impl Render for SettingsView {
                     .child(welcome.clone()),
             );
         }
-        let (current, error) = {
-            let state = self.state.read(cx);
-            (state.settings, state.error.clone())
-        };
+        let state = self.state.read(cx);
+        let current = state.settings;
+        let error = state.error.clone().filter(|_| state.cli_missing.is_none());
         // Swatches show each palette in the scheme the app is using right now.
         let scheme = current.mode.resolve(window.appearance());
         let cards = PALETTES.map(|palette| {
@@ -224,6 +224,7 @@ impl Render for SettingsView {
                 .font_family(FONT_UI)
                 .text_color(ui.text)
                 .child(div().text_size(FS_2XL).child("설정"))
+                .children(cli_guide::render(&self.state, ui, cx))
                 .child(
                     div().flex().child(
                         button(
