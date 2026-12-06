@@ -4,6 +4,7 @@ mod prompts;
 mod recommendations;
 mod samples;
 mod settings;
+mod welcome;
 
 use gpui::{AppContext as _, Context, Entity, IntoElement};
 

@@ -13,11 +13,18 @@ use crate::{
         Colors, FONT_UI, FS_2XL, FS_LG, FS_SM, FS_XS, Mode, Palette, R_LG, R_MD, SP_1, SP_2, SP_3,
         SP_4, SP_5, Theme,
     },
+    widgets::{ButtonKind, button},
 };
 
-use super::samples::SampleSource;
+use super::{
+    recommendations::sample_badge,
+    samples::SampleSource,
+    welcome::{self, Welcome},
+};
 
 const SCROLL_ID: &str = "settings-scroll";
+const WELCOME_OPEN_ID: &str = "settings-welcome-open";
+const WELCOME_CLOSE_ID: &str = "settings-welcome-close";
 
 const PALETTES: [Palette; 3] = [Palette::Ink, Palette::Metro, Palette::Celadon];
 const MODES: [Mode; 3] = [Mode::Light, Mode::Dark, Mode::System];
@@ -41,6 +48,7 @@ fn mode_label(mode: Mode) -> &'static str {
 /// Settings screen: appearance and sample device/account information.
 pub struct SettingsView {
     state: Entity<AppState>,
+    welcome: Option<Entity<Welcome>>,
     _observer: Subscription,
 }
 
@@ -49,6 +57,7 @@ impl SettingsView {
         let observer = cx.observe(&state, |_, _, cx| cx.notify());
         Self {
             state,
+            welcome: None,
             _observer: observer,
         }
     }
@@ -168,6 +177,33 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = cx.global::<Theme>().colors();
+        if let Some(welcome) = &self.welcome {
+            return div().id(SCROLL_ID).size_full().overflow_y_scroll().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(SP_4)
+                    .p(SP_5)
+                    .font_family(FONT_UI)
+                    .text_color(ui.text)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(SP_3)
+                            .child(
+                                button(WELCOME_CLOSE_ID, "닫기", ButtonKind::Secondary, false, ui)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.welcome = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(sample_badge(ui)),
+                    )
+                    .child(welcome.clone()),
+            );
+        }
         let (current, error) = {
             let state = self.state.read(cx);
             (state.settings, state.error.clone())
@@ -188,6 +224,27 @@ impl Render for SettingsView {
                 .font_family(FONT_UI)
                 .text_color(ui.text)
                 .child(div().text_size(FS_2XL).child("설정"))
+                .child(
+                    div().flex().child(
+                        button(
+                            WELCOME_OPEN_ID,
+                            "처음 실행 안내 미리보기",
+                            ButtonKind::Secondary,
+                            false,
+                            ui,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let welcome = cx.new(|_| Welcome::new());
+                            cx.subscribe(&welcome, |this, _, _: &welcome::Finished, cx| {
+                                this.welcome = None;
+                                cx.notify();
+                            })
+                            .detach();
+                            this.welcome = Some(welcome);
+                            cx.notify();
+                        })),
+                    ),
+                )
                 .child(
                     div()
                         .flex()
@@ -236,9 +293,13 @@ mod tests {
     fn element_ids_are_distinct() {
         let mut ids: Vec<gpui::ElementId> = vec![
             SCROLL_ID.into(),
+            WELCOME_OPEN_ID.into(),
+            WELCOME_CLOSE_ID.into(),
             account::LOGOUT_ID.into(),
             account::STORAGE_ID.into(),
         ];
+        ids.extend(welcome::CONTROL_IDS.map(Into::into));
+        ids.extend(welcome::choice_ids());
         ids.extend(PALETTES.iter().map(|p| ("palette", *p as usize).into()));
         ids.extend(MODES.iter().map(|m| ("mode", *m as usize).into()));
         ids.extend(security::ACTION_IDS.map(Into::into));
