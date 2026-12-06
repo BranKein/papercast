@@ -49,3 +49,4 @@
 | 2026-12-06 | 사용자에게 하는 **답변은 반드시 한국어**(Claude·Codex 모두, 보고·질문 카드 포함). 코드·식별자·커밋 메시지는 영어 | [AGENTS.md](../../AGENTS.md) "작업 규칙" |
 | 2026-12-06 | **NotebookLM·Gemini는 완전히 제외**: 오디오는 대본 + 로컬 TTS(Qwen3)만. 프로토타입·설정·코드에 선택지로 넣지 않고, 관련 이슈(pc-jcl.4, pc-jcl.5, pc-c8r)는 닫음. 기존 문서의 NotebookLM 언급은 기획팀이 정리(조사 문서는 참고용 보관) | [AGENTS.md](../../AGENTS.md) "작업 규칙" |
 | 2026-12-06 | 남은 사용량이 15% 아래(5시간·주간, Claude·Codex 각각)면 작업을 멈추고 초기화 시각 직후로 `schedule_task` 예약해 이어서 함 | [AGENTS.md](../../AGENTS.md) "사용량 한도" |
+| 2026-12-06 | **Codex 엔진 읽기 범위**: 읽기 전용 샌드박스 플래그만으로는 작업 폴더 밖(~/.ssh 등)을 읽을 수 있어서, Papercast 전용 Codex 권한 프로필을 만들어 읽기를 작업 폴더(`<home>/jobs/<job_id>`)로 제한. Papercast가 만드는 파일·업로드 PDF는 전부 한 보관 폴더(`<home>` = `~/Library/Application Support/Papercast/`)에 모음 | [security](../architecture/security.md) 3.1, [cli](../architecture/cli.md) 1.1 |
