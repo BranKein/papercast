@@ -1,0 +1,9 @@
+[package]
+name = "papercast-desktop"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "ce8287d2db6a529656c58b26161187b499652caf", default-features = false }
+# Runtime shader compilation lets local builds use Metal without Xcode's optional compiler.
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "ce8287d2db6a529656c58b26161187b499652caf", default-features = false, features = ["font-kit", "runtime_shaders"] }
