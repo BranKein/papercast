@@ -11,33 +11,57 @@ mod ui;
 mod views;
 mod widgets;
 
-use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{
+    App, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
+};
+use state::AppState;
 use ui::Shell;
 
+/// The shared state, kept alive by the app so it survives closing every window.
+struct Resident(Entity<AppState>);
+
+impl Global for Resident {}
+
 fn main() {
-    gpui_platform::application().run(|cx: &mut App| {
-        menu_bar::install();
+    let app = gpui_platform::application();
+    // Dock icon click with no window open: bring the window back.
+    app.on_reopen(open_shell);
+    app.run(|cx: &mut App| {
         actions::bind_keys(cx);
         let settings = settings::Settings::default();
         theme::Theme::set(cx, settings.palette, settings.mode);
-        // slot: Keep the app running after the last window closes.
-        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(700.0), px(500.0))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Papercast".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            move |window, cx| {
-                let state = cx.new(|cx| state::AppState::new(settings, cx));
-                cx.new(|cx| Shell::new(settings, state, window, cx))
-            },
-        )
-        .detach_and_log_err(cx);
-        cx.activate(true);
+        let state = cx.new(|cx| AppState::new(settings, cx));
+        cx.set_global(Resident(state.clone()));
+        // On macOS closing the last window does not quit (gpui `QuitMode::Default`), so the
+        // menu bar item below stays; "Papercast 끝내기" there is the way to quit.
+        menu_bar::install(state, open_shell, cx);
+        open_shell(cx);
     });
+}
+
+/// Opens the main window, or raises it when one is already open.
+fn open_shell(cx: &mut App) {
+    cx.activate(true);
+    if let Some(window) = cx.windows().first() {
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .ok();
+        return;
+    }
+    let state = cx.global::<Resident>().0.clone();
+    let settings = state.read(cx).settings;
+    let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(700.0), px(500.0))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Papercast".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        move |window, cx| cx.new(|cx| Shell::new(settings, state, window, cx)),
+    )
+    .detach_and_log_err(cx);
 }
