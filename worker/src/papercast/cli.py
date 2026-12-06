@@ -608,6 +608,41 @@ class Stop:
         )
 
 
+class Config:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "config", help="Read or write worker settings", allow_abbrev=False
+        )
+        actions = parser.add_subparsers(dest="action", required=True)
+        for action in ("get", "set"):
+            command = actions.add_parser(action, allow_abbrev=False)
+            command.add_argument("key", nargs="?" if action == "get" else None)
+            if action == "set":
+                command.add_argument("value")
+            _add_global_options(command)
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        path = paths.config_path(paths.home(args.home))
+        try:
+            if args.action == "set":
+                data = config.set_value(path, args.key, args.value)
+                summary = f"{args.key} = {data['value']}"
+            elif args.key is not None:
+                value = config.get(path, args.key)
+                data = {"key": args.key, "value": value}
+                summary = f"{args.key} = {value}"
+            else:
+                values = config.get(path)
+                data = {"config": values}
+                summary = "\n".join(f"{key} = {value}" for key, value in values.items())
+        except (ValueError, TypeError, OSError) as error:
+            return fail(ERROR, str(error), json_output=args.json)
+        return ok(data, json_output=args.json, summary=summary)
+
+
 class Service:
     @staticmethod
     def register(subparsers):
@@ -692,6 +727,7 @@ COMMANDS = [
     Tick,
     Run,
     Stop,
+    Config,
     Service,
 ]
 

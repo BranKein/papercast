@@ -1,5 +1,8 @@
+import json
+import os
+import tempfile
 import tomllib
-from dataclasses import dataclass, field, fields, is_dataclass, replace
+from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 
 
@@ -85,3 +88,87 @@ def load(path: Path) -> tuple[Config, list[str]]:
         name = f"engines.{stage}"
         warnings.append(f"Unknown config key: {name!r}")
     return config, warnings
+
+
+def _flatten(values: dict, prefix: str = "") -> dict:
+    result = {}
+    for key, value in values.items():
+        name = f"{prefix}{key}"
+        if isinstance(value, dict):
+            result.update(_flatten(value, f"{name}."))
+        else:
+            result[name] = value
+    return result
+
+
+def get(path: Path, key: str | None = None):
+    settings, _ = load(path)
+    values = _flatten(asdict(settings))
+    if key is None:
+        return values
+    if key not in values:
+        raise ValueError(f"Unknown config key: {key!r}")
+    return values[key]
+
+
+def _toml(values: dict, prefix: str = "") -> str:
+    lines = []
+    for key, value in values.items():
+        if isinstance(value, dict):
+            continue
+        if type(value) not in (str, int, bool):
+            raise TypeError(f"Unsupported config value for {key!r}")
+        lines.append(f"{json.dumps(key)} = {json.dumps(value, ensure_ascii=False)}")
+    for key, value in values.items():
+        if isinstance(value, dict):
+            name = f"{prefix}.{json.dumps(key)}" if prefix else json.dumps(key)
+            lines.extend((f"\n[{name}]", _toml(value, name)))
+    return "\n".join(lines) + "\n"
+
+
+def set_value(path: Path, key: str, value: str) -> dict:
+    previous = get(path, key)
+    default = _flatten(asdict(Config()))[key]
+    try:
+        converted = int(value) if type(default) is int else value
+    except ValueError:
+        raise ValueError(f"Invalid type for config key {key!r}") from None
+    choices = None
+    if key == "default_target":
+        choices = ("review", "script", "audio")
+    elif key == "audio.backend":
+        choices = ("qwen3", "fake")
+    elif key.startswith("engines."):
+        if key.endswith(".engine"):
+            choices = ("claude", "codex", "fake")
+        elif key.endswith(".fallback"):
+            choices = ("claude", "codex", "fake", "")
+    if choices is not None and converted not in choices:
+        raise ValueError(f"Invalid value for config key {key!r}")
+
+    try:
+        with path.open("rb") as stream:
+            values = tomllib.load(stream)
+    except FileNotFoundError:
+        values = {}
+    table = values
+    parts = key.split(".")
+    for part in parts[:-1]:
+        table = table.setdefault(part, {})
+    table[parts[-1]] = converted
+    # shortcut: rewriting drops TOML comments; use a preserving writer if comments become user data.
+    content = _toml(values)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(content)
+        load(temporary)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return {"key": key, "value": converted, "previous": previous}

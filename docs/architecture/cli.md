@@ -227,6 +227,18 @@ macOS LaunchAgent로 스케줄을 맡겨요(GUI가 없을 때의 기본, 5절). 
 - `install`은 먼저 `launchctl bootout`(실패 무시)을 하고 `bootstrap`해서 몇 번을 불러도 같아요. `uninstall`은 `bootout` + plist 삭제이고 설치 전이어도 0. 명령은 `gui/<uid>` 도메인.
 - `--dry-run --json` → `{"plist_path", "plist", "commands": [[...]]}`(uninstall은 `plist` 없음). `status --json` → `{"installed", "loaded", "plist_path"}`(`launchctl print` 종료 코드 0이면 loaded). `status`에 `--dry-run`은 사용법 오류(2).
 
+### 4.9 `config get/set`
+
+```
+papercast-cli config get [key] [--json]
+papercast-cli config set <key> <value> [--json]
+```
+
+- 점 표기 키로 설정을 읽고 써요(예: `items_per_tick`, `engines.review.engine`, `audio.backend`).
+- `get`은 기본값·대본 단계 상속을 포함해 돌려줘요. 키를 주면 `{"key": "…", "value": …}`, 생략하면 `{"config": {"평평한 키": 값, …}}`.
+- `set`은 대상 필드 타입에 맞게 정수 또는 문자열로 변환하고 `{"key": "…", "value": …, "previous": …}`를 돌려줘요. 임시 파일을 기존 로더로 검증한 뒤 원자적으로 교체해요. TOML 주석은 보존하지 않아요.
+- 알 수 없는 키, 잘못된 타입·목표·엔진·오디오 백엔드는 종료 코드 1(`error`). 실패하면 기존 파일은 바꾸지 않아요. 엔진 폴백은 빈 문자열로 끌 수 있어요.
+
 ## 5. 6시간 스케줄 (GUI 없을 때)
 
 - LaunchAgent `com.papercast.tick`(제안): 자주(예: **30분마다** + 로그인 때) `papercast-cli tick --if-due --trigger launchd --events jsonl`을 불러요. 로그는 `<home>/logs/launchd.log`.
@@ -258,6 +270,7 @@ codex_min_remaining_pct = 15
 backend = "qwen3"       # qwen3 | fake(테스트용)
 ```
 
+- 위 키는 `config get/set`으로 읽고 쓸 수 있어요.
 - 한도 기본값은 사용자 규칙 "남은 사용량 15% 아래면 멈춤"(5시간·주간 어느 창이든)에 맞춰요([engines](engines.md) 2절의 20/10은 제안값이었음).
 - 설정 파일이 없어도 위 기본값으로 돌아요. 알 수 없는 키는 경고만.
 
