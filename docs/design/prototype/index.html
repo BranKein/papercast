@@ -573,7 +573,7 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .phone-status { display: flex; justify-content: space-between; padding: 10px 22px 6px; font-size: var(--fs-sm); font-weight: 700; }
 .phone-main { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px 22px; }
 .phone-main > * + * { margin-top: 14px; }
-.phone-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.phone-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); }
 .phone-tabs .button {
   display: grid; justify-items: center; align-content: center; gap: 2px;
   border: 0; background: transparent; color: var(--text-2); font-size: var(--fs-xs);
@@ -853,7 +853,7 @@ const SCREEN_LIST = [
     ['review-only', '리뷰만'], ['with-podcast', '팟캐스트 있음'],
     ['reviewing', '리뷰 만드는 중'], ['review-failed', '리뷰 실패']
   ]],
-  ['M7', '다운로드', 'phone', [
+  ['M7', '설정 · 다운로드', 'phone', [
     ['empty', '받은 에피소드가 없어요'], ['storage-near-limit', '용량 거의 참'],
     ['hash-mismatch', '받기 실패 · 해시 불일치'], ['no-space', '받기 실패 · 공간 부족'],
     ['downloading', '받는 중'], ['paused', '받기 일시 정지'], ['editing', '편집 모드']
@@ -1174,7 +1174,7 @@ function render() {
   const desktop = ['desktop', 'overlay'].includes(screen.kind) || screen.id === '_kit';
   viewport.innerHTML = `<section class="surface ${desktop ? 'desktop' : screen.kind}" aria-label="${screen.name}">
     ${desktop ? shell(libraryContext ?? ctx, content) : screen.kind === 'phone'
-      ? phoneShell(ctx, content, ({ M2: 'M1' })[screen.id] ?? screen.id)
+      ? phoneShell(ctx, content, ({ M2: 'M1', M7: 'M8' })[screen.id] ?? screen.id)
       : ctx.notices + content}
   </section>`;
   const search = control('shell-search');
@@ -3286,7 +3286,7 @@ Object.assign(icons, phoneIcons);
 
 const phoneTabs = [
   ['M1', '듣기', 'play'], ['M3', '큐', 'queue'], ['M4', '추천', 'library'],
-  ['M5', '상태', 'current'], ['M7', '다운로드', 'download'], ['M8', '설정', 'settings']
+  ['M5', '상태', 'current'], ['M8', '설정', 'settings']
 ];
 const phonePlayback = new Map();
 let phonePlaying = '';
@@ -3709,13 +3709,8 @@ SCREENS.M7 = {
       : ({ downloading: 'running', paused: 'paused', 'hash-mismatch': 'failed', 'no-space': 'no-space' })[state];
     const locked = ctx.global.offline || ctx.global.sessionExpired;
     const action = (label, name, disabled = false) => button(label, { disabled, attributes: `data-m7-action="${name}"` });
-    const settings = [
-      ['wifi', '와이파이 자동 받기'], ['cellular', '셀룰러 스트리밍'],
-      ['limit', '저장 한도', ['1', '2', '5']], ['cleanup', '다 들은 것 자동 정리', ['끔', '1일', '7일']],
-      ['like', `${icon('like')} 좋아요 남기기`]
-    ];
     return `<div class="m7">
-      <header class="phone-row"><h1>다운로드</h1>${editing ? '' : action('편집', 'edit', !episodes.length)}</header>
+      <header class="phone-row"><h1>${button('\u2039 설정', { attributes: 'data-route="M8" aria-label="설정으로 돌아가기"' })} 다운로드</h1>${editing ? '' : action('편집', 'edit', !episodes.length)}</header>
       <section aria-label="저장 용량">
         <div class="phone-row"><strong>저장 용량</strong><span class="m7-size">${Number(used.toFixed(2))}GB / ${limit}GB</span></div>
         <progress value="${used}" max="${limit}" aria-label="사용한 저장 용량"></progress>
@@ -3753,11 +3748,6 @@ SCREENS.M7 = {
           <div class="phone-controls">${action('선택한 것 삭제', 'selected', !selected.length)}
           ${action('다 들은 것 모두 삭제', 'listened', !listened.length)}${action('완료', 'finish')}</div>` : ''}
       </section>
-      <section><h2>설정</h2>
-        ${settings.map(([key, label, options]) => `<label class="m7-setting"><span>${label}</span>
-        ${options ? `<select data-m7-setting="${key}">${options.map(value =>
-          `<option value="${value}" ${m7Settings[key] === value ? 'selected' : ''}>${value}${key === 'limit' ? 'GB' : ''}</option>`).join('')}</select>`
-          : `<input type="checkbox" role="switch" data-m7-setting="${key}" ${m7Settings[key] ? 'checked' : ''}>`}</label>`).join('')}</section>
     </div>`;
   },
   after(ctx) {
@@ -3846,9 +3836,12 @@ SCREENS.M8 = {
       </section>
       <section><h2>다운로드</h2>
         ${sw('data-m7-setting="wifi"', 'Wi-Fi에서만 받기', m7Settings.wifi)}
+        ${sw('data-m7-setting="cellular"', '셀룰러 스트리밍', m7Settings.cellular)}
+        ${select('m7-setting', 'limit', '저장 한도', ['1', '2', '5'], 'GB')}
         ${select('m7-setting', 'cleanup', '다 들은 것 자동 삭제', ['끔', '1일', '7일'])}
         <div class="phone-row"><strong>저장 공간</strong><span class="m7-size">${Number(used.toFixed(2))}GB / ${m7Settings.limit}GB</span></div>
         <progress value="${used}" max="${m7Settings.limit}" aria-label="사용한 저장 공간"></progress>
+        <div class="phone-controls">${button('받은 에피소드 보기', { attributes: 'data-route="M7"' })}</div>
       </section>
       <section><h2>재생</h2>
         ${select('m8-setting', 'speed', '기본 속도', ['0.8', '1.0', '1.25', '1.5', '2.0'], '배')}
