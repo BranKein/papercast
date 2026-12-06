@@ -1,0 +1,10 @@
+[package]
+name = "papercast-audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp4"] }
+
+[dev-dependencies]
+rodio = { version = "0.23", default-features = false, features = ["wav"] }
