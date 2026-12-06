@@ -1,10 +1,12 @@
 import os
 from pathlib import Path
 
+DEFAULT_HOME = "~/Library/Application Support/Papercast"
+
 
 def home(arg: str | Path | None = None) -> Path:
     if arg is None:
-        arg = os.getenv("PAPERCAST_HOME") or "~/Library/Application Support/Papercast"
+        arg = os.getenv("PAPERCAST_HOME") or DEFAULT_HOME
     return Path(arg).expanduser().absolute()
 
 
