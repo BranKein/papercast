@@ -2,11 +2,12 @@ use papercast_service::cli::{Cli, Result};
 
 use crate::theme::{Mode, Palette};
 
-/// Desktop app preferences, stored by the worker as `ui.palette` / `ui.mode`.
+/// Desktop app preferences, stored under the worker's `ui` config.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     pub palette: Palette,
     pub mode: Mode,
+    pub auto_run: bool,
 }
 
 impl Settings {
@@ -25,12 +26,14 @@ impl Settings {
             mode: read(cli, "ui.mode")
                 .and_then(|value| Mode::from_str(&value))
                 .unwrap_or(defaults.mode),
+            auto_run: read(cli, "ui.auto_run").as_deref() == Some("true"),
         }
     }
 
     pub fn save(&self, cli: &mut dyn Cli) -> Result<()> {
         cli.config_set("ui.palette", self.palette.as_str())?;
-        cli.config_set("ui.mode", self.mode.as_str())
+        cli.config_set("ui.mode", self.mode.as_str())?;
+        cli.config_set("ui.auto_run", if self.auto_run { "true" } else { "false" })
     }
 }
 
@@ -45,6 +48,7 @@ mod tests {
         assert_eq!(Settings::load(&mut cli), Settings::default());
         cli.config_set("ui.palette", "neon").unwrap();
         cli.config_set("ui.mode", "").unwrap();
+        cli.config_set("ui.auto_run", "yes").unwrap();
         assert_eq!(Settings::load(&mut cli), Settings::default());
     }
 
@@ -54,6 +58,13 @@ mod tests {
         let settings = Settings {
             palette: Palette::Celadon,
             mode: Mode::Dark,
+            auto_run: true,
+        };
+        settings.save(&mut cli).unwrap();
+        assert_eq!(Settings::load(&mut cli), settings);
+        let settings = Settings {
+            auto_run: false,
+            ..settings
         };
         settings.save(&mut cli).unwrap();
         assert_eq!(Settings::load(&mut cli), settings);
