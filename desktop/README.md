@@ -1,6 +1,6 @@
 # Papercast 데스크톱 앱
 
-macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../docs/design/ia.md#2-메인-창-구역)을 이름표로 표시해요. 기본 창 크기는 1280×800이고, 최소 크기는 800×480이에요.
+macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../docs/design/ia.md#2-메인-창-구역)을 이름표로 표시해요. 기본 창 크기는 1280×800이고, 최소 크기는 700×500이에요.
 
 ## GPUI
 
@@ -12,14 +12,27 @@ macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../do
 
 ## 앱 구조와 테마
 
-`app/src/`는 모듈 하나가 하나의 역할을 맡아요. 화면이 늘면 `ui.rs`의 `Shell`(A~E 구역 틀) 아래에 화면별 모듈을 하나씩 더해요.
+`app/src/`는 모듈 하나가 하나의 역할을 맡아요. 후속 이슈는 자기 파일만 채우면 돼요(아래 표의 `slot`).
 
 | 모듈 | 역할 |
 |---|---|
 | `theme.rs` | 디자인 토큰: 색 세트 3개(ink·metro·celadon) × 라이트/다크, 글꼴·글자 크기·간격·모서리 상수, 현재 테마(`Theme`, GPUI 전역) |
-| `ui.rs` | `Shell`: 테마 색으로 A~E 구역을 그림 |
+| `ui.rs` | `Shell`: 구역 조립, 라우트·레일 접기·큐 열림 상태, 단축키 핸들러 |
+| `layout.rs` | 구역 치수 상수와 좁은 창 규칙 `Layout::for_width(폭, 레일 수동 선택, 큐 열림)` |
+| `route.rs` | `Route`(추천·라이브러리·프롬프트·설정). ⌘1~4 = 레일 순서. 상세 화면은 variant로 추가 |
+| `actions.rs` | GPUI 액션과 키 바인딩(컨텍스트 `"Shell"`) |
+| `areas/top_bar.rs` | A 상단 바 — 상태 칩·사용률 자리는 pc-xmi.9 |
+| `areas/rail.rs` | B 레일 (⌘1~4, 접기) |
+| `areas/queue.rs` | D 큐 사이드바와 가장자리 탭 — 내용은 pc-xmi.8 |
+| `areas/mini_player.rs` | E 미니 플레이어 — pc-xmi.13, `Shell.mini_player_visible`이 켜질 때만 보임 |
+| `views/*.rs` | C 본문. 파일마다 화면 하나(지금은 "준비 중"): `library.rs` pc-xmi.10, `settings.rs` pc-xmi.11 |
+| `widgets.rs` | 공용 위젯(단계 점, 상태 칩, 버튼, 순번 배지) |
 | `settings.rs` · `state.rs` | 화면 모양 설정(색 세트·밝기), 앱 상태 |
 | `menu_bar.rs` | 메뉴 막대(후속) |
+
+**좁은 창 규칙**(폭은 렌더마다 `window.viewport_size()`로 판단): 폭 ≥ 1100은 레일(160)+본문+큐(320). 800~1100은 큐가 오른쪽 가장자리 탭(24)으로 접히고 탭이나 ⌘⇧B로 본문 위에 겹쳐 열려요. 800 미만은 레일이 아이콘만(48). 레일 접기 버튼·⌘B로 고른 수동 선택이 폭 규칙보다 우선해요.
+
+**단축키**(제안 — ⌘B·⌘⇧B는 사용자가 정한 키가 아니에요): ⌘K 검색, ⌘N 논문 넣기, Space 재생/정지, ⌘, 설정, ⌘1~4 이동, ⌘B 레일, ⌘⇧B 큐. ⌘K·⌘N·Space 핸들러는 빈 자리예요. Space는 `"Shell"` 컨텍스트에만 걸어, 텍스트 입력에 포커스가 있으면 입력이 먼저 받아요.
 
 - 값은 [프로토타입](../docs/design/prototype/index.html)의 팔레트 CSS를 그대로 옮겼어요. 웹 전용 효과(blur, 그림자)는 옮기지 않았어요.
 - 화면에서는 `cx.global::<Theme>().colors()`로 색을 읽어요. 색을 바꿀 때는 `Theme::set(cx, palette, mode)` 하나만 불러요. 밝기 `System`은 GPUI의 `cx.window_appearance()`로 정하고, 시스템 라이트/다크가 바뀌면 `Shell`이 `observe_window_appearance`로 다시 정해요. 라이트·다크로 고정하면 `cx.set_window_appearance`로 창 테두리도 맞춰요.
