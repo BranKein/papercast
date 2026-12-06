@@ -1,6 +1,6 @@
 use gpui::{
-    Context, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
-    Styled, Subscription, Window, div, prelude::*,
+    Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement,
+    Render, Styled, Subscription, Window, div, prelude::*,
 };
 
 use crate::{
@@ -8,18 +8,29 @@ use crate::{
         FocusSearch, GoTo1, GoTo2, GoTo3, GoTo4, NewPaper, OpenSettings, TogglePlayback,
         ToggleQueue, ToggleRail,
     },
-    areas::{mini_player, queue, rail, top_bar},
+    areas::{
+        add_paper::AddPaper,
+        mini_player,
+        queue::{self, QueuePanel},
+        rail,
+        top_bar::TopBar,
+    },
     layout::{Layout, QUEUE_EDGE_W, QueueMode, RailMode},
     route::Route,
     settings::Settings,
     state::AppState,
     theme::{FONT_UI, FS_SM, Theme},
-    views,
+    views::{self, Views},
 };
 
 pub struct Shell {
     _settings: Settings,
-    _state: AppState,
+    _state: Entity<AppState>,
+    top_bar: Entity<TopBar>,
+    add_paper: Entity<AddPaper>,
+    queue: Entity<QueuePanel>,
+    views: Views,
+    _state_observer: Subscription,
     route: Route,
     /// The user's manual rail choice; `None` follows the width rule.
     rail_override: Option<RailMode>,
@@ -34,7 +45,7 @@ pub struct Shell {
 impl Shell {
     pub fn new(
         settings: Settings,
-        state: AppState,
+        state: Entity<AppState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -43,12 +54,23 @@ impl Shell {
             Theme::refresh_system(cx);
             cx.notify();
         });
+        // Repaint when the shared state (data, settings) changes.
+        let state_observer = cx.observe(&state, |_, _, cx| cx.notify());
         // Key bindings are scoped to the "Shell" context, so the shell holds focus by default.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self {
             _settings: settings,
+            top_bar: cx.new(|cx| TopBar::new(state.clone(), cx)),
+            add_paper: {
+                let dialog = cx.new(|cx| AddPaper::new(state.clone(), cx));
+                cx.observe(&dialog, |_, _, cx| cx.notify()).detach();
+                dialog
+            },
+            queue: cx.new(|cx| QueuePanel::new(state.clone(), cx)),
+            views: Views::new(&state, cx),
             _state: state,
+            _state_observer: state_observer,
             route: Route::default(),
             rail_override: None,
             queue_open: false,
@@ -104,8 +126,10 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ToggleQueue, _, cx| this.toggle_queue(cx)))
             // slot: pc-xmi.9 focuses the search field.
             .on_action(|_: &FocusSearch, _, _| {})
-            // slot: pc-xmi.8 opens the add-paper dialog.
-            .on_action(|_: &NewPaper, _, _| {})
+            .on_action(cx.listener(|this, _: &NewPaper, window, cx| {
+                this.add_paper
+                    .update(cx, |dialog, cx| dialog.open(window, cx))
+            }))
             // slot: pc-xmi.13 plays or pauses the current episode.
             .on_action(|_: &TogglePlayback, _, _| {})
             .flex()
@@ -115,7 +139,7 @@ impl Render for Shell {
             .text_color(k.text)
             .font_family(FONT_UI)
             .text_size(FS_SM)
-            .child(top_bar::render(k, window))
+            .child(self.top_bar.clone())
             .child(
                 div()
                     .relative()
@@ -128,10 +152,10 @@ impl Render for Shell {
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .child(views::render(self.route, k)),
+                            .child(views::render(self.route, k, &self.views)),
                     )
                     .when(layout.queue == QueueMode::Docked, |el| {
-                        el.child(queue::panel(k))
+                        el.child(self.queue.clone())
                     })
                     .when(layout.queue != QueueMode::Docked, |el| {
                         el.child(queue::edge_tab(k, layout.queue))
@@ -145,12 +169,15 @@ impl Render for Shell {
                                 .bottom_0()
                                 .right(QUEUE_EDGE_W)
                                 .occlude()
-                                .child(queue::panel(k)),
+                                .child(self.queue.clone()),
                         )
                     }),
             )
             .when(self.mini_player_visible, |el| {
                 el.child(mini_player::render(k))
+            })
+            .when(self.add_paper.read(cx).is_open(), |el| {
+                el.child(self.add_paper.clone())
             })
     }
 }

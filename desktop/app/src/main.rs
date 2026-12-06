@@ -3,6 +3,7 @@ mod areas;
 mod layout;
 mod menu_bar;
 mod route;
+mod sample;
 mod settings;
 mod state;
 mod theme;
@@ -31,7 +32,10 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| Shell::new(settings, state::AppState, window, cx)),
+            move |window, cx| {
+                let state = cx.new(|cx| state::AppState::new(settings, cx));
+                cx.new(|cx| Shell::new(settings, state, window, cx))
+            },
         )
         .detach_and_log_err(cx);
         cx.activate(true);

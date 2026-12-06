@@ -270,9 +270,14 @@ codex_min_remaining_pct = 15
 
 [audio]
 backend = "qwen3"       # qwen3 | fake(테스트용)
+
+[ui]
+palette = "ink"        # ink | metro | celadon
+mode = "system"        # light | dark | system
 ```
 
 - 위 키는 `config get/set`으로 읽고 쓸 수 있어요.
+- `ui`는 데스크톱 앱 외관 설정이에요. 워커는 쓰지 않고 앱이 `config get/set`으로 읽고 써요.
 - 한도 기본값은 사용자 규칙 "남은 사용량 15% 아래면 멈춤"(5시간·주간 어느 창이든)에 맞춰요([engines](engines.md) 2절의 20/10은 제안값이었음).
 - 설정 파일이 없어도 위 기본값으로 돌아요. 알 수 없는 키는 경고만.
 

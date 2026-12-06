@@ -21,11 +21,11 @@ macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../do
 | `layout.rs` | 구역 치수 상수와 좁은 창 규칙 `Layout::for_width(폭, 레일 수동 선택, 큐 열림)` |
 | `route.rs` | `Route`(추천·라이브러리·프롬프트·설정). ⌘1~4 = 레일 순서. 상세 화면은 variant로 추가 |
 | `actions.rs` | GPUI 액션과 키 바인딩(컨텍스트 `"Shell"`) |
-| `areas/top_bar.rs` | A 상단 바 — 상태 칩·사용률 자리는 pc-xmi.9 |
+| `areas/top_bar.rs` | A 상단 바(`TopBar` 엔티티) — 상태 칩·사용률 자리는 pc-xmi.9 |
 | `areas/rail.rs` | B 레일 (⌘1~4, 접기) |
-| `areas/queue.rs` | D 큐 사이드바와 가장자리 탭 — 내용은 pc-xmi.8 |
+| `areas/queue.rs` | D 큐 사이드바(`QueuePanel` 엔티티)와 가장자리 탭 — 내용은 pc-xmi.8 |
 | `areas/mini_player.rs` | E 미니 플레이어 — pc-xmi.13, `Shell.mini_player_visible`이 켜질 때만 보임 |
-| `views/*.rs` | C 본문. 파일마다 화면 하나(지금은 "준비 중"): `library.rs` pc-xmi.10, `settings.rs` pc-xmi.11 |
+| `views/*.rs` | C 본문. 파일마다 화면 하나(상태를 가진 화면은 `Library`·`SettingsView` 엔티티이고 `AppState`를 받음, 지금은 "준비 중"): `library.rs` pc-xmi.10, `settings.rs` pc-xmi.11 |
 | `widgets.rs` | 공용 위젯(단계 점, 상태 칩, 버튼, 순번 배지) |
 | `settings.rs` · `state.rs` | 화면 모양 설정(색 세트·밝기), 앱 상태 |
 | `menu_bar.rs` | 메뉴 막대(후속) |
@@ -38,6 +38,17 @@ macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../do
 - 화면에서는 `cx.global::<Theme>().colors()`로 색을 읽어요. 색을 바꿀 때는 `Theme::set(cx, palette, mode)` 하나만 불러요. 밝기 `System`은 GPUI의 `cx.window_appearance()`로 정하고, 시스템 라이트/다크가 바뀌면 `Shell`이 `observe_window_appearance`로 다시 정해요. 라이트·다크로 고정하면 `cx.set_window_appearance`로 창 테두리도 맞춰요.
 - 상태색(running·done·wait·fail)은 항상 아이콘+글자와 함께 써요.
 - 노선도(line) 구조 테마는 이번 범위가 아니에요.
+
+## 앱 상태
+
+모든 화면이 같은 `AppState`(GPUI 엔티티, `app/src/state.rs`)를 읽고 써요. `Shell`이 들고 있고, 바뀌면 화면이 다시 그려져요.
+
+- 필드: `items`(큐), `status`(일꾼·엔진 사용량), `events`(최근 200개), `error`(마지막 새로고침 실패 문구), `settings`, `source`(`Real` 또는 `Sample`).
+- 5초마다 `papercast-cli list`와 `status`를 백그라운드에서 읽어요. 바로 읽으려면 `refresh(cx)`.
+- 데이터를 바꾸는 화면은 `with_cli(cx, job, done)`을 써요. `job`은 UI 스레드 밖에서 CLI로 실행되고(호출은 한 번에 하나씩), `done`이 UI 스레드에서 결과를 받아요. 실패 문구는 `done`에서 `error`에 넣어요.
+- 설정은 `update_settings(settings, cx)`: 테마까지 바로 바꾸고 `config set ui.palette`/`ui.mode`로 저장해요. 시작할 때 `config get`으로 불러와요.
+- `push_event(event)`: 상단바가 일꾼 이벤트를 이어 붙일 자리예요(`Service`는 아직 시작하지 않아요).
+- 환경변수: `PAPERCAST_CLI`(바이너리 경로, 기본은 PATH의 `papercast-cli`), `PAPERCAST_HOME`, `PAPERCAST_DATA=sample`(가짜 데이터 6개로 시작, `app/src/sample.rs`). CLI를 실행할 수 없으면(없음 등) 자동으로 샘플로 바꾸고 `source = Sample`이에요. CLI가 오류를 돌려주기만 하면 계속 `Real`이고 `error`에 담아요.
 
 ## gpui-component 시험 결과 (2026-12-06, pc-xmi.3): 쓰지 않음
 

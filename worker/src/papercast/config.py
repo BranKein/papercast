@@ -24,6 +24,12 @@ class AudioConfig:
     backend: str = "qwen3"
 
 
+@dataclass(frozen=True)
+class UiConfig:
+    palette: str = "ink"
+    mode: str = "system"
+
+
 def _default_engines() -> dict[str, EngineConfig]:
     writer = EngineConfig("codex", "claude")
     return {
@@ -42,6 +48,7 @@ class Config:
     engines: dict[str, EngineConfig] = field(default_factory=_default_engines)
     engine_limits: EngineLimits = field(default_factory=EngineLimits)
     audio: AudioConfig = field(default_factory=AudioConfig)
+    ui: UiConfig = field(default_factory=UiConfig)
 
 
 def _read_settings(defaults, values, warnings, prefix=""):
@@ -138,6 +145,10 @@ def set_value(path: Path, key: str, value: str) -> dict:
         choices = ("review", "script", "audio")
     elif key == "audio.backend":
         choices = ("qwen3", "fake")
+    elif key == "ui.palette":
+        choices = ("ink", "metro", "celadon")
+    elif key == "ui.mode":
+        choices = ("light", "dark", "system")
     elif key.startswith("engines."):
         if key.endswith(".engine"):
             choices = ("claude", "codex", "fake")
