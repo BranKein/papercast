@@ -383,3 +383,33 @@ fn existing_event_parser_covers_all_six_cli_events() {
         assert!(!matches!(parsed.event, WorkerEvent::Unknown(_)), "{value}");
     }
 }
+
+#[test]
+fn config_get_and_set_build_arguments_and_parse_both_shapes() {
+    let mut one = Fixture::new(json!({"key": "ui.mode", "value": "dark"}));
+    let got = one.cli.config_get(Some("ui.mode")).unwrap();
+    assert_eq!(got["ui.mode"], json!("dark"));
+    one.assert_args(&["config", "get", "ui.mode"]);
+
+    let mut all = Fixture::new(json!({"config": {"items_per_tick": 2, "ui.mode": "dark"}}));
+    let got = all.cli.config_get(None).unwrap();
+    assert_eq!(got["items_per_tick"], json!(2));
+    all.assert_args(&["config", "get"]);
+
+    let mut set = Fixture::new(json!({"key": "ui.mode", "value": "light", "previous": "dark"}));
+    set.cli.config_set("ui.mode", "light").unwrap();
+    set.assert_args(&["config", "set", "ui.mode", "light"]);
+}
+
+#[test]
+fn fake_config_round_trips_and_rejects_unknown_keys() {
+    let mut cli = FakeCli::default();
+    assert!(cli.config_get(Some("ui.mode")).is_err());
+    cli.config_set("ui.mode", "dark").unwrap();
+    assert_eq!(
+        cli.config_get(Some("ui.mode")).unwrap()["ui.mode"],
+        json!("dark")
+    );
+    assert_eq!(cli.config_get(None).unwrap().len(), 1);
+    assert_eq!(cli.calls.last(), Some(&Call::ConfigGet(None)));
+}
