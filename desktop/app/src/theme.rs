@@ -45,6 +45,38 @@ pub enum Mode {
     System,
 }
 
+impl Palette {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Palette::Ink => "ink",
+            Palette::Metro => "metro",
+            Palette::Celadon => "celadon",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        [Palette::Ink, Palette::Metro, Palette::Celadon]
+            .into_iter()
+            .find(|palette| palette.as_str() == value)
+    }
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Light => "light",
+            Mode::Dark => "dark",
+            Mode::System => "system",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        [Mode::Light, Mode::Dark, Mode::System]
+            .into_iter()
+            .find(|mode| mode.as_str() == value)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme {
     Light,
