@@ -75,3 +75,4 @@
 | 2026-12-06 | **gpui-component는 쓰지 않음**(pc-xmi.3 시험 결과): ① 우리 GPUI(Zed `ce8287d`)와 못 섞음. 옛 0.5.1은 `gpui 0.2.2` 기준이라 이 커밋에서 컴파일 오류 120개, 최신 0.12.0은 자체 GPUI 스냅샷(`gpui-pre` 0.3.15 = Zed `a36d485`, 11/29)에서만 빌드돼 쓰려면 GPUI 의존성을 통째로 갈아야 함. ② 갈아 끼우면 빌드·실행은 되고 `Theme::update`로 색·글꼴·모서리를 덮을 수 있지만, 토큰이 ~200개라 우리 18개 토큰을 일일이 대응시켜야 하고 기본 모양이 shadcn풍이라 PRODUCT.md의 "AI풍 피하기"와 어긋남. ③ 릴리스 빌드 60초→103초, 실행 파일 10.8MB→21.1MB(버튼 하나만 써도). 위젯은 직접 만듦 | [desktop/README](../../desktop/README.md) |
 | 2026-12-06 | config get/set CLI 구현 | [cli.md](../architecture/cli.md) 4.9절, pc-xmi.16 |
 | 2026-12-06 | 데스크톱 외관 설정은 `config.toml`의 `ui.palette`/`ui.mode`에 저장 | [cli.md](../architecture/cli.md) 6절, pc-xmi.19 |
+| 2026-12-06 | **데스크톱 단축키 확정**: ⌘B = 레일 접기/펴기, ⌘⇧B = 큐 열기/닫기 (그 밖에 ⌘K 검색, ⌘N 논문 넣기, Space 재생/정지, ⌘, 설정, ⌘1~4 이동) | [desktop/README](../../desktop/README.md) |
