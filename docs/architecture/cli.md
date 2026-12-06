@@ -220,6 +220,13 @@ papercast-cli service status [--json]
 
 macOS LaunchAgent로 스케줄을 맡겨요(GUI가 없을 때의 기본, 5절). `--dry-run`은 만들 plist 내용과 실행할 명령만 출력하고 아무것도 등록하지 않아요. **실제 등록(`launchctl bootstrap`)은 사용자 승인 뒤에만** 해요(개발 중에는 쓰지 않음).
 
+구현된 동작(pc-dc9.13):
+- plist는 `~/Library/LaunchAgents/com.papercast.tick.plist`(환경변수 `PAPERCAST_LAUNCH_AGENTS`로 폴더를 바꿀 수 있어요, 테스트용). `StartInterval` 1800초 + `RunAtLoad`, 로그 `<home>/logs/launchd.log`. 환경변수는 설치할 때의 `PATH`만 넣고 `ANTHROPIC_API_KEY`는 넣지 않아요. 기본 홈이 아니면 `--home <home>`을 인자에 넣어요.
+- 실행 파일은 `shutil.which("papercast-cli")`, 없으면 `sys.argv[0]`. 못 찾으면 종료 코드 1.
+- `--interval-hours`는 plist에 들어가지 않아요(30분마다 깨우고 `--if-due`가 간격을 지킴). 값을 주면 "`config.toml`의 `tick_interval_hours`를 바꾸라"는 경고만 `warnings`에 담아요.
+- `install`은 먼저 `launchctl bootout`(실패 무시)을 하고 `bootstrap`해서 몇 번을 불러도 같아요. `uninstall`은 `bootout` + plist 삭제이고 설치 전이어도 0. 명령은 `gui/<uid>` 도메인.
+- `--dry-run --json` → `{"plist_path", "plist", "commands": [[...]]}`(uninstall은 `plist` 없음). `status --json` → `{"installed", "loaded", "plist_path"}`(`launchctl print` 종료 코드 0이면 loaded). `status`에 `--dry-run`은 사용법 오류(2).
+
 ## 5. 6시간 스케줄 (GUI 없을 때)
 
 - LaunchAgent `com.papercast.tick`(제안): 자주(예: **30분마다** + 로그인 때) `papercast-cli tick --if-due --trigger launchd --events jsonl`을 불러요. 로그는 `<home>/logs/launchd.log`.
