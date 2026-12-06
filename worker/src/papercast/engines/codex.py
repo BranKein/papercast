@@ -8,6 +8,9 @@ from time import monotonic
 
 from .base import CliResult, EngineRequest, EngineResult, run_cli, scrubbed_env
 
+# `codex exec` echoes the prompt and tool output on stdout/stderr, so only the final answer file is held to the request's limit.
+_TRANSCRIPT_BYTES = 16 * 1024 * 1024
+
 
 class CodexEngine:
     name = "codex"
@@ -44,7 +47,7 @@ class CodexEngine:
                     env=scrubbed_env(),
                     stdin_text=request.prompt,
                     timeout_s=request.timeout_s,
-                    max_output_bytes=request.max_output_bytes,
+                    max_output_bytes=_TRANSCRIPT_BYTES,
                 )
                 if result.kind == "ok":
                     result = _read_answer(
