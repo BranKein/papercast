@@ -1,56 +1,312 @@
-//! D8 프롬프트: kinds on the left, a read-only monospace body, version history.
-//! Sample data only; save, revert and pin stay disabled until a real store exists.
-use std::ops::Range;
+//! D8: edit the worker's prompts through the shared CLI.
+use std::collections::HashMap;
 
 use gpui::{
-    Context, FontWeight, HighlightStyle, InteractiveElement, IntoElement, ParentElement, Render,
-    Role, StatefulInteractiveElement, Styled, StyledText, Window, div, prelude::*,
+    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::*, px,
 };
+use papercast_service::cli::{Cli, PromptDetail, PromptInfo, Result};
 
-use super::{
-    recommendations::sample_badge,
-    samples::{PromptKind, PromptSource, PromptVersion},
-};
 use crate::{
+    state::{AppState, CLI_MISSING_MESSAGE},
+    text_area::TextArea,
     theme::{
-        Colors, FONT_MONO, FONT_UI, FS_2XL, FS_LG, FS_MD, FS_SM, FS_XS, R_MD, R_SM, SP_1, SP_2,
-        SP_3, SP_4, SP_5, Theme,
+        Colors, FONT_MONO, FONT_UI, FS_2XL, FS_LG, FS_MD, FS_SM, FS_XS, R_MD, SP_1, SP_2, SP_3,
+        SP_4, SP_5, Theme,
     },
     widgets::{ButtonKind, button},
 };
 
-/// Below this window width the kind list and the body stack vertically.
 const STACK_W: f32 = 800.0;
+const KIND_WIDTH: gpui::Pixels = px(200.0);
+const EDITOR_HEIGHT: gpui::Pixels = px(360.0);
+
+const KINDS: [(&str, &str, &str); 5] = [
+    ("review", "리뷰 본문 지시문", "리뷰에서 다룰 내용을 정해요."),
+    (
+        "review_rules",
+        "리뷰 규칙",
+        "리뷰의 출력 형식과 규칙을 정해요.",
+    ),
+    ("script_writer", "대본 쓰기", "팟캐스트 대본의 초안을 써요."),
+    (
+        "script_expander",
+        "대본 늘리기",
+        "짧은 대본에 설명과 예시를 보태요.",
+    ),
+    (
+        "script_editor",
+        "대본 다듬기",
+        "대본의 표현과 흐름을 다듬어요.",
+    ),
+];
+
+fn kind_labels(kind: &str) -> (&str, &str) {
+    KINDS
+        .iter()
+        .find(|(id, _, _)| *id == kind)
+        .map_or((kind, ""), |(_, name, description)| (*name, *description))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Connection {
+    Finding,
+    Missing,
+    Ready,
+}
+
+impl Connection {
+    fn from_state(state: &AppState) -> Self {
+        if state.finding_cli {
+            Self::Finding
+        } else if state.cli_missing.is_some() {
+            Self::Missing
+        } else {
+            Self::Ready
+        }
+    }
+}
+
+enum Change {
+    Save(String),
+    Reset,
+}
+
+impl Change {
+    fn apply(&self, cli: &mut dyn Cli, kind: &str) -> Result<()> {
+        match self {
+            Self::Save(text) => cli.prompt_set(kind, text),
+            Self::Reset => cli.prompt_reset(kind),
+        }
+    }
+}
+
+struct Loaded {
+    kinds: Option<Vec<PromptInfo>>,
+    selected: Option<String>,
+    detail: Result<Option<PromptDetail>>,
+}
+
+fn read_prompts(cli: &mut dyn Cli, selected: Option<String>, refresh_list: bool) -> Result<Loaded> {
+    let kinds = refresh_list.then(|| cli.prompt_list()).transpose()?;
+    let selected = if let Some(kinds) = &kinds {
+        selected
+            .filter(|id| kinds.iter().any(|kind| kind.kind == *id))
+            .or_else(|| kinds.first().map(|kind| kind.kind.clone()))
+    } else {
+        selected
+    };
+    let detail = selected.as_deref().map(|id| cli.prompt_get(id)).transpose();
+    Ok(Loaded {
+        kinds,
+        selected,
+        detail,
+    })
+}
+
+fn remember_draft(drafts: &mut HashMap<String, String>, detail: &PromptDetail, text: &str) {
+    if text != detail.text {
+        drafts.insert(detail.kind.clone(), text.to_owned());
+    } else {
+        drafts.remove(&detail.kind);
+    }
+}
 
 pub struct PromptsView {
-    source: Box<dyn PromptSource>,
-    kinds: Vec<PromptKind>,
-    selected: usize,
-    versions: Vec<PromptVersion>,
-    /// Version shown in the body; `None` means the kind's current version.
-    viewing: Option<u32>,
+    state: Entity<AppState>,
+    connection: Connection,
+    editor: Entity<TextArea>,
+    kinds: Vec<PromptInfo>,
+    selected: Option<String>,
+    detail: Option<PromptDetail>,
+    drafts: HashMap<String, String>,
+    request: u64,
+    pending: bool,
+    error: Option<String>,
+    notice: Option<&'static str>,
+    _subscriptions: [Subscription; 2],
 }
 
 impl PromptsView {
-    pub fn new(source: Box<dyn PromptSource>) -> Self {
-        let kinds = source.kinds();
-        let versions = kinds
-            .first()
-            .map(|k| source.versions(&k.id))
-            .unwrap_or_default();
-        Self {
-            source,
-            kinds,
-            selected: 0,
-            versions,
-            viewing: None,
+    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+        let connection = Connection::from_state(state.read(cx));
+        let editor = cx.new(|cx| TextArea::new("", cx));
+        let subscriptions = [
+            cx.observe(&state, |this, state, cx| {
+                let connection = Connection::from_state(state.read(cx));
+                if this.connection == connection {
+                    return;
+                }
+                this.connection = connection;
+                if connection == Connection::Ready {
+                    this.load(true, None, cx);
+                } else {
+                    // Ignore completions from the previous CLI connection.
+                    this.request += 1;
+                    this.pending = false;
+                    this.stash_draft(cx);
+                    this.detail = None;
+                    this.kinds.clear();
+                    this.error = None;
+                    this.notice = None;
+                    cx.notify();
+                }
+            }),
+            cx.observe(&editor, |_, _, cx| cx.notify()),
+        ];
+        let mut view = Self {
+            state,
+            connection,
+            editor,
+            kinds: Vec::new(),
+            selected: None,
+            detail: None,
+            drafts: HashMap::new(),
+            request: 0,
+            pending: false,
+            error: None,
+            notice: None,
+            _subscriptions: subscriptions,
+        };
+        if connection == Connection::Ready {
+            view.load(true, None, cx);
+        }
+        view
+    }
+
+    fn stash_draft(&mut self, cx: &Context<Self>) {
+        if let Some(detail) = &self.detail {
+            remember_draft(&mut self.drafts, detail, self.editor.read(cx).text());
         }
     }
 
-    fn select(&mut self, index: usize) {
-        self.selected = index;
-        self.viewing = None;
-        self.versions = self.source.versions(&self.kinds[index].id);
+    fn dirty(&self, cx: &Context<Self>) -> bool {
+        self.detail
+            .as_ref()
+            .is_some_and(|detail| self.editor.read(cx).text() != detail.text)
+    }
+
+    fn select(&mut self, kind: &str, cx: &mut Context<Self>) {
+        if self.pending || self.selected.as_deref() == Some(kind) && self.detail.is_some() {
+            return;
+        }
+        self.stash_draft(cx);
+        self.detail = None;
+        self.selected = Some(kind.to_owned());
+        self.load(false, None, cx);
+    }
+
+    fn load(&mut self, refresh_list: bool, change: Option<Change>, cx: &mut Context<Self>) {
+        if self.pending || self.connection != Connection::Ready {
+            return;
+        }
+        self.request += 1;
+        self.pending = true;
+        self.error = None;
+        self.notice = change.as_ref().map(|change| match change {
+            Change::Save(_) => "저장하고 있어요",
+            Change::Reset => "기본값으로 되돌리고 있어요",
+        });
+        self.editor
+            .update(cx, |editor, _| editor.set_read_only(true));
+        let request = self.request;
+        let selected = self.selected.clone();
+        let view = cx.weak_entity();
+        self.state.update(cx, |state, cx| {
+            state.with_cli(
+                cx,
+                move |cli| {
+                    if let (Some(change), Some(kind)) = (&change, &selected) {
+                        change.apply(cli, kind)?;
+                    }
+                    Ok((change, read_prompts(cli, selected, refresh_list)))
+                },
+                move |_, result, cx| {
+                    view.update(cx, |this, cx| {
+                        if this.request != request {
+                            return;
+                        }
+                        this.pending = false;
+                        this.notice = None;
+                        this.editor
+                            .update(cx, |editor, _| editor.set_read_only(false));
+                        match result {
+                            Ok((change, loaded)) => {
+                                if let Some(change) = change {
+                                    this.confirm_change(change, cx);
+                                }
+                                match loaded {
+                                    Ok(loaded) => this.apply_loaded(loaded, cx),
+                                    Err(error) => this.error = Some(error.to_string()),
+                                }
+                            }
+                            Err(error) => this.error = Some(error.to_string()),
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                },
+            );
+        });
+        cx.notify();
+    }
+
+    fn confirm_change(&mut self, change: Change, cx: &mut Context<Self>) {
+        let Some(detail) = &mut self.detail else {
+            return;
+        };
+        match change {
+            Change::Save(text) => {
+                detail.text = text;
+                detail.overridden = true;
+                self.notice = Some("저장했어요");
+            }
+            Change::Reset => {
+                detail.text.clone_from(&detail.default_text);
+                detail.overridden = false;
+                self.notice = Some("기본값으로 되돌렸어요");
+                self.editor
+                    .update(cx, |editor, cx| editor.set_text(&detail.text, cx));
+            }
+        }
+        self.drafts.remove(&detail.kind);
+        if let Some(kind) = self.kinds.iter_mut().find(|kind| kind.kind == detail.kind) {
+            kind.overridden = detail.overridden;
+        }
+    }
+
+    fn apply_loaded(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
+        if let Some(kinds) = loaded.kinds {
+            self.kinds = kinds;
+        }
+        if self.selected != loaded.selected {
+            self.stash_draft(cx);
+            self.detail = None;
+            self.selected = loaded.selected;
+        }
+        match loaded.detail {
+            Ok(Some(detail)) => {
+                let draft = self.drafts.remove(&detail.kind);
+                let text = draft.as_deref().unwrap_or(&detail.text);
+                self.editor
+                    .update(cx, |editor, cx| editor.set_text(text, cx));
+                self.detail = Some(detail);
+            }
+            Ok(None) => self.detail = None,
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    fn revert(&mut self, cx: &mut Context<Self>) {
+        if !self.pending
+            && let Some(detail) = &self.detail
+        {
+            self.editor
+                .update(cx, |editor, cx| editor.set_text(&detail.text, cx));
+            self.error = None;
+            self.notice = None;
+            cx.notify();
+        }
     }
 
     fn kind_list(&self, c: &Colors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -59,11 +315,26 @@ impl PromptsView {
             .flex_col()
             .gap(SP_1)
             .children(self.kinds.iter().enumerate().map(|(i, kind)| {
-                let active = i == self.selected;
+                let (name, description) = kind_labels(&kind.kind);
+                let active = self.selected.as_deref() == Some(&kind.kind);
+                let draft = if active && self.detail.is_some() {
+                    self.dirty(cx)
+                } else {
+                    self.drafts.contains_key(&kind.kind)
+                };
+                let badge = if kind.overridden {
+                    "고쳐 씀"
+                } else {
+                    "기본값"
+                };
+                let id = kind.kind.clone();
                 div()
                     .id(("prompt-kind", i))
                     .role(Role::Button)
-                    .aria_label(format!("{}, 현재 버전 {}", kind.name, kind.current_version))
+                    .aria_label(format!(
+                        "{name}, {badge}{}",
+                        if draft { ", 저장 안 됨" } else { "" }
+                    ))
                     .aria_selected(active)
                     .tab_index(0)
                     .cursor_pointer()
@@ -77,177 +348,174 @@ impl PromptsView {
                     .when(active, |row| row.bg(c.selection))
                     .hover(|style| style.border_color(c.accent))
                     .focus_visible(|style| style.border_color(c.running))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.select(i);
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select(&id, cx)))
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .justify_between()
-                            .gap(SP_2)
+                            .gap(SP_1)
                             .text_size(FS_MD)
                             .font_weight(FontWeight::MEDIUM)
-                            .child(kind.name.clone())
-                            .child(
-                                div()
-                                    .text_size(FS_XS)
-                                    .text_color(c.text_2)
-                                    .child(format!("v{}", kind.current_version)),
-                            ),
+                            .child(name.to_owned())
+                            .child(div().text_size(FS_XS).text_color(c.text_2).child(badge)),
                     )
                     .child(
                         div()
                             .text_size(FS_XS)
                             .text_color(c.text_2)
-                            .child(kind.id.clone()),
+                            .child(description.to_owned()),
                     )
+                    .when(draft, |row| {
+                        row.child(
+                            div()
+                                .text_size(FS_XS)
+                                .text_color(c.text_2)
+                                .child("저장 안 됨"),
+                        )
+                    })
             }))
     }
 
-    fn body(
-        &self,
-        kind: &PromptKind,
-        shown: Option<&PromptVersion>,
-        c: &Colors,
-    ) -> gpui::AnyElement {
-        let text = shown.map_or("", |v| v.body.as_str());
-        let content = if text.is_empty() {
-            div()
-                .text_color(c.text_2)
-                .child(empty_notice(&kind.id))
-                .into_any_element()
-        } else {
-            let slot = HighlightStyle {
-                color: Some(c.running.into()),
-                font_weight: Some(FontWeight::SEMIBOLD),
-                background_color: Some(c.selection.into()),
-                ..Default::default()
-            };
-            let highlights = slot_ranges(text).into_iter().map(|r| (r, slot));
-            div()
-                .child(StyledText::new(text.to_owned()).with_highlights(highlights))
-                .into_any_element()
+    fn empty_notice(&self, c: &Colors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let message = match self.connection {
+            Connection::Finding => Some("papercast-cli를 확인하고 있어요"),
+            Connection::Missing => Some(CLI_MISSING_MESSAGE),
+            Connection::Ready if self.pending => Some("프롬프트를 불러오고 있어요"),
+            Connection::Ready if self.error.is_some() => None,
+            Connection::Ready => Some("프롬프트 종류가 없어요"),
         };
-        div()
-            .id("prompt-body")
-            .role(Role::Document)
-            .aria_label(format!("{} 본문, 읽기 전용", kind.name))
-            .tab_index(0)
-            .flex_none()
-            .p(SP_3)
-            .max_h(gpui::px(360.0))
-            .overflow_y_scroll()
-            .rounded(R_MD)
-            .border_1()
-            .border_color(c.line)
-            .bg(c.rail)
-            .font_family(FONT_MONO)
-            .text_size(FS_SM)
-            .focus_visible(|style| style.border_color(c.accent))
-            .child(content)
-            .into_any_element()
-    }
-
-    fn history(
-        &self,
-        kind: &PromptKind,
-        shown: u32,
-        c: &Colors,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
         div()
             .flex()
             .flex_col()
+            .gap(SP_2)
+            .children(message.map(|message| {
+                div()
+                    .id("prompt-load-status")
+                    .role(Role::Status)
+                    .text_size(FS_SM)
+                    .text_color(c.text_2)
+                    .child(message)
+            }))
+            .when_some(self.error.as_ref(), |el, error| {
+                el.child(
+                    div()
+                        .id("prompt-load-error")
+                        .role(Role::Alert)
+                        .text_size(FS_SM)
+                        .text_color(c.fail_text)
+                        .child(format!("프롬프트를 불러오지 못했어요. {error}")),
+                )
+            })
+            .when(self.error.is_some(), |el| {
+                el.child(
+                    button(
+                        "prompt-retry",
+                        "다시 불러오기",
+                        ButtonKind::Secondary,
+                        false,
+                        c,
+                    )
+                    .self_start()
+                    .on_click(cx.listener(|this, _, _, cx| this.load(true, None, cx))),
+                )
+            })
+    }
+
+    fn body(&self, c: &Colors, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(detail) = &self.detail else {
+            return self.empty_notice(c, cx).into_any_element();
+        };
+        let (name, _) = kind_labels(&detail.kind);
+        let dirty = self.dirty(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(SP_3)
             .child(
                 div()
                     .text_size(FS_LG)
                     .font_weight(FontWeight::MEDIUM)
-                    .pb(SP_2)
-                    .child("버전 기록"),
+                    .child(name.to_owned()),
             )
-            .children(self.versions.iter().enumerate().map(|(i, v)| {
-                let number = v.number;
-                let is_current = number == kind.current_version;
-                let active = number == shown;
-                let label = format!(
-                    "버전 {number}, {}, {}, {}{}",
-                    v.date,
-                    v.note,
-                    v.origin,
-                    if is_current { ", 현재 버전" } else { "" }
-                );
+            .child(
                 div()
-                    .id(("prompt-version", i))
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_selected(active)
-                    .tab_index(0)
-                    .cursor_pointer()
+                    .id("prompt-body")
+                    .aria_label(format!("{name} 본문"))
+                    .h(EDITOR_HEIGHT)
+                    .child(self.editor.clone()),
+            )
+            .child(
+                div()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap(SP_2)
-                    .py(SP_2)
-                    .px(SP_2)
-                    .border_t_1()
-                    .border_color(c.line)
-                    .text_size(FS_SM)
-                    .when(active, |row| row.bg(c.selection))
-                    .hover(|style| style.bg(c.selection))
-                    .focus_visible(|style| style.border_1().border_color(c.accent))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.viewing = Some(number);
-                        cx.notify();
-                    }))
                     .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(format!("v{number}")),
+                        button(
+                            "prompt-save",
+                            "저장",
+                            ButtonKind::Primary,
+                            self.pending || !dirty,
+                            c,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.dirty(cx) {
+                                let text = this.editor.read(cx).text().to_owned();
+                                this.load(true, Some(Change::Save(text)), cx);
+                            }
+                        })),
                     )
-                    .when(is_current, |row| {
+                    .child(
+                        button(
+                            "prompt-revert",
+                            "되돌리기",
+                            ButtonKind::Secondary,
+                            self.pending || !dirty,
+                            c,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.revert(cx))),
+                    )
+                    .child(
+                        button(
+                            "prompt-reset",
+                            "기본값으로 되돌리기",
+                            ButtonKind::Secondary,
+                            self.pending || !detail.overridden,
+                            c,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.detail.as_ref().is_some_and(|detail| detail.overridden) {
+                                this.load(true, Some(Change::Reset), cx);
+                            }
+                        })),
+                    )
+                    .when(dirty, |row| {
                         row.child(
                             div()
-                                .px(SP_1)
-                                .rounded(R_SM)
-                                .bg(c.rail)
-                                .text_size(FS_XS)
-                                .child("✓ 현재"),
+                                .text_size(FS_SM)
+                                .text_color(c.text_2)
+                                .child("저장하지 않은 변경이 있어요"),
                         )
-                    })
-                    .child(div().text_color(c.text_2).child(v.date.clone()))
-                    .child(div().child(v.note.clone()))
-                    .child(
-                        div()
-                            .text_size(FS_XS)
-                            .text_color(c.text_2)
-                            .child(format!("· {}", v.origin)),
-                    )
-            }))
-    }
-}
-
-/// Byte ranges of every `{{…}}` slot in `text`; an unclosed `{{` is plain text.
-fn slot_ranges(text: &str) -> Vec<Range<usize>> {
-    let mut ranges = Vec::new();
-    let mut from = 0;
-    while let Some(open) = text[from..].find("{{") {
-        let start = from + open;
-        let Some(close) = text[start + 2..].find("}}") else {
-            break;
-        };
-        let end = start + 2 + close + 2;
-        ranges.push(start..end);
-        from = end;
-    }
-    ranges
-}
-
-fn empty_notice(kind: &str) -> &'static str {
-    if kind == "review" {
-        "리뷰 지침이 비어 있어 규칙만으로 리뷰해요"
-    } else {
-        "본문이 비어 있어요"
+                    }),
+            )
+            .when(!detail.placeholders.is_empty(), |body| {
+                body.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(SP_2)
+                        .text_size(FS_SM)
+                        .text_color(c.text_2)
+                        .child("쓸 수 있는 자리표시자")
+                        .children(detail.placeholders.iter().map(|name| {
+                            div()
+                                .font_family(FONT_MONO)
+                                .child(format!("{{{{{name}}}}}"))
+                        })),
+                )
+            })
+            .into_any_element()
     }
 }
 
@@ -255,22 +523,8 @@ impl Render for PromptsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.global::<Theme>().colors();
         let stacked = f32::from(window.viewport_size().width) < STACK_W;
-        let Some(kind) = self.kinds.get(self.selected).cloned() else {
-            return div()
-                .p(SP_5)
-                .child("프롬프트 종류가 없어요")
-                .into_any_element();
-        };
-        let shown_number = self.viewing.unwrap_or(kind.current_version);
-        let shown = self
-            .versions
-            .iter()
-            .find(|v| v.number == shown_number)
-            .cloned();
         let list = self.kind_list(c, cx);
-        let body = self.body(&kind, shown.as_ref(), c);
-        let history = self.history(&kind, shown_number, c, cx);
-
+        let body = self.body(c, cx);
         div()
             .id("prompts")
             .size_full()
@@ -286,149 +540,115 @@ impl Render for PromptsView {
                     .gap(SP_4)
                     .child(
                         div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(SP_3)
-                            .child(
-                                div()
-                                    .text_size(FS_2XL)
-                                    .font_weight(FontWeight::BOLD)
-                                    .child("프롬프트"),
-                            )
-                            .child(sample_badge(c)),
+                            .text_size(FS_2XL)
+                            .font_weight(FontWeight::BOLD)
+                            .child("프롬프트"),
                     )
                     .child(
                         div()
                             .flex()
                             .gap(SP_4)
                             .when(stacked, |row| row.flex_col())
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .when(!stacked, |l| l.w(gpui::px(200.0)))
-                                    .child(list),
-                            )
+                            .when(!self.kinds.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .when(!stacked, |el| el.w(KIND_WIDTH))
+                                        .child(list),
+                                )
+                            })
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .flex()
                                     .flex_col()
-                                    .gap(SP_3)
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .gap(SP_2)
-                                            .child(
-                                                div()
-                                                    .text_size(FS_LG)
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .child(kind.name.clone()),
-                                            )
-                                            .child(
-                                                div().text_size(FS_SM).text_color(c.text_2).child(
-                                                    format!(
-                                                        "{} · 버전 {} 보는 중{} · 읽기 전용",
-                                                        kind.purpose,
-                                                        shown_number,
-                                                        if shown_number == kind.current_version {
-                                                            ""
-                                                        } else {
-                                                            " (현재 버전 아님)"
-                                                        }
-                                                    ),
-                                                ),
-                                            ),
-                                    )
+                                    .gap(SP_2)
                                     .child(body)
-                                    .child(
+                                    .children(self.notice.map(|message| {
                                         div()
-                                            .flex()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .gap(SP_2)
-                                            .child(button(
-                                                "prompt-save",
-                                                "저장",
-                                                ButtonKind::Primary,
-                                                true,
-                                                c,
-                                            ))
-                                            .child(button(
-                                                "prompt-revert",
-                                                "이 버전으로 되돌리기",
-                                                ButtonKind::Secondary,
-                                                true,
-                                                c,
-                                            ))
-                                            .child(button(
-                                                "prompt-pin",
-                                                "지정 버전",
-                                                ButtonKind::Secondary,
-                                                true,
-                                                c,
-                                            ))
-                                            .child(
-                                                div().text_size(FS_XS).text_color(c.text_2).child(
-                                                    "저장·되돌리기·지정 버전은 아직 연결 안 됨",
-                                                ),
-                                            ),
-                                    )
-                                    .child(history),
+                                            .id("prompt-write-status")
+                                            .role(Role::Status)
+                                            .text_size(FS_SM)
+                                            .text_color(c.text_2)
+                                            .child(message)
+                                    }))
+                                    .children(
+                                        self.error.as_ref().filter(|_| self.detail.is_some()).map(
+                                            |error| {
+                                                div()
+                                                    .id("prompt-error")
+                                                    .role(Role::Alert)
+                                                    .text_size(FS_SM)
+                                                    .text_color(c.fail_text)
+                                                    .child(error.clone())
+                                            },
+                                        ),
+                                    ),
                             ),
                     ),
             )
-            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::samples::SampleSource;
+    use papercast_service::cli::FakeCli;
 
     #[test]
-    fn slots_are_found_in_order() {
-        let text = "a {{x}} b {{y_z}}";
-        let found: Vec<_> = slot_ranges(text).into_iter().map(|r| &text[r]).collect();
-        assert_eq!(found, ["{{x}}", "{{y_z}}"]);
-    }
-
-    #[test]
-    fn unclosed_or_missing_slots_are_plain_text() {
-        assert!(slot_ranges("no slots").is_empty());
-        assert!(slot_ranges("half {{open").is_empty());
-        assert_eq!(slot_ranges("{{a}} {{b").len(), 1);
-    }
-
-    #[test]
-    fn ranges_stay_on_char_boundaries_for_korean_text() {
-        let text = "리뷰 {{review}} 끝";
-        let r = slot_ranges(text);
-        assert_eq!(&text[r[0].clone()], "{{review}}");
-    }
-
-    #[test]
-    fn sample_review_is_empty_and_others_have_a_current_version_body() {
-        let source = SampleSource;
-        for kind in source.kinds() {
-            let versions = source.versions(&kind.id);
-            let current = versions.iter().find(|v| v.number == kind.current_version);
-            let body = &current.expect("current version exists").body;
-            assert_eq!(body.is_empty(), kind.id == "review", "{}", kind.id);
+    fn cli_kinds_have_korean_labels() {
+        let mut cli = FakeCli::default();
+        let kinds = cli.prompt_list().unwrap();
+        assert_eq!(kinds.len(), KINDS.len());
+        assert_eq!(kind_labels("review").0, "리뷰 본문 지시문");
+        for kind in kinds {
+            let (name, description) = kind_labels(&kind.kind);
+            assert_ne!(name, kind.kind);
+            assert!(!description.is_empty());
         }
     }
 
     #[test]
-    fn selecting_a_kind_resets_the_viewed_version() {
-        let mut view = PromptsView::new(Box::new(SampleSource));
-        view.viewing = Some(1);
-        let last = view.kinds.len() - 1;
-        view.select(last);
-        assert_eq!(view.viewing, None);
-        assert_eq!(view.versions[0].number, view.kinds[last].current_version);
+    fn drafts_keep_multiline_edits_by_kind_and_drop_reverted_edits() {
+        let mut cli = FakeCli::default();
+        let review = cli.prompt_get("review").unwrap();
+        let writer = cli.prompt_get("script_writer").unwrap();
+        let mut drafts = HashMap::new();
+        remember_draft(&mut drafts, &review, "첫 줄\n둘째 줄");
+        remember_draft(&mut drafts, &writer, "대본 초안");
+        assert_eq!(drafts.get("review").unwrap(), "첫 줄\n둘째 줄");
+        remember_draft(&mut drafts, &review, &review.text);
+        assert!(!drafts.contains_key("review"));
+        assert_eq!(drafts.get("script_writer").unwrap(), "대본 초안");
+    }
+
+    #[test]
+    fn fake_cli_rejects_invalid_edits_and_reloads_saved_and_reset_text() {
+        let mut cli = FakeCli::default();
+        let selected = Some("review".to_owned());
+        let initial = cli.prompt_get("review").unwrap();
+        let error = Change::Save("{{unknown}}".into())
+            .apply(&mut cli, "review")
+            .unwrap_err();
+        assert!(error.to_string().contains("Unknown placeholder"));
+        assert_eq!(cli.prompt_get("review").unwrap(), initial);
+
+        for (change, overridden, text) in [
+            (
+                Change::Save("리뷰\n{{paper_meta}}".into()),
+                true,
+                "리뷰\n{{paper_meta}}",
+            ),
+            (Change::Reset, false, initial.default_text.as_str()),
+        ] {
+            change.apply(&mut cli, "review").unwrap();
+            let loaded = read_prompts(&mut cli, selected.clone(), true).unwrap();
+            assert_eq!(loaded.selected, selected);
+            assert_eq!(loaded.kinds.unwrap()[0].overridden, overridden);
+            let detail = loaded.detail.unwrap().unwrap();
+            assert_eq!(detail.overridden, overridden);
+            assert_eq!(detail.text, text);
+        }
     }
 }
