@@ -573,7 +573,7 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .phone-status { display: flex; justify-content: space-between; padding: 10px 22px 6px; font-size: var(--fs-sm); font-weight: 700; }
 .phone-main { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px 22px; }
 .phone-main > * + * { margin-top: 14px; }
-.phone-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.phone-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid var(--line); }
 .phone-tabs .button {
   display: grid; justify-items: center; align-content: center; gap: 2px;
   border: 0; background: transparent; color: var(--text-2); font-size: var(--fs-xs);
@@ -645,6 +645,9 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .phone-review .banner { margin-top: 12px; }
 /* ==== SCREEN: M7 ==== */
 .m7 > * + * { margin-top: 14px; }
+.m8 small { display: block; color: var(--text-2); font-size: var(--fs-xs); }
+.m8-confirm { margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.m8-confirm[hidden] { display: none; }
 .m7 h2 { margin-bottom: 4px; }
 .m7 progress, .m7 input { accent-color: var(--accent); }
 .m7 progress { margin-top: 6px; }
@@ -855,6 +858,7 @@ const SCREEN_LIST = [
     ['hash-mismatch', '받기 실패 · 해시 불일치'], ['no-space', '받기 실패 · 공간 부족'],
     ['downloading', '받는 중'], ['paused', '받기 일시 정지'], ['editing', '편집 모드']
   ]],
+  ['M8', '설정', 'phone', [['signed-out', '로그아웃됨'], ['ntfy-off', '알림 꺼짐']]],
   ['_kit', '공통 부품', 'fullwindow', []]
 ].map(([id, name, kind, states]) => ({
   id, name, kind,
@@ -3282,7 +3286,7 @@ Object.assign(icons, phoneIcons);
 
 const phoneTabs = [
   ['M1', '듣기', 'play'], ['M3', '큐', 'queue'], ['M4', '추천', 'library'],
-  ['M5', '상태', 'current'], ['M7', '다운로드', 'download']
+  ['M5', '상태', 'current'], ['M7', '다운로드', 'download'], ['M8', '설정', 'settings']
 ];
 const phonePlayback = new Map();
 let phonePlaying = '';
@@ -3750,9 +3754,6 @@ SCREENS.M7 = {
           ${action('다 들은 것 모두 삭제', 'listened', !listened.length)}${action('완료', 'finish')}</div>` : ''}
       </section>
       <section><h2>설정</h2>
-        ${[['palette', '색 세트', PALETTES], ['scheme', '밝기', SCHEMES]].map(([key, label, list]) =>
-          `<label class="m7-setting"><span>${label}</span><select data-look="${key}">${Object.entries(list).map(([value, name]) =>
-          `<option value="${value}"${app[key] === value ? ' selected' : ''}>${name.split(' — ')[0]}</option>`).join('')}</select></label>`).join('')}
         ${settings.map(([key, label, options]) => `<label class="m7-setting"><span>${label}</span>
         ${options ? `<select data-m7-setting="${key}">${options.map(value =>
           `<option value="${value}" ${m7Settings[key] === value ? 'selected' : ''}>${value}${key === 'limit' ? 'GB' : ''}</option>`).join('')}</select>`
@@ -3802,6 +3803,90 @@ SCREENS.M7 = {
         phoneDownloads.delete(id);
       }
       refreshPhone('.m7 button:not(:disabled)');
+    };
+  }
+};
+
+// ==== SCREEN: M8 ====
+const m8Settings = { ntfy: true, speed: '1.0', skip: '15', signedIn: true };
+
+SCREENS.M8 = {
+  render(ctx) {
+    const state = ctx.state.id;
+    const signedIn = m8Settings.signedIn && state !== 'signed-out';
+    const ntfy = m8Settings.ntfy && state !== 'ntfy-off';
+    const locked = ctx.global.offline || ctx.global.sessionExpired;
+    const usedMB = DATA.episodes.filter((episode, index) => (index < 3 && !m7Removed.has(episode.id)) || phoneDownloads.has(episode.id))
+      .reduce((total, episode) => total + m7Sizes[DATA.episodes.indexOf(episode)], 0);
+    const used = usedMB / 1000;
+    const select = (group, key, label, options, unit = '') => `<label class="m7-setting"><span>${label}</span>
+      <select data-${group}="${key}">${options.map(value => `<option value="${value}"${(group === 'look' ? app[key] : (group === 'm7-setting' ? m7Settings : m8Settings)[key]) === value ? ' selected' : ''}>${value}${unit}</option>`).join('')}</select></label>`;
+    const lookSelect = (key, label, list) => `<label class="m7-setting"><span>${label}</span><select data-look="${key}">${Object.entries(list).map(([value, name]) =>
+      `<option value="${value}"${app[key] === value ? ' selected' : ''}>${name.split(' — ')[0]}</option>`).join('')}</select></label>`;
+    const sw = (attr, label, on, disabled = false) => `<label class="m7-setting"><span>${label}</span>
+      <input type="checkbox" role="switch" ${attr} ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}></label>`;
+    return `<div class="m7 m8">
+      <header class="phone-row"><h1>설정</h1></header>
+      <section><h2>화면 모양</h2>
+        ${lookSelect('palette', '색 세트', PALETTES)}${lookSelect('scheme', '밝기', SCHEMES)}
+      </section>
+      <section><h2>계정</h2>
+        ${signedIn ? `<div class="phone-row"><span>Google 계정<small>me@example.com 로 로그인됨</small></span>
+          ${button('로그아웃', { disabled: locked, attributes: 'data-m8-action="ask-logout"' })}</div>
+          <div class="m8-confirm" data-m8-confirm hidden role="alertdialog" aria-label="로그아웃 확인">
+            <p>로그아웃하면 받은 에피소드는 그대로 두고, 큐와 추천은 다시 로그인할 때까지 볼 수 없어요.</p>
+            <div class="phone-controls">${button('로그아웃', { variant: 'primary', attributes: 'data-m8-action="logout"' })}${button('취소', { attributes: 'data-m8-action="cancel-logout"' })}</div>
+          </div>`
+        : `<p>${icon('warning')} 로그아웃된 상태예요. 받은 에피소드는 계속 들을 수 있어요</p>
+          <div class="phone-controls">${button('Google로 로그인', { variant: 'primary', disabled: ctx.global.offline, attributes: 'data-m8-action="login"' })}</div>`}
+      </section>
+      <section><h2>알림</h2>
+        ${sw('data-m8-setting="ntfy"', 'ntfy 워치독 알림', ntfy)}
+        <p class="muted">${ntfy ? '일꾼이 2시간 넘게 응답하지 않으면 휴대폰으로 알려요' : `${icon('warning')} 꺼져 있어서 일꾼이 멈춰도 알림이 오지 않아요`}</p>
+      </section>
+      <section><h2>다운로드</h2>
+        ${sw('data-m7-setting="wifi"', 'Wi-Fi에서만 받기', m7Settings.wifi)}
+        ${select('m7-setting', 'cleanup', '다 들은 것 자동 삭제', ['끔', '1일', '7일'])}
+        <div class="phone-row"><strong>저장 공간</strong><span class="m7-size">${Number(used.toFixed(2))}GB / ${m7Settings.limit}GB</span></div>
+        <progress value="${used}" max="${m7Settings.limit}" aria-label="사용한 저장 공간"></progress>
+      </section>
+      <section><h2>재생</h2>
+        ${select('m8-setting', 'speed', '기본 속도', ['0.8', '1.0', '1.25', '1.5', '2.0'], '배')}
+        ${select('m8-setting', 'skip', '건너뛰기 길이', ['10', '15', '30'], '초')}
+      </section>
+      <section><h2>정보</h2>
+        <div class="phone-row"><span>버전</span><span class="m7-size">0.1.0 (프로토타입)</span></div>
+        <div class="phone-controls">${button('이용 약관', { attributes: 'data-m8-action="terms"' })}${button('개인정보 처리방침', { attributes: 'data-m8-action="privacy"' })}</div>
+        <p role="status" data-m8-note hidden></p>
+      </section>
+    </div>`;
+  },
+  after(ctx) {
+    const main = control('phone-main');
+    main.onchange = ({ target }) => {
+      const { m8Setting, m7Setting } = target.dataset;
+      const key = m8Setting ?? m7Setting;
+      if (!key) return;
+      (m8Setting ? m8Settings : m7Settings)[key] = target.type === 'checkbox' ? target.checked : target.value;
+      refreshPhone(`[data-${m8Setting ? 'm8' : 'm7'}-setting="${key}"]`);
+    };
+    main.onclick = ({ target }) => {
+      const name = target.closest('[data-m8-action]')?.dataset.m8Action;
+      if (!name) return;
+      if (name === 'ask-logout' || name === 'cancel-logout') {
+        main.querySelector('[data-m8-confirm]').hidden = name === 'cancel-logout';
+        return;
+      }
+      if (name === 'logout' || name === 'login') {
+        m8Settings.signedIn = name === 'login';
+        if (ctx.state.id === 'signed-out') { ctx.app.state = 'normal'; writeHash(); return; }
+        refreshPhone('[data-m8-action]');
+        return;
+      }
+      const note = main.querySelector('[data-m8-note]');
+      note.textContent = name === 'terms' ? '이용 약관은 앱 안에서 열려요(프로토타입에서는 생략).'
+        : '개인정보 처리방침은 앱 안에서 열려요(프로토타입에서는 생략).';
+      note.hidden = false;
     };
   }
 };

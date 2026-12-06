@@ -62,3 +62,4 @@
 | 2026-12-06 | 코드 저장소는 `~/papercast` 그대로 두고 `vibe-coding-playground`에 서브모듈(`projects/papercast`)로만 등록. 원격은 github.com/BranKein/papercast | [AGENTS.md](../../AGENTS.md) |
 | 2026-12-06 | 기본 주기 확정: 6시간에 1편(하루 4편) | [runner](../architecture/runner.md) |
 | 2026-12-06 | 추천 후보 출처 3가지 모두 사용: 읽은 논문의 인용·참고문헌(Semantic Scholar), 분야·키워드 구독 신규 논문(arXiv+Claude 순위), 학회 새 논문(CHI 등) 구독. 직접 넣기도 유지 | [pc-deq](../../.beads/issues.jsonl) |
+| 2026-12-06 | iPhone에 **설정 탭(M8)**을 따로 둠(탭 6개): 화면 모양·계정·알림(ntfy)·다운로드·재생·정보. 엔진·주기·일꾼 설정은 데스크톱 전용. M7의 화면 모양 행은 M8로 이동 | Beads pc-tiv |
