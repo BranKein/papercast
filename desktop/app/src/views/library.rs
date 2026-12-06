@@ -12,7 +12,9 @@ use crate::{
     widgets::{ButtonKind, StageStatus, button, status_chip, step_dots},
 };
 
+mod episode;
 mod review;
+use episode::DetailTab;
 use review::{Document, Reader};
 
 const STAGES: [(&str, &str); 4] = [
@@ -149,23 +151,6 @@ impl Library {
 
     fn detail(&self, item: &Item, c: &Colors, cx: &Context<Self>) -> Div {
         let mut results = div().flex().flex_wrap().items_center().gap(SP_2);
-        for kind in [Document::Review, Document::Script] {
-            if let Some(path) = item.files.get(kind.key()).and_then(Option::as_ref) {
-                let path = self
-                    .state
-                    .read(cx)
-                    .status
-                    .as_ref()
-                    .map_or_else(|| path.clone(), |status| status.home.join(path));
-                results = results.child(
-                    button(kind.key(), kind.action(), ButtonKind::Primary, false, c).on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.open_document(kind, path.clone(), cx);
-                        }),
-                    ),
-                );
-            }
-        }
         let audio = item
             .files
             .get("audio")
@@ -210,6 +195,7 @@ impl Library {
                     cx.notify();
                 })),
             )
+            .child(self.tab_strip(item, DetailTab::Info, c, cx))
             .child(
                 div()
                     .flex()
@@ -241,24 +227,8 @@ impl Library {
                     .child(section_heading("메모"))
                     .child(item.note.as_deref().unwrap_or("메모가 없어요").to_owned()),
             )
-            .child(
-                div().child(section_heading("결과")).child(
-                    results
-                        .child(button(
-                            "episode",
-                            "에피소드 듣기",
-                            ButtonKind::Secondary,
-                            true,
-                            c,
-                        ))
-                        .child(
-                            div()
-                                .text_size(FS_SM)
-                                .text_color(c.text_2)
-                                .child("곧 지원(pc-xmi.13)"),
-                        ),
-                ),
-            )
+            .child(div().child(section_heading("결과")).child(results))
+            .child(self.made_info_block(item, c))
             .child(
                 div()
                     .flex()
@@ -419,7 +389,7 @@ fn timeline_step(key: &str, label: &'static str, item: &Item, c: &Colors) -> Div
         }))
 }
 
-fn section_heading(text: &'static str) -> Div {
+pub(super) fn section_heading(text: &'static str) -> Div {
     div()
         .pb(SP_2)
         .text_size(FS_LG)
