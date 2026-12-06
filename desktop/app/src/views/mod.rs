@@ -4,19 +4,38 @@ mod prompts;
 mod recommendations;
 mod settings;
 
-use gpui::{IntoElement, ParentElement, Styled, div};
+use gpui::{AppContext as _, Context, Entity, IntoElement, ParentElement, Styled, div};
 
 use crate::{
     route::Route,
+    state::AppState,
     theme::{Colors, FS_2XL, FS_SM, SP_2, SP_5},
 };
 
-pub fn render(route: Route, c: &Colors) -> gpui::AnyElement {
+use library::Library;
+use settings::SettingsView;
+
+/// Screens that keep their own state live as entities; the others are plain functions.
+pub struct Views {
+    library: Entity<Library>,
+    settings: Entity<SettingsView>,
+}
+
+impl Views {
+    pub fn new<T: 'static>(state: &Entity<AppState>, cx: &mut Context<T>) -> Self {
+        Self {
+            library: cx.new(|cx| Library::new(state.clone(), cx)),
+            settings: cx.new(|cx| SettingsView::new(state.clone(), cx)),
+        }
+    }
+}
+
+pub fn render(route: Route, c: &Colors, views: &Views) -> gpui::AnyElement {
     match route {
         Route::Recommendations => recommendations::render(c).into_any_element(),
-        Route::Library => library::render(c).into_any_element(),
+        Route::Library => views.library.clone().into_any_element(),
         Route::Prompts => prompts::render(c).into_any_element(),
-        Route::Settings => settings::render(c).into_any_element(),
+        Route::Settings => views.settings.clone().into_any_element(),
     }
 }
 

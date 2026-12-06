@@ -8,18 +8,26 @@ use crate::{
         FocusSearch, GoTo1, GoTo2, GoTo3, GoTo4, NewPaper, OpenSettings, TogglePlayback,
         ToggleQueue, ToggleRail,
     },
-    areas::{mini_player, queue, rail, top_bar},
+    areas::{
+        mini_player,
+        queue::{self, QueuePanel},
+        rail,
+        top_bar::TopBar,
+    },
     layout::{Layout, QUEUE_EDGE_W, QueueMode, RailMode},
     route::Route,
     settings::Settings,
     state::AppState,
     theme::{FONT_UI, FS_SM, Theme},
-    views,
+    views::{self, Views},
 };
 
 pub struct Shell {
     _settings: Settings,
     _state: Entity<AppState>,
+    top_bar: Entity<TopBar>,
+    queue: Entity<QueuePanel>,
+    views: Views,
     _state_observer: Subscription,
     route: Route,
     /// The user's manual rail choice; `None` follows the width rule.
@@ -51,6 +59,9 @@ impl Shell {
         window.focus(&focus, cx);
         Self {
             _settings: settings,
+            top_bar: cx.new(|cx| TopBar::new(state.clone(), cx)),
+            queue: cx.new(|cx| QueuePanel::new(state.clone(), cx)),
+            views: Views::new(&state, cx),
             _state: state,
             _state_observer: state_observer,
             route: Route::default(),
@@ -119,7 +130,7 @@ impl Render for Shell {
             .text_color(k.text)
             .font_family(FONT_UI)
             .text_size(FS_SM)
-            .child(top_bar::render(k, window))
+            .child(self.top_bar.clone())
             .child(
                 div()
                     .relative()
@@ -132,10 +143,10 @@ impl Render for Shell {
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .child(views::render(self.route, k)),
+                            .child(views::render(self.route, k, &self.views)),
                     )
                     .when(layout.queue == QueueMode::Docked, |el| {
-                        el.child(queue::panel(k))
+                        el.child(self.queue.clone())
                     })
                     .when(layout.queue != QueueMode::Docked, |el| {
                         el.child(queue::edge_tab(k, layout.queue))
@@ -149,7 +160,7 @@ impl Render for Shell {
                                 .bottom_0()
                                 .right(QUEUE_EDGE_W)
                                 .occlude()
-                                .child(queue::panel(k)),
+                                .child(self.queue.clone()),
                         )
                     }),
             )

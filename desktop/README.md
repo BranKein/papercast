@@ -21,11 +21,11 @@ macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../do
 | `layout.rs` | 구역 치수 상수와 좁은 창 규칙 `Layout::for_width(폭, 레일 수동 선택, 큐 열림)` |
 | `route.rs` | `Route`(추천·라이브러리·프롬프트·설정). ⌘1~4 = 레일 순서. 상세 화면은 variant로 추가 |
 | `actions.rs` | GPUI 액션과 키 바인딩(컨텍스트 `"Shell"`) |
-| `areas/top_bar.rs` | A 상단 바 — 상태 칩·사용률 자리는 pc-xmi.9 |
+| `areas/top_bar.rs` | A 상단 바(`TopBar` 엔티티) — 상태 칩·사용률 자리는 pc-xmi.9 |
 | `areas/rail.rs` | B 레일 (⌘1~4, 접기) |
-| `areas/queue.rs` | D 큐 사이드바와 가장자리 탭 — 내용은 pc-xmi.8 |
+| `areas/queue.rs` | D 큐 사이드바(`QueuePanel` 엔티티)와 가장자리 탭 — 내용은 pc-xmi.8 |
 | `areas/mini_player.rs` | E 미니 플레이어 — pc-xmi.13, `Shell.mini_player_visible`이 켜질 때만 보임 |
-| `views/*.rs` | C 본문. 파일마다 화면 하나(지금은 "준비 중"): `library.rs` pc-xmi.10, `settings.rs` pc-xmi.11 |
+| `views/*.rs` | C 본문. 파일마다 화면 하나(상태를 가진 화면은 `Library`·`SettingsView` 엔티티이고 `AppState`를 받음, 지금은 "준비 중"): `library.rs` pc-xmi.10, `settings.rs` pc-xmi.11 |
 | `widgets.rs` | 공용 위젯(단계 점, 상태 칩, 버튼, 순번 배지) |
 | `settings.rs` · `state.rs` | 화면 모양 설정(색 세트·밝기), 앱 상태 |
 | `menu_bar.rs` | 메뉴 막대(후속) |

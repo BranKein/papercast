@@ -1,20 +1,40 @@
 //! A: logo, search (⌘K), status chip, engine usage, "+ 논문 넣기" (⌘N).
 use gpui::{
-    Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
+    Context, Div, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
     StatefulInteractiveElement, Styled, Window, div, prelude::*,
 };
 
 use crate::{
     actions::{FocusSearch, NewPaper},
     layout::TOP_BAR_H,
-    theme::{Colors, FONT_UI, FS_LG, FS_SM, FS_XS, R_MD, SP_1, SP_2, SP_3},
+    state::AppState,
+    theme::{Colors, FONT_UI, FS_LG, FS_SM, FS_XS, R_MD, SP_1, SP_2, SP_3, Theme},
     widgets::{ButtonKind, StageStatus, button, status_chip},
 };
+
+/// The top bar. pc-xmi.9 owns this file: status chip, activity popover and usage go here.
+pub struct TopBar {
+    // slot: pc-xmi.9 reads `state.read(cx).status` and `.events`.
+    #[allow(dead_code)]
+    state: Entity<AppState>,
+}
+
+impl TopBar {
+    pub fn new(state: Entity<AppState>, _cx: &mut Context<Self>) -> Self {
+        Self { state }
+    }
+}
+
+impl Render for TopBar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        render(cx.global::<Theme>().colors(), window)
+    }
+}
 
 /// Below this width the usage readout is dropped to keep search usable.
 const COMPACT_W: f32 = 800.0;
 
-pub fn render(c: &Colors, window: &Window) -> impl IntoElement {
+fn render(c: &Colors, window: &Window) -> impl IntoElement {
     let compact = f32::from(window.viewport_size().width) < COMPACT_W;
     div()
         .flex()
