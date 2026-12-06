@@ -35,7 +35,7 @@
 | 작업 폴더 | 작업마다 `~/Library/Application Support/Papercast/jobs/<job_id>/`를 만들고 필요한 파일만 복사(`paper.pdf`, `paper.txt`, `review.md`, `research_profile.md`). CLI의 작업 디렉터리를 여기로. 끝나면 지움 |
 | 결과 받기 | 모델이 파일을 쓰지 않고 **표준 출력으로 답**하게 해요. 일꾼이 받아서 검사한 뒤 파일로 씀 |
 | Claude Code | `claude -p` + `--allowedTools "Read"` + `--disallowedTools "Bash Edit Write WebFetch WebSearch"` + 빈 MCP 설정(`--strict-mcp-config`), 사용자 전역 설정·훅을 안 읽게(`--setting-sources` 등, 버전 확인). `--permission-mode`는 묻지 않고 거절되는 기본값 |
-| Codex | `codex exec --sandbox read-only -C <작업 폴더> --skip-git-repo-check`, 승인 요청 없음(`never`), 마지막 답만 파일로(`--output-last-message`) |
+| Codex | `codex exec -C <작업 폴더> --skip-git-repo-check --ignore-user-config --ephemeral` + **Papercast 전용 권한 프로필**(`-c default_permissions="papercast"`, 실행마다 코드가 `-c`로 정의): 읽기는 작업 폴더(`jobs/<job_id>`)와 최소 시스템 경로만, 쓰기·네트워크 없음, 승인 `never`. `--sandbox read-only`만으로는 작업 폴더 밖(`~/.ssh` 등)을 읽을 수 있어서 쓰지 않음(2026-12-06 사용자 결정). 마지막 답은 CLI가 작업 폴더 안 임시 하위 폴더에 `--output-last-message`로 씀. 0.172.0에서 `codex sandbox -P papercast`로 홈·`library/`·폴더 밖 심볼릭 링크 읽기·루프백 차단 확인 |
 | 환경 변수 | 자식 프로세스에는 `PATH`, `HOME`, `LANG`만. `ANTHROPIC_API_KEY`, AWS 자격, 기기 토큰은 **넘기지 않음** |
 | 한도 | 단계별 시간 제한(예: 리뷰 20분, 대본 30분), 출력 크기 제한(예: 200KB), 넘으면 죽이고 실패 처리 |
 | 로그 | 프롬프트 전문·논문 텍스트는 로그에 안 남기고, 버전·sha256·길이·종료 코드만 |
