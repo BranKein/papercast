@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::SystemTime;
 
 use gpui::{
@@ -124,6 +125,13 @@ fn quota_wait(items: &[Item]) -> (usize, Option<SystemTime>) {
     (count, earliest)
 }
 
+fn connection_status<'a>(
+    usage: Option<&'a BTreeMap<String, EngineStatus>>,
+    status: Option<&'a BTreeMap<String, EngineStatus>>,
+) -> Option<&'a BTreeMap<String, EngineStatus>> {
+    usage.or(status).filter(|engines| !engines.is_empty())
+}
+
 pub(super) struct EnginesView {
     state: Entity<AppState>,
     settings: EngineSettings,
@@ -132,6 +140,9 @@ pub(super) struct EnginesView {
     busy: bool,
     loaded: bool,
     error: Option<String>,
+    usage: Option<BTreeMap<String, EngineStatus>>,
+    usage_loading: bool,
+    usage_error: Option<&'static str>,
     _observer: Subscription,
 }
 
@@ -141,6 +152,8 @@ impl EnginesView {
             if this.disabled_reason(cx).is_some() {
                 this.needs_load = true;
                 this.loaded = false;
+                this.usage = None;
+                this.usage_error = None;
             }
             this.load_if_needed(cx);
             cx.notify();
@@ -153,6 +166,9 @@ impl EnginesView {
             busy: false,
             loaded: false,
             error: None,
+            usage: None,
+            usage_loading: false,
+            usage_error: None,
             _observer: observer,
         }
     }
@@ -201,12 +217,51 @@ impl EnginesView {
                                 this.error = Some(format!("엔진 설정을 읽지 못했어요. {error}"));
                             }
                         }
-                        this.load_if_needed(cx);
+                        if this.needs_load {
+                            this.load_if_needed(cx);
+                        } else {
+                            this.refresh_usage(cx);
+                        }
                         cx.notify();
                     })
                     .ok();
                 });
             });
+        });
+        cx.notify();
+    }
+
+    fn refresh_usage(&mut self, cx: &mut Context<Self>) {
+        if !self.open || self.usage_loading || self.disabled_reason(cx).is_some() {
+            return;
+        }
+        self.usage_loading = true;
+        self.usage_error = None;
+        let view = cx.weak_entity();
+        self.state.update(cx, |state, cx| {
+            state.with_cli(
+                cx,
+                |cli| cli.status_with_usage(),
+                move |_, result, cx| {
+                    cx.defer(move |cx| {
+                        view.update(cx, |this, cx| {
+                            this.usage_loading = false;
+                            if this.disabled_reason(cx).is_none() {
+                                match result {
+                                    Ok(status) => this.usage = Some(status.engines),
+                                    Err(_) => {
+                                        this.usage = None;
+                                        this.usage_error =
+                                            Some("사용량을 읽지 못했어요. 다시 시도해 주세요.");
+                                    }
+                                }
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                    });
+                },
+            );
         });
         cx.notify();
     }
@@ -418,6 +473,7 @@ fn connection_card(
     index: usize,
     status: Option<&EngineStatus>,
     disabled: bool,
+    usage_loading: bool,
     ui: &Colors,
 ) -> impl IntoElement {
     let (engine, name, login) = ENGINES[index];
@@ -450,25 +506,31 @@ fn connection_card(
                 .as_ref()
                 .map(|path| detail(ui, path.display().to_string()).font_family(FONT_MONO)),
         )
-        .child(detail(
-            ui,
-            if unreadable {
-                "사용량을 읽지 못했어요.".to_owned()
-            } else {
-                format!("남은 사용량 · 5시간 {five_hour} · 주간 {weekly}")
-            },
-        ))
-        .when(status.installed, |el| {
+        .when(status.installed && (!unreadable || !usage_loading), |el| {
             el.child(detail(
+                ui,
+                if unreadable {
+                    "사용량을 읽지 못했어요.".to_owned()
+                } else {
+                    format!("남은 사용량 · 5시간 {five_hour} · 주간 {weekly}")
+                },
+            ))
+            .child(detail(
                 ui,
                 if status.available {
                     "지금 쓸 수 있어요.".to_owned()
-                } else {
+                } else if usage
+                    .iter()
+                    .flatten()
+                    .any(|pct| *pct < status.min_remaining_pct)
+                {
                     format!("한도 아래라 멈춰요 (최소 {}%).", status.min_remaining_pct)
+                } else {
+                    "사용량 한도에 도달했어요.".to_owned()
                 },
             ))
         })
-        .when(!status.installed || unreadable, |el| {
+        .when(!status.installed || (unreadable && !usage_loading), |el| {
             el.child(detail(
                 ui,
                 if status.installed {
@@ -513,26 +575,66 @@ impl Render for EnginesView {
             }
             message
         });
-        let status = state
-            .status
-            .as_ref()
-            .filter(|status| !status.engines.is_empty());
+        let status = connection_status(
+            self.usage.as_ref(),
+            state.status.as_ref().map(|status| &status.engines),
+        );
         let connection = status.into_iter().flat_map(|status| {
             ENGINES.iter().enumerate().map(|(index, (key, _, _))| {
-                connection_card(index, status.engines.get(*key), reason.is_some(), ui)
+                connection_card(
+                    index,
+                    status.get(*key),
+                    reason.is_some(),
+                    self.usage_loading,
+                    ui,
+                )
             })
         });
+        let refresh_disabled = reason.is_some() || self.busy || self.usage_loading;
         div()
             .flex()
             .flex_col()
             .gap(SP_3)
-            .child(heading("엔진"))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(SP_2)
+                    .child(heading("엔진"))
+                    .child(
+                        button(
+                            "refresh-engine-usage",
+                            "사용량 새로고침",
+                            ButtonKind::Secondary,
+                            refresh_disabled,
+                            ui,
+                        )
+                        .when(!refresh_disabled, |el| {
+                            el.on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx)))
+                        }),
+                    ),
+            )
             .children(wait_message.map(|message| detail(ui, message)))
             .children(reason.map(|message| detail(ui, message)))
-            .when(reason.is_none() && status.is_none(), |el| {
+            .when(self.usage_loading, |el| {
+                el.child(
+                    detail(ui, "사용량을 읽는 중이에요…")
+                        .id("engine-usage-loading")
+                        .role(Role::Status),
+                )
+            })
+            .when(reason.is_none() && status.is_none() && !self.usage_loading, |el| {
                 el.child(detail(ui, "엔진 연결 상태를 확인할 수 없어요."))
             })
             .children(connection)
+            .children(self.usage_error.map(|message| {
+                detail(ui, message)
+                    .text_color(ui.fail_text)
+                    .id("engine-usage-error")
+                    .role(Role::Status)
+            }))
             .child(
                 card(ui)
                     .child(heading("단계별 엔진"))
@@ -556,6 +658,18 @@ mod tests {
     use super::*;
     use crate::sample::sample_cli;
     use papercast_service::cli::{FakeCli, Stage};
+
+    #[test]
+    fn connection_cards_prefer_usage_and_fall_back_to_status() {
+        let status = sample_cli().status.engines;
+        let mut usage = status.clone();
+        let claude = usage.get_mut("claude").unwrap();
+        claude.installed = false;
+        claude.available = false;
+        assert_eq!(connection_status(Some(&usage), Some(&status)), Some(&usage));
+        assert_eq!(connection_status(None, Some(&status)), Some(&status));
+        assert_eq!(connection_status(None, None), None);
+    }
 
     #[test]
     fn loads_defaults_when_config_is_empty() {

@@ -138,6 +138,25 @@ fn status_parses_running_queue_usage_and_nulls() {
 }
 
 #[test]
+fn status_with_usage_passes_flag_and_reads_usage() {
+    let mut fixture = Fixture::new(json!({
+        "home": "/tmp/home", "worker_version": "0.1.0",
+        "engines": {
+            "claude": {"installed": true, "remaining": {"five_hour_pct": 93, "weekly_pct": 75}, "min_remaining_pct": 15, "available": true}
+        }
+    }));
+    let status = fixture.cli.status_with_usage().unwrap();
+    assert_eq!(
+        status.engines["claude"].remaining,
+        Some(Remaining {
+            five_hour_pct: Some(93.0),
+            weekly_pct: Some(75.0),
+        })
+    );
+    fixture.assert_args(&["status", "--usage"]);
+}
+
+#[test]
 fn process_passes_all_command_options_as_separate_arguments() {
     let mut list = Fixture::new(json!({"items": [item()], "total": 1}));
     assert_eq!(

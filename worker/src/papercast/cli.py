@@ -8,6 +8,7 @@ import sys
 import time
 import traceback
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -83,9 +84,11 @@ class Parser(argparse.ArgumentParser):
 class Status:
     @staticmethod
     def register(subparsers):
-        return subparsers.add_parser(
+        parser = subparsers.add_parser(
             "status", help="Show worker and queue status", allow_abbrev=False
         )
+        parser.add_argument("--usage", action="store_true", help="Read engine usage")
+        return parser
 
     @staticmethod
     def run(args: argparse.Namespace) -> int:
@@ -131,6 +134,37 @@ class Status:
                 "available": installed,
             }
 
+        usage_lines = []
+        if args.usage:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                pending = {
+                    engine: executor.submit(usage.read, engine)
+                    for engine, status in engines.items()
+                    if status["installed"]
+                }
+                for engine, result in pending.items():
+                    reading = result.result()
+                    if reading is None:
+                        usage_lines.append(f"{engine}: usage unknown")
+                        continue
+                    status = engines[engine]
+                    windows = {
+                        window.name: window.remaining_pct for window in reading.windows
+                    }
+                    status["remaining"] = {
+                        "five_hour_pct": windows.get("5h"),
+                        "weekly_pct": windows.get("7d"),
+                    }
+                    status["available"] = not reading.limit_reached and all(
+                        window.remaining_pct >= status["min_remaining_pct"]
+                        for window in reading.windows
+                    )
+                    summary = " · ".join(
+                        f"{name} {windows[name]:g}%" if name in windows else f"{name} -"
+                        for name in ("5h", "7d")
+                    )
+                    usage_lines.append(f"{engine}: {summary}")
+
         data = {
             "home": str(root),
             "worker_version": __version__,
@@ -150,6 +184,7 @@ class Status:
             + ", ".join(f"{count} {state}" for state, count in counts.items()),
             f"Last run: {last_run['run_id']}" if last_run else "No runs recorded",
             f"Next run due: {next_run_due_at or '-'}",
+            *usage_lines,
             *(f"Warning: {warning}" for warning in warnings),
         ]
         return ok(data, json_output=args.json, summary="\n".join(lines))
