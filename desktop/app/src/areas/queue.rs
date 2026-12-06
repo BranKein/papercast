@@ -206,6 +206,14 @@ impl QueuePanel {
             (label, status)
         });
         let (label, status) = item_status(item);
+        let state = self.state.read(cx);
+        let run_id = item.id.clone();
+        let until = item.target;
+        let stop = item.status == "in_progress";
+        let can_stop = state.can_stop()
+            && state.run_notice.is_none()
+            && matches!(&state.run, crate::run::RunState::Running { item: Some(current), .. } if current == &item.id);
+        let disabled = if stop { !can_stop } else { !state.can_run() };
         let more = button("queue-more", "⋯", ButtonKind::Secondary, false, c)
             .aria_label(format!("{title} 메뉴"))
             .aria_expanded(open)
@@ -291,6 +299,37 @@ impl QueuePanel {
                     .child(target_label(item.target))
                     .child(status_chip(label, status, c)),
             )
+            .when(stop || item.status == "queued", |el| {
+                el.child(
+                    div().flex().justify_end().child(
+                        button(
+                            "queue-run",
+                            if stop {
+                                "중지"
+                            } else {
+                                "여기까지 실행"
+                            },
+                            if stop {
+                                ButtonKind::Danger
+                            } else {
+                                ButtonKind::Secondary
+                            },
+                            disabled,
+                            c,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.close_menu(cx);
+                            this.state.update(cx, |state, cx| {
+                                if stop {
+                                    state.stop_run(cx);
+                                } else {
+                                    state.run_item(run_id.clone(), until, cx);
+                                }
+                            });
+                        })),
+                    ),
+                )
+            })
             .when(open, |el| {
                 el.on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_menu(cx)))
                     .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
