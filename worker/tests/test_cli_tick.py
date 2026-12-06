@@ -104,6 +104,8 @@ def test_tick_events_and_run_record(home, fake, capsys):
     assert json.loads(row["result_json"]) == emitted[-1]["summary"]
     assert stage_state(home, item, "review") == "done"
     assert lock.read_holder(paths.lock_path(home)) is None
+    logged = (paths.logs_dir(home) / "papercast.jsonl").read_text(encoding="utf-8")
+    assert [json.loads(line) for line in logged.splitlines()][-1]["event"] == "finished"
 
 
 def test_tick_json_envelope_and_max_items(home, fake, capsys):

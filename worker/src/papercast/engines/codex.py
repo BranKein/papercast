@@ -1,10 +1,15 @@
 import json
+import os
+import shutil
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
 from .base import CliResult, EngineRequest, EngineResult, run_cli, scrubbed_env
+
+# `codex exec` echoes the prompt and tool output on stdout/stderr, so only the final answer file is held to the request's limit.
+_TRANSCRIPT_BYTES = 16 * 1024 * 1024
 
 
 class CodexEngine:
@@ -42,7 +47,7 @@ class CodexEngine:
                     env=scrubbed_env(),
                     stdin_text=request.prompt,
                     timeout_s=request.timeout_s,
-                    max_output_bytes=request.max_output_bytes,
+                    max_output_bytes=_TRANSCRIPT_BYTES,
                 )
                 if result.kind == "ok":
                     result = _read_answer(
@@ -63,10 +68,18 @@ class CodexEngine:
 def _permission_args(workdir: Path) -> list[str]:
     # Model tools can read jobs/<job_id> and the minimal system paths.
     # The CLI host writes the final answer outside the model's tool sandbox.
-    job = json.dumps(str(workdir), ensure_ascii=False)
+    # The sandbox helper re-executes codex, so its install dirs must be readable too.
+    found = shutil.which("codex", path=scrubbed_env().get("PATH"))
+    dirs = {workdir}
+    if found:
+        dirs |= {Path(found).parent, Path(os.path.realpath(found)).parent}
+    grants = "".join(
+        f', {json.dumps(str(path), ensure_ascii=False)} = "read"'
+        for path in sorted(dirs)
+    )
     profile = (
-        'permissions={ papercast = { filesystem = { ":minimal" = "read", '
-        f'{job} = "read"'
+        'permissions={ papercast = { filesystem = { ":minimal" = "read"'
+        f"{grants}"
         " }, network = { enabled = false } } }"
     )
     return [

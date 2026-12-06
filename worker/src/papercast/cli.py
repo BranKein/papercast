@@ -20,6 +20,7 @@ from papercast import (
     lock,
     paths,
     queue,
+    runlog,
     runner,
     service,
 )
@@ -448,6 +449,8 @@ def _execute(args: argparse.Namespace, mode: str, pick, until: str | None) -> in
         previous = signal.signal(signal.SIGTERM, lambda *_: engine_base.cancel.set())
         stack.callback(engine_base.cancel.clear)
         stack.callback(signal.signal, signal.SIGTERM, previous)
+        runlog.configure(root, run_id)
+        stack.callback(runlog.close)
         connection = stack.enter_context(closing(db.connect(paths.db_path(root))))
         item_ids = pick(connection, settings)
         with connection:
@@ -484,6 +487,7 @@ def _execute(args: argparse.Namespace, mode: str, pick, until: str | None) -> in
             exit_code = _exit_code(connection, result)
         except Exception:  # noqa: BLE001 -- finish the run record even when the runner breaks.
             traceback.print_exc()
+            runlog.write("exception", traceback=traceback.format_exc()[-4000:])
             summary = dict.fromkeys(
                 ("items_started", "stages_done", "stages_failed"), 0
             )

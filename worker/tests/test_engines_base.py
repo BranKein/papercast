@@ -142,3 +142,29 @@ def test_scrubbed_env_omits_absent_values(monkeypatch):
 def test_scrubbed_env_keeps_user_for_the_keychain_login(monkeypatch):
     monkeypatch.setenv("USER", "someone")
     assert scrubbed_env()["USER"] == "someone"
+
+
+def test_failure_keeps_a_bounded_stderr_tail_without_prompt_or_tokens(tmp_path):
+    prompt = "비공개 논문 본문"
+    result = run_python(
+        tmp_path,
+        "import sys; e = sys.stderr;"
+        f" e.write('{'x' * 5000}' + {prompt!r} + ' Bearer abc123 real failure'); sys.exit(3)",
+        prompt=prompt,
+        limit=20_000,
+    )
+    assert result.kind == "error"
+    assert result.stderr_tail.endswith("[prompt omitted] [redacted] real failure")
+    assert len(result.stderr_tail) < 2100
+    assert prompt not in result.stderr_tail and "abc123" not in result.stderr_tail
+
+
+def test_stderr_tail_survives_timeouts_and_is_empty_on_success(tmp_path):
+    slow = run_python(
+        tmp_path,
+        "import sys, time; print('boom', file=sys.stderr, flush=True); time.sleep(5)",
+        timeout=1,
+    )
+    assert (slow.kind, slow.stderr_tail) == ("timeout", "boom")
+    ok = run_python(tmp_path, "import sys; print('warn', file=sys.stderr)")
+    assert (ok.kind, ok.stderr_tail) == ("ok", "")

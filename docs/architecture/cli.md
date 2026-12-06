@@ -24,7 +24,7 @@
 ├── library/<id>/            paper.pdf  paper.txt  review.md  script.json  script.md  episode.m4a  meta.json
 ├── jobs/<job_id>/           엔진 작업 폴더(끝나면 지움)
 ├── prompts/                 프롬프트 캐시(나중에 백엔드에서 받은 것)
-└── logs/                    실행 로그(프롬프트·논문 전문은 안 남김)
+└── logs/                    papercast.jsonl(실행 로그, 아래 "실행 로그" 절), launchd.log. 프롬프트·논문 전문은 안 남김
 ```
 
 `<id>`는 항목 id(아래)예요. 같은 논문을 두 번 넣으면 같은 항목이에요(중복 방지).
@@ -270,7 +270,7 @@ worker/
 ├── prompts/                 review.md, review_rules.md, script_writer.md, … (처음 값·비상용)
 ├── src/papercast/
 │   ├── cli.py               argparse, 출력(JSON/글), 종료 코드, 서브명령 등록
-│   ├── paths.py config.py db.py lock.py events.py
+│   ├── paths.py config.py db.py lock.py events.py runlog.py
 │   ├── queue.py resolver.py fetcher.py
 │   ├── engines/             base(어댑터 규약), claude, codex, fake, usage, select(폴백)
 │   ├── stages/              review.py script.py audio.py
@@ -281,3 +281,14 @@ worker/
 
 - 테스트는 **실제 LLM·TTS를 부르지 않아요**: `engine = "fake"`, `audio.backend = "fake"`(작은 무음 파일). `uv run ruff check . && uv run pytest`가 완료 조건([AGENTS.md](../../AGENTS.md)).
 - `poc/`는 읽기만 하고, 대본·TTS 코드는 `worker/`로 **가져와** 정리해요(POC팀 폴더는 안 건드림).
+
+## 실행 로그 (`<home>/logs/papercast.jsonl`)
+
+`tick`·`run`은 `--events` 여부와 상관없이 **같은 자리(`<home>/logs/papercast.jsonl`)에 한 줄에 JSON 하나씩** 남겨요. 파일 권한은 600, 10 MiB를 넘으면 다음 실행 때 `papercast.jsonl.1`로 한 번 넘기고 새로 시작해요(옛 파일은 하나만 보관).
+- 모든 줄에 `ts`, `run_id`, `event`가 있어요. `run_id`로 한 실행을 묶어 봐요.
+- 3절의 이벤트(`started`·`item`·`stage`·`warning`·`stopped`·`finished`)가 그대로 들어가요.
+- 엔진 호출마다 `engine` 줄: `item`, `stage`, `attempt`, `engine`, `model`, `kind`, `exit_code`, `elapsed_s`, `error`(고정 문구), **실패하면 `stderr_tail`**(엔진 stderr 끝 2000자). 에러 원인(예: 샌드박스 오류, 로그인 만료)은 여기서 봐요.
+- 형식 검사에 걸린 출력은 `validation` 줄(`error`는 `check_failed:코드,…`, 글자 수만 있고 본문은 없음).
+- 실패·대기로 끝난 단계는 `stage_failed`/`stage_blocked` 줄(`item`, `stage`, `state`, `error`). 오디오·러너의 예외는 `exception` 줄에 traceback 끝 4000자.
+- **남기지 않는 것**: 프롬프트, 논문 본문, 리뷰·대본 본문, 토큰·키. `stderr_tail`에서는 프롬프트 그대로 에코된 부분을 `[prompt omitted]`로, 토큰처럼 보이는 문자열을 `[redacted]`로 바꿔요(완벽한 검열은 아니라서 로그 파일을 남에게 보내기 전에는 훑어봐요).
+- 로그를 쓰다 실패해도(디스크 등) 실행은 멈추지 않아요.

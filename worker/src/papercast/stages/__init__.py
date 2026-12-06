@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-from papercast import paths
+from papercast import paths, runlog
 from papercast.config import Config, EngineConfig
 from papercast.engines import select
 from papercast.engines.base import Engine, EngineRequest
@@ -114,11 +114,41 @@ def run_engine_stage(
                     )
                 )
         except OSError:
+            runlog.write(
+                "engine",
+                item=directory.name,
+                stage=stage,
+                attempt=attempt + 1,
+                engine=outcome.engine,
+                kind="job_dir_error",
+            )
             return replace(outcome, error="job_dir_error"), None
+        runlog.write(
+            "engine",
+            item=directory.name,
+            stage=stage,
+            attempt=attempt + 1,
+            engine=result.engine,
+            model=result.model,
+            kind=result.kind,
+            exit_code=result.exit_code,
+            elapsed_s=round(result.elapsed_s, 1),
+            error=result.error,
+            stderr_tail=result.stderr_tail or None,
+        )
         if not result.ok:
             state = "waiting_quota" if result.kind == "limit_reached" else "failed"
             return replace(outcome, state=state, error=result.kind), None
         error = validate(result.text)
+        if error is not None:
+            runlog.write(
+                "validation",
+                item=directory.name,
+                stage=stage,
+                attempt=attempt + 1,
+                error=error,
+                chars=len(result.text),
+            )
         if error is None:
             return replace(outcome, state="done", error=None), result.text
         outcome = replace(outcome, error=error)

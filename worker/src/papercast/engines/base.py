@@ -1,4 +1,5 @@
 import os
+import re
 import selectors
 import signal
 import subprocess
@@ -43,6 +44,7 @@ class EngineResult:
     engine: str
     model: str
     elapsed_s: float
+    stderr_tail: str = ""
 
 
 class Engine(Protocol):
@@ -58,6 +60,7 @@ class CliResult:
     text: str = ""
     exit_code: int | None = None
     error: str | None = None
+    stderr_tail: str = ""
 
     def for_engine(self, engine: str, model: str) -> EngineResult:
         return EngineResult(
@@ -69,6 +72,7 @@ class CliResult:
             engine,
             model,
             self.elapsed_s,
+            self.stderr_tail,
         )
 
 
@@ -89,9 +93,20 @@ class _Cancelled(Exception):
     pass
 
 
-def _exchange(process, prompt, deadline, max_output_bytes):
-    stdout = bytearray()
-    stderr = bytearray()
+_TAIL_CHARS = 2000
+_SECRET = re.compile(r"(?i)\b(?:bearer\s+\S+|(?:sk|ghp|xox[a-z])[-_][\w-]{16,})")
+
+
+def _stderr_tail(stderr: bytearray, prompt: str) -> str:
+    """Last lines of the CLI's stderr, without the echoed prompt or token-like strings."""
+    text = bytes(stderr).decode("utf-8", errors="replace")
+    if prompt:
+        # `codex exec` echoes the whole prompt (paper text included); logs never keep it.
+        text = text.replace(prompt, "[prompt omitted]")
+    return _SECRET.sub("[redacted]", text.strip()[-_TAIL_CHARS:])
+
+
+def _exchange(process, prompt, deadline, max_output_bytes, stdout, stderr):
     with selectors.DefaultSelector() as pipes:
         for stream, buffer in ((process.stdout, stdout), (process.stderr, stderr)):
             pipes.register(stream, selectors.EVENT_READ, buffer)
@@ -129,7 +144,6 @@ def _exchange(process, prompt, deadline, max_output_bytes):
                     key.data.extend(chunk)
                 else:
                     pipes.unregister(key.fileobj)
-    return stdout, stderr
 
 
 def _kill_group(process: subprocess.Popen) -> int:
@@ -152,8 +166,12 @@ def run_cli(
     started = monotonic()
     deadline = started + timeout_s
 
+    stdout = bytearray()
+    stderr = bytearray()
+
     def result(kind, *, text="", exit_code=None, error=None):
-        return CliResult(kind, monotonic() - started, text, exit_code, error)
+        tail = "" if kind == "ok" else _stderr_tail(stderr, stdin_text)
+        return CliResult(kind, monotonic() - started, text, exit_code, error, tail)
 
     if max_output_bytes < 0:
         return result("error", error="Output limit must be non-negative.")
@@ -176,11 +194,13 @@ def run_cli(
 
     with process:
         try:
-            stdout, stderr = _exchange(
+            _exchange(
                 process,
                 memoryview(stdin_text.encode("utf-8")),
                 deadline,
                 max_output_bytes,
+                stdout,
+                stderr,
             )
             while True:
                 if cancel.is_set():
