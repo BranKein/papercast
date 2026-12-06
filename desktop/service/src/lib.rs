@@ -1,5 +1,6 @@
 pub mod cli;
 pub mod event;
+pub mod locate;
 pub mod scheduler;
 pub mod worker;
 
