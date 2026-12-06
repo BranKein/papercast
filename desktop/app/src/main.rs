@@ -1,8 +1,13 @@
+mod actions;
+mod areas;
+mod layout;
 mod menu_bar;
+mod route;
 mod settings;
 mod state;
 mod theme;
 mod ui;
+mod views;
 mod widgets;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
@@ -11,6 +16,7 @@ use ui::Shell;
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         menu_bar::install();
+        actions::bind_keys(cx);
         let settings = settings::Settings::default();
         theme::Theme::set(cx, settings.palette, settings.mode);
         // slot: Keep the app running after the last window closes.
@@ -18,7 +24,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(800.0), px(480.0))),
+                window_min_size: Some(size(px(700.0), px(500.0))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Papercast".into()),
                     ..Default::default()

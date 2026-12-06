@@ -1,14 +1,33 @@
-use gpui::{Context, Div, IntoElement, Render, Rgba, Subscription, Window, div, prelude::*, px};
+use gpui::{
+    Context, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
+    Styled, Subscription, Window, div, prelude::*,
+};
 
 use crate::{
+    actions::{
+        FocusSearch, GoTo1, GoTo2, GoTo3, GoTo4, NewPaper, OpenSettings, TogglePlayback,
+        ToggleQueue, ToggleRail,
+    },
+    areas::{mini_player, queue, rail, top_bar},
+    layout::{Layout, QUEUE_EDGE_W, QueueMode, RailMode},
+    route::Route,
     settings::Settings,
     state::AppState,
-    theme::{FONT_UI, FS_SM, SP_4, Theme},
+    theme::{FONT_UI, FS_SM, Theme},
+    views,
 };
 
 pub struct Shell {
     _settings: Settings,
     _state: AppState,
+    route: Route,
+    /// The user's manual rail choice; `None` follows the width rule.
+    rail_override: Option<RailMode>,
+    /// Whether the queue overlay is open while the queue is not docked.
+    queue_open: bool,
+    /// slot: pc-xmi.13 turns this on once something has been played.
+    mini_player_visible: bool,
+    focus: FocusHandle,
     _appearance: Subscription,
 }
 
@@ -24,18 +43,71 @@ impl Shell {
             Theme::refresh_system(cx);
             cx.notify();
         });
+        // Key bindings are scoped to the "Shell" context, so the shell holds focus by default.
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         Self {
             _settings: settings,
             _state: state,
+            route: Route::default(),
+            rail_override: None,
+            queue_open: false,
+            mini_player_visible: false,
+            focus,
             _appearance: appearance,
         }
+    }
+
+    fn layout(&self, window: &Window) -> Layout {
+        Layout::for_width(
+            f32::from(window.viewport_size().width),
+            self.rail_override,
+            self.queue_open,
+        )
+    }
+
+    fn go_to(&mut self, route: Route, cx: &mut Context<Self>) {
+        self.route = route;
+        cx.notify();
+    }
+
+    fn toggle_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.rail_override = Some(self.layout(window).rail.toggled());
+        cx.notify();
+    }
+
+    fn toggle_queue(&mut self, cx: &mut Context<Self>) {
+        self.queue_open = !self.queue_open;
+        cx.notify();
+    }
+}
+
+impl Focusable for Shell {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
     }
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let k = cx.global::<Theme>().colors();
+        let layout = self.layout(window);
         div()
+            .key_context("Shell")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &GoTo1, _, cx| this.go_to_index(1, cx)))
+            .on_action(cx.listener(|this, _: &GoTo2, _, cx| this.go_to_index(2, cx)))
+            .on_action(cx.listener(|this, _: &GoTo3, _, cx| this.go_to_index(3, cx)))
+            .on_action(cx.listener(|this, _: &GoTo4, _, cx| this.go_to_index(4, cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.go_to(Route::Settings, cx)))
+            .on_action(cx.listener(|this, _: &ToggleRail, window, cx| this.toggle_rail(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleQueue, _, cx| this.toggle_queue(cx)))
+            // slot: pc-xmi.9 focuses the search field.
+            .on_action(|_: &FocusSearch, _, _| {})
+            // slot: pc-xmi.8 opens the add-paper dialog.
+            .on_action(|_: &NewPaper, _, _| {})
+            // slot: pc-xmi.13 plays or pauses the current episode.
+            .on_action(|_: &TogglePlayback, _, _| {})
             .flex()
             .flex_col()
             .size_full()
@@ -43,46 +115,50 @@ impl Render for Shell {
             .text_color(k.text)
             .font_family(FONT_UI)
             .text_size(FS_SM)
-            .child(
-                region("A 상단 바", k.bar, k.line)
-                    .flex_none()
-                    .h(px(48.0))
-                    .flex()
-                    .items_center()
-                    .py_0()
-                    .border_b_1(),
-            )
+            .child(top_bar::render(k, window))
             .child(
                 div()
+                    .relative()
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    .child(rail::render(k, self.route, layout))
                     .child(
-                        region("B 레일", k.rail, k.line)
-                            .flex_none()
-                            .w(px(160.0))
-                            .border_r_1(),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(views::render(self.route, k)),
                     )
-                    .child(region("C 메인 영역", k.bg, k.line).flex_1().min_w_0())
-                    .child(
-                        region("D 큐 사이드바", k.side, k.line)
-                            .flex_none()
-                            .w(px(320.0))
-                            .border_l_1(),
-                    ),
+                    .when(layout.queue == QueueMode::Docked, |el| {
+                        el.child(queue::panel(k))
+                    })
+                    .when(layout.queue != QueueMode::Docked, |el| {
+                        el.child(queue::edge_tab(k, layout.queue))
+                    })
+                    .when(layout.queue == QueueMode::Overlay, |el| {
+                        // Sits over the main area, left of the edge tab that closes it.
+                        el.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .right(QUEUE_EDGE_W)
+                                .occlude()
+                                .child(queue::panel(k)),
+                        )
+                    }),
             )
-            .child(
-                region("E 미니 플레이어", k.bar, k.line)
-                    .flex_none()
-                    .h(px(56.0))
-                    .flex()
-                    .items_center()
-                    .py_0()
-                    .border_t_1(),
-            )
+            .when(self.mini_player_visible, |el| {
+                el.child(mini_player::render(k))
+            })
     }
 }
 
-fn region(label: &'static str, bg: Rgba, line: Rgba) -> Div {
-    div().p(SP_4).bg(bg).border_color(line).child(label)
+impl Shell {
+    fn go_to_index(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(route) = Route::from_shortcut_index(index) {
+            self.go_to(route, cx);
+        }
+    }
 }
