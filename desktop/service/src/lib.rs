@@ -35,7 +35,29 @@ pub struct Service {
 
 impl Service {
     pub fn start(config: WorkerConfig, interval: Duration, tx: Sender<ServiceMessage>) -> Self {
+        Self::spawn(config, interval, tx, false)
+    }
+
+    /// Like `start`, but automatic runs stay off until `resume`; only `run_now`/`run_item` run work.
+    pub fn start_paused(
+        config: WorkerConfig,
+        interval: Duration,
+        tx: Sender<ServiceMessage>,
+    ) -> Self {
+        Self::spawn(config, interval, tx, true)
+    }
+
+    fn spawn(
+        config: WorkerConfig,
+        interval: Duration,
+        tx: Sender<ServiceMessage>,
+        paused: bool,
+    ) -> Self {
         let (commands, rx) = mpsc::channel();
+        if paused {
+            // Queued before the thread exists, so the first loop turn reads Pause before any tick.
+            let _ = commands.send(Command::Pause);
+        }
         let thread = thread::spawn(move || run_service(config, interval, rx, tx));
         Self {
             commands,

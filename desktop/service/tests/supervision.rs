@@ -242,6 +242,21 @@ fn service_ignores_overlapping_requests_and_runs_manually_while_paused() {
 }
 
 #[test]
+fn paused_start_runs_nothing_until_asked() {
+    let fixture = Fixture::new(&graceful_worker());
+    let (tx, rx) = mpsc::channel();
+    let mut service = Service::start_paused(fixture.config.clone(), DEFAULT_INTERVAL, tx);
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_millis(300)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    service.run_now();
+    assert_started(&rx, "tick");
+    service.shutdown();
+    assert_stopped(&rx);
+}
+
+#[test]
 fn service_launches_another_tick_when_the_interval_elapses() {
     let fixture = Fixture::new(&format!("{STARTED}\n{FINISHED}"));
     let (tx, rx) = mpsc::channel();
