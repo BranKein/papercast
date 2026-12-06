@@ -37,6 +37,16 @@ pub struct Snapshot {
     pub speed: f32,
 }
 
+impl Snapshot {
+    pub fn fraction(&self) -> f32 {
+        self.duration
+            .filter(|duration| !duration.is_zero())
+            .map_or(0.0, |duration| {
+                (self.position.as_secs_f32() / duration.as_secs_f32()).min(1.0)
+            })
+    }
+}
+
 pub struct MiniPlayer {
     player: Option<Player>,
     item: Option<String>,
@@ -291,15 +301,14 @@ fn icon_button(
 impl Render for MiniPlayer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.global::<Theme>().colors();
+        let snapshot = self.snapshot();
+        let fraction = snapshot.fraction();
         let Snapshot {
             playing,
             position,
             duration,
             speed,
-        } = self.snapshot();
-        let fraction = duration
-            .filter(|d| !d.is_zero())
-            .map_or(0.0, |d| (position.as_secs_f32() / d.as_secs_f32()).min(1.0));
+        } = snapshot;
         let bar = self.bar.clone();
 
         div()

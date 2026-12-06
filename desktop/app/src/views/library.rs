@@ -7,7 +7,10 @@ use gpui::{
 use papercast_service::cli::{Item, Stage, Target};
 
 use crate::{
-    areas::cli_guide,
+    areas::{
+        cli_guide,
+        mini_player::{Handle, MiniPlayer},
+    },
     state::AppState,
     theme::{Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, SP_1, SP_2, SP_3, SP_4, SP_5, Theme},
     widgets::{ButtonKind, StageStatus, button, status_chip, step_dots},
@@ -27,23 +30,33 @@ const STAGES: [(&str, &str); 4] = [
 
 pub struct Library {
     state: Entity<AppState>,
+    player: Entity<MiniPlayer>,
     selected: Option<String>,
     show_all: bool,
     reader: Option<Reader>,
     changing: bool,
     _state_observer: Subscription,
+    _player_observer: Subscription,
 }
 
 impl Library {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let observer = cx.observe(&state, |_, _, cx| cx.notify());
+        let player = cx.global::<Handle>().0.clone();
+        let player_observer = cx.observe(&player, |view, _, cx| {
+            if view.selected.is_some() && view.reader.is_none() {
+                cx.notify();
+            }
+        });
         Self {
             state,
+            player,
             selected: None,
             show_all: false,
             reader: None,
             changing: false,
             _state_observer: observer,
+            _player_observer: player_observer,
         }
     }
 
@@ -152,33 +165,6 @@ impl Library {
     }
 
     fn detail(&self, item: &Item, c: &Colors, cx: &Context<Self>) -> Div {
-        let mut results = div().flex().flex_wrap().items_center().gap(SP_2);
-        let audio = item
-            .files
-            .get("audio")
-            .and_then(Option::as_ref)
-            .map(|path| {
-                self.state
-                    .read(cx)
-                    .status
-                    .as_ref()
-                    .map_or_else(|| path.clone(), |status| status.home.join(path))
-            });
-        let audio_title = item_title(item).to_owned();
-        if let Some(path) = audio {
-            let id = item.id.clone();
-            results = results.child(
-                button("listen", "들어보기", ButtonKind::Primary, false, c).on_click(cx.listener(
-                    move |_, _, _, cx| {
-                        let (path, title) = (path.clone(), audio_title.clone());
-                        let player = cx.global::<crate::areas::mini_player::Handle>().0.clone();
-                        player.update(cx, |player, cx| {
-                            player.play(id.clone(), path, title, None, cx)
-                        });
-                    },
-                )),
-            );
-        }
         let retry_id = item.id.clone();
         let remove_id = item.id.clone();
 
@@ -217,6 +203,7 @@ impl Library {
                             .child(format!("목표 · {}", target_label(item.target))),
                     ),
             )
+            .child(self.episode_player(item, c, cx))
             .child(
                 div()
                     .w_full()
@@ -232,7 +219,6 @@ impl Library {
                     .child(section_heading("메모"))
                     .child(item.note.as_deref().unwrap_or("메모가 없어요").to_owned()),
             )
-            .child(div().child(section_heading("결과")).child(results))
             .child(self.made_info_block(item, c))
             .child(
                 div()
