@@ -1,9 +1,11 @@
 import fcntl
 import sys
+import threading
 from time import monotonic, sleep
 
 import pytest
 
+from papercast.engines import base
 from papercast.engines.base import run_cli, scrubbed_env
 
 
@@ -61,6 +63,19 @@ with open("child.lock", "w") as lock:
             except BlockingIOError:
                 assert monotonic() < deadline, "Grandchild still holds the lock"
                 sleep(0.01)
+
+
+def test_cancel_kills_a_running_child_quickly(tmp_path):
+    timer = threading.Timer(0.3, base.cancel.set)
+    timer.start()
+    started = monotonic()
+    try:
+        result = run_python(tmp_path, "import time; time.sleep(60)", timeout=30)
+    finally:
+        timer.cancel()
+        base.cancel.clear()
+    assert result.kind == "cancelled"
+    assert monotonic() - started < 5
 
 
 @pytest.mark.parametrize("fd", [1, 2])

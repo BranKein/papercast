@@ -316,6 +316,25 @@ def test_stop_during_backoff_leaves_stage_runnable(connection, home, config):
     ]
 
 
+def test_stop_while_engine_runs_leaves_stage_pending(connection, home, config):
+    item = local(connection, home)
+    engine = FakeEngine(kind="cancelled")
+
+    result, _ = run(
+        connection,
+        home,
+        config,
+        engine,
+        item,
+        should_stop=lambda: bool(engine.calls),
+    )
+
+    assert len(engine.calls) == 1
+    assert result.exit_code == result.summary["stages_failed"] == 0
+    assert result.summary["stopped"] == "user"
+    assert stage_results(connection, item)["review"]["state"] == "pending"
+
+
 def test_failed_extraction_keeps_fetch_done(
     connection, home, config, engine, monkeypatch
 ):

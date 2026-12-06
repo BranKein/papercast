@@ -2,14 +2,25 @@ import os
 import selectors
 import signal
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 from typing import Literal, Protocol
 
 EngineKind = Literal[
-    "ok", "timeout", "output_too_large", "limit_reached", "not_installed", "error"
+    "ok",
+    "timeout",
+    "output_too_large",
+    "limit_reached",
+    "not_installed",
+    "cancelled",
+    "error",
 ]
+
+# Set by the CLI's SIGTERM handler; run_cli then kills its child's process group.
+cancel = threading.Event()
+_POLL_S = 0.2
 
 
 @dataclass(frozen=True)
@@ -73,6 +84,10 @@ class _OutputLimitExceeded(Exception):
     pass
 
 
+class _Cancelled(Exception):
+    pass
+
+
 def _exchange(process, prompt, deadline, max_output_bytes):
     stdout = bytearray()
     stderr = bytearray()
@@ -86,10 +101,12 @@ def _exchange(process, prompt, deadline, max_output_bytes):
             process.stdin.close()
 
         while pipes.get_map():
+            if cancel.is_set():
+                raise _Cancelled
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise TimeoutError
-            for key, events in pipes.select(remaining):
+            for key, events in pipes.select(min(remaining, _POLL_S)):
                 if events == selectors.EVENT_WRITE:
                     try:
                         written = os.write(key.fd, prompt[:4096])
@@ -164,10 +181,21 @@ def run_cli(
                 deadline,
                 max_output_bytes,
             )
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                raise TimeoutError
-            exit_code = process.wait(timeout=remaining)
+            while True:
+                if cancel.is_set():
+                    raise _Cancelled
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                try:
+                    exit_code = process.wait(timeout=min(remaining, _POLL_S))
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+        except _Cancelled:
+            return result(
+                "cancelled", exit_code=_kill_group(process), error="CLI was cancelled."
+            )
         except (TimeoutError, subprocess.TimeoutExpired):
             return result(
                 "timeout", exit_code=_kill_group(process), error="CLI timed out."

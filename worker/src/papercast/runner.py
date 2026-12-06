@@ -150,6 +150,8 @@ def execute(
                             events.WARNING, item=item_id, code=code, message=code
                         )
                         warned.add(code)
+                if outcome.state == "failed" and should_stop():
+                    return None
                 if (
                     delay is None
                     or outcome.state != "failed"
