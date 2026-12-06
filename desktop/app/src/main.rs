@@ -4,9 +4,11 @@ mod layout;
 mod menu_bar;
 mod notify;
 mod route;
+mod run;
 mod sample;
 mod settings;
 mod state;
+mod text_area;
 mod theme;
 mod ui;
 mod views;
@@ -33,6 +35,12 @@ fn main() {
         theme::Theme::set(cx, settings.palette, settings.mode);
         let state = cx.new(|cx| AppState::new(settings, cx));
         cx.set_global(Resident(state.clone()));
+        cx.on_app_quit(|cx| {
+            let state = cx.global::<Resident>().0.clone();
+            state.update(cx, |state, _| state.shutdown_service());
+            std::future::ready(())
+        })
+        .detach();
         // On macOS closing the last window does not quit (gpui `QuitMode::Default`), so the
         // menu bar item below stays; "종료" there is the way to quit.
         menu_bar::install(state, open_shell, cx);

@@ -105,7 +105,7 @@ fn status_parses_running_queue_usage_and_nulls() {
         "home": "/tmp/home", "worker_version": "0.1.0",
         "running": {"run_id": "r1", "pid": 4242, "trigger": "app", "started_at": "now", "item": "paper", "stage": "review"},
         "queue": {"queued": 2, "in_progress": 1, "ready": 5, "blocked": 1, "failed": 0},
-        "last_run": {"run_id": "r0", "finished_at": "before", "exit_code": 0, "trigger": "launchd"},
+        "last_run": {"run_id": "r0", "finished_at": null, "exit_code": null, "trigger": "launchd"},
         "next_run_due_at": "later", "engines": {
             "claude": {"installed": true, "path": "/bin/claude", "remaining": {"five_hour_pct": 93.5, "weekly_pct": null, "new_window": 90}, "min_remaining_pct": 15, "available": true, "future": 1},
             "codex": {"installed": false, "path": null, "remaining": null, "min_remaining_pct": 15, "available": false}
@@ -113,6 +113,7 @@ fn status_parses_running_queue_usage_and_nulls() {
     }));
     let status = fixture.cli.status().unwrap();
     assert_eq!(status.running.unwrap().pid, 4242);
+    assert_eq!(status.last_run.unwrap().exit_code, None);
     assert_eq!(status.queue["queued"], 2);
     assert_eq!(status.next_run_due_at.as_deref(), Some("later"));
     assert_eq!(

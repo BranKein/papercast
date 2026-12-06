@@ -12,6 +12,7 @@ use papercast_service::{
 use crate::{
     actions::{FocusSearch, NewPaper},
     layout::TOP_BAR_H,
+    run::RunState,
     state::{AppState, DataSource},
     theme::{Colors, FONT_UI, FS_LG, FS_SM, FS_XS, R_MD, SP_1, SP_2, SP_3, Theme},
     widgets::{ButtonKind, StageStatus, button, status_chip},
@@ -21,6 +22,7 @@ use crate::{
 pub struct TopBar {
     state: Entity<AppState>,
     popover_open: bool,
+    run_detail_open: bool,
 }
 
 impl TopBar {
@@ -29,6 +31,131 @@ impl TopBar {
         Self {
             state,
             popover_open: false,
+            run_detail_open: false,
+        }
+    }
+
+    fn run_controls(&self, state: &AppState, c: &Colors, cx: &Context<Self>) -> Div {
+        let stop = state.can_stop();
+        let stopping = stop && state.run_notice.is_some();
+        let mut controls = div().flex().flex_col().gap(SP_2).child(
+            div().flex().child(
+                button(
+                    "activity-run",
+                    if stop { "중지" } else { "지금 실행" },
+                    if stop {
+                        ButtonKind::Danger
+                    } else {
+                        ButtonKind::Secondary
+                    },
+                    if stop { stopping } else { !state.can_run() },
+                    c,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.state.update(cx, |state, cx| {
+                        if stop {
+                            state.stop_run(cx);
+                        } else {
+                            state.run_now(cx);
+                        }
+                    });
+                })),
+            ),
+        );
+        if let Some(notice) = state.run_notice {
+            controls = controls.child(div().text_color(c.text_2).child(notice));
+        }
+        match &state.run {
+            RunState::Running {
+                started,
+                item,
+                stage,
+                pct,
+            } => {
+                let title = item.as_deref().map_or("논문 확인 중", |id| {
+                    state
+                        .items
+                        .iter()
+                        .find(|paper| paper.id == id)
+                        .and_then(|paper| paper.title.as_deref())
+                        .unwrap_or(id)
+                });
+                let stage = stage
+                    .as_deref()
+                    .map_or("실행", |stage| stage_name(Some(stage)));
+                let progress = pct.map_or_else(String::new, |pct| format!(" {pct}%"));
+                let elapsed = started.elapsed().as_secs() / 60;
+                let time = if elapsed == 0 {
+                    "1분 미만".into()
+                } else {
+                    format!("{elapsed}분째")
+                };
+                controls.child(detail(
+                    "지금 하는 일",
+                    format!("{stage}{progress} · {title} · {time}"),
+                    c,
+                ))
+            }
+            RunState::Failed { message, detail } => controls
+                .child(div().text_color(c.fail_text).child(message.clone()))
+                .when(!detail.trim().is_empty(), |el| {
+                    el.child(
+                        div().flex().child(
+                            button(
+                                "run-detail",
+                                if self.run_detail_open {
+                                    "자세히 닫기"
+                                } else {
+                                    "자세히"
+                                },
+                                ButtonKind::Secondary,
+                                false,
+                                c,
+                            )
+                            .aria_expanded(self.run_detail_open)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.run_detail_open = !this.run_detail_open;
+                                cx.notify();
+                            })),
+                        ),
+                    )
+                    .when(self.run_detail_open, |el| {
+                        let mut tail = detail.trim().chars().rev().take(600).collect::<Vec<_>>();
+                        tail.reverse();
+                        el.child(
+                            div()
+                                .text_size(FS_XS)
+                                .text_color(c.text_2)
+                                .child(tail.into_iter().collect::<String>()),
+                        )
+                    })
+                }),
+            RunState::Stopped {
+                reason,
+                engine,
+                resets_at,
+            } => {
+                let text = match (reason.as_str(), engine.as_deref().map(engine_name)) {
+                    ("usage_low" | "limit_reached", Some(engine)) => {
+                        format!("{engine} 한도가 부족해서 멈췄어요")
+                    }
+                    ("not_installed", Some(engine)) => format!("{engine}을 찾을 수 없어 멈췄어요"),
+                    ("사용자가 중지", _) => "실행을 중지했어요".into(),
+                    _ => format!("실행이 멈췄어요 · {reason}"),
+                };
+                let text = match resets_at {
+                    Some(reset) => format!("{text} — {reset} 이후 다시"),
+                    None => text,
+                };
+                controls.child(div().text_color(StageStatus::Blocked.color(c)).child(text))
+            }
+            RunState::Finished => {
+                controls.child(div().text_color(c.text_2).child("실행이 끝났어요"))
+            }
+            RunState::Idle if stop && !stopping => {
+                controls.child(div().text_color(c.text_2).child("실행을 시작하는 중이에요"))
+            }
+            RunState::Idle => controls,
         }
     }
 }
@@ -37,60 +164,79 @@ impl Render for TopBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.global::<Theme>().colors();
         let state = self.state.read(cx);
-        let (label, stage) = chip_state(state.status.as_ref(), state.error.as_deref());
+        if !self.popover_open || !matches!(state.run, RunState::Failed { .. }) {
+            self.run_detail_open = false;
+        }
+        let (label, stage) = match &state.run {
+            RunState::Running { stage, .. } => (
+                format!(
+                    "{} 진행 중",
+                    stage
+                        .as_deref()
+                        .map_or("실행", |stage| stage_name(Some(stage)))
+                ),
+                StageStatus::Running,
+            ),
+            RunState::Failed { .. } => ("실행 실패".into(), StageStatus::Failed),
+            RunState::Stopped {
+                engine: Some(_), ..
+            } => ("실행 대기".into(), StageStatus::Blocked),
+            RunState::Stopped { .. } => ("실행 중지".into(), StageStatus::Todo),
+            _ => chip_state(state.status.as_ref(), state.error.as_deref()),
+        };
         let was_open = self.popover_open;
-        let chip =
-            div()
-                .relative()
-                .flex_none()
-                .max_w(px(if f32::from(window.viewport_size().width) < 1100.0 {
-                    160.0
-                } else {
-                    280.0
-                }))
-                .child(
-                    div()
-                        .id("activity-chip")
-                        .role(Role::Button)
-                        .aria_label(format!("활동 상태: {label}. 활동 상세 보기"))
-                        .tab_index(0)
-                        .cursor_pointer()
-                        .rounded(R_MD)
-                        .border_1()
-                        .border_color(c.bar)
-                        .focus_visible(|style| style.border_color(c.accent))
-                        .on_key_down(cx.listener(
-                            move |this, event: &gpui::KeyDownEvent, window, cx| {
-                                match event.keystroke.key.as_str() {
-                                    "enter" | "space" => this.popover_open = !was_open,
-                                    "escape" => this.popover_open = false,
-                                    _ => return,
-                                }
-                                window.prevent_default();
-                                cx.stop_propagation();
-                                cx.notify();
-                            },
-                        ))
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                this.popover_open = !was_open;
-                                cx.notify();
-                            }),
-                        )
-                        .child(div().overflow_hidden().child(status_chip(&label, stage, c))),
-                )
-                .when(was_open, |el| {
-                    el.child(
-                        deferred(activity_popover(state, c, window).on_mouse_down_out(
-                            cx.listener(|this, _, _, cx| {
+        let chip = div()
+            .relative()
+            .flex_none()
+            .max_w(px(if f32::from(window.viewport_size().width) < 1100.0 {
+                160.0
+            } else {
+                280.0
+            }))
+            .child(
+                div()
+                    .id("activity-chip")
+                    .role(Role::Button)
+                    .aria_label(format!("활동 상태: {label}. 활동 상세 보기"))
+                    .tab_index(0)
+                    .cursor_pointer()
+                    .rounded(R_MD)
+                    .border_1()
+                    .border_color(c.bar)
+                    .focus_visible(|style| style.border_color(c.accent))
+                    .on_key_down(cx.listener(
+                        move |this, event: &gpui::KeyDownEvent, window, cx| {
+                            match event.keystroke.key.as_str() {
+                                "enter" | "space" => this.popover_open = !was_open,
+                                "escape" => this.popover_open = false,
+                                _ => return,
+                            }
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            cx.notify();
+                        },
+                    ))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.popover_open = !was_open;
+                            cx.notify();
+                        }),
+                    )
+                    .child(div().overflow_hidden().child(status_chip(&label, stage, c))),
+            )
+            .when(was_open, |el| {
+                el.child(
+                    deferred(
+                        activity_popover(state, self.run_controls(state, c, cx), c, window)
+                            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                                 this.popover_open = false;
                                 cx.notify();
-                            }),
-                        ))
-                        .with_priority(1),
+                            })),
                     )
-                });
+                    .with_priority(1),
+                )
+            });
         render(c, window, chip, state)
     }
 }
@@ -316,7 +462,12 @@ fn detail(title: &str, content: impl Into<String>, c: &Colors) -> Div {
         .child(div().text_color(c.text_2).child(content.into()))
 }
 
-fn activity_popover(state: &AppState, c: &Colors, window: &Window) -> gpui::Stateful<Div> {
+fn activity_popover(
+    state: &AppState,
+    controls: Div,
+    c: &Colors,
+    window: &Window,
+) -> gpui::Stateful<Div> {
     let mut panel = div()
         .id("activity-popover")
         .role(Role::Group)
@@ -341,22 +492,28 @@ fn activity_popover(state: &AppState, c: &Colors, window: &Window) -> gpui::Stat
         .font_family(FONT_UI)
         .text_size(FS_SM)
         .text_color(c.text)
-        .child(div().font_weight(FontWeight::SEMIBOLD).child("활동"));
+        .child(div().font_weight(FontWeight::SEMIBOLD).child("활동"))
+        .child(controls);
     if let Some(status) = &state.status {
         panel = panel
-            .child(match &status.running {
-                Some(running) => detail(
-                    "지금 하는 일",
-                    format!(
-                        "{} · {}\n시작 {}",
-                        stage_name(running.stage.as_deref()),
-                        running.item.as_deref().unwrap_or("항목 확인 중"),
-                        running.started_at
-                    ),
-                    c,
-                ),
-                None => detail("지금 하는 일", "지금 하는 일 없음", c),
-            })
+            .when(
+                matches!(state.run, RunState::Idle) && !state.can_stop(),
+                |el| {
+                    el.child(match &status.running {
+                        Some(running) => detail(
+                            "지금 하는 일",
+                            format!(
+                                "{} · {}\n시작 {}",
+                                stage_name(running.stage.as_deref()),
+                                running.item.as_deref().unwrap_or("항목 확인 중"),
+                                running.started_at
+                            ),
+                            c,
+                        ),
+                        None => detail("지금 하는 일", "지금 하는 일 없음", c),
+                    })
+                },
+            )
             .child(detail(
                 "다음 실행",
                 status.next_run_due_at.as_deref().unwrap_or("예약 없음"),
@@ -386,12 +543,12 @@ fn activity_popover(state: &AppState, c: &Colors, window: &Window) -> gpui::Stat
             status
                 .last_run
                 .as_ref()
-                .map(|run| {
-                    format!(
-                        "{} · 종료 코드 {}",
-                        run.finished_at.as_deref().unwrap_or("시각 없음"),
-                        run.exit_code
-                    )
+                .map(|run| match run.exit_code {
+                    Some(code) => format!(
+                        "{} · 종료 코드 {code}",
+                        run.finished_at.as_deref().unwrap_or("시각 없음")
+                    ),
+                    None => "실행 중".into(),
                 })
                 .unwrap_or_else(|| "최근 실행 없음".into()),
             c,

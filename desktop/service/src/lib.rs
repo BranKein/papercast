@@ -2,6 +2,7 @@ pub mod cli;
 pub mod event;
 pub mod locate;
 pub mod scheduler;
+pub mod time;
 pub mod worker;
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -23,7 +24,7 @@ pub enum ServiceMessage {
 enum Command {
     Run(Job),
     Pause,
-    Resume,
+    Resume(Option<SystemTime>),
     Stop,
     Shutdown,
 }
@@ -35,7 +36,29 @@ pub struct Service {
 
 impl Service {
     pub fn start(config: WorkerConfig, interval: Duration, tx: Sender<ServiceMessage>) -> Self {
+        Self::spawn(config, interval, tx, false)
+    }
+
+    /// Like `start`, but automatic runs stay off until `resume`; only `run_now`/`run_item` run work.
+    pub fn start_paused(
+        config: WorkerConfig,
+        interval: Duration,
+        tx: Sender<ServiceMessage>,
+    ) -> Self {
+        Self::spawn(config, interval, tx, true)
+    }
+
+    fn spawn(
+        config: WorkerConfig,
+        interval: Duration,
+        tx: Sender<ServiceMessage>,
+        paused: bool,
+    ) -> Self {
         let (commands, rx) = mpsc::channel();
+        if paused {
+            // Queued before the thread exists, so the first loop turn reads Pause before any tick.
+            let _ = commands.send(Command::Pause);
+        }
         let thread = thread::spawn(move || run_service(config, interval, rx, tx));
         Self {
             commands,
@@ -58,7 +81,11 @@ impl Service {
     }
 
     pub fn resume(&self) {
-        let _ = self.commands.send(Command::Resume);
+        self.resume_after(None);
+    }
+
+    pub fn resume_after(&self, last_started: Option<SystemTime>) {
+        let _ = self.commands.send(Command::Resume(last_started));
     }
 
     pub fn stop_current(&self) {
@@ -112,7 +139,10 @@ fn run_service(
                 scheduler.pause();
                 continue;
             }
-            Ok(Command::Resume) => {
+            Ok(Command::Resume(last_started)) => {
+                if let Some(last_started) = last_started {
+                    scheduler.set_last_started(last_started);
+                }
                 scheduler.resume();
                 continue;
             }

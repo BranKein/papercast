@@ -5,19 +5,24 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use gpui::Context;
+use gpui::{Context, Task};
 use papercast_service::{
-    cli::{Cli, Error, Item, ListOptions, ProcessCli, Result, Status},
-    event::EventLine,
+    Service, ServiceMessage,
+    cli::{Cli, Error, Item, ListOptions, ProcessCli, Result, Status, Target},
+    event::{EventLine, WorkerEvent},
     locate::{AppConfig, Discovery, SearchPaths, is_usable},
+    scheduler::DEFAULT_INTERVAL,
+    time::parse_utc,
+    worker::WorkerConfig,
 };
 
-use crate::{notify, sample::sample_cli, settings::Settings, theme::Theme};
+use crate::{notify, run::RunState, sample::sample_cli, settings::Settings, theme::Theme};
 
 const MAX_EVENTS: usize = 200;
+const RUN_POLL_EVERY: Duration = Duration::from_millis(150);
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
 
 type CliSlot = Option<Box<dyn Cli + Send>>;
@@ -46,7 +51,16 @@ pub struct AppState {
     pub source: DataSource,
     pub cli_missing: Option<CliMissing>,
     pub finding_cli: bool,
+    pub run: RunState,
+    pub run_notice: Option<&'static str>,
+    cli_path: Option<PathBuf>,
+    service: Option<Service>,
+    run_messages: Option<Task<()>>,
+    run_requested: bool,
     refreshing: bool,
+    refresh_pending: bool,
+    auto_run_pending: bool,
+    saving_settings: bool,
     cli: Arc<Mutex<CliSlot>>,
 }
 
@@ -57,15 +71,18 @@ fn app_config_path(home: Option<&Path>) -> Option<PathBuf> {
 fn choose_cli(
     source: DataSource,
     locate: impl FnOnce() -> Discovery,
-) -> std::result::Result<Box<dyn Cli + Send>, CliMissing> {
+) -> std::result::Result<(Box<dyn Cli + Send>, Option<PathBuf>), CliMissing> {
     if source == DataSource::Sample {
-        return Ok(Box::new(sample_cli()));
+        return Ok((Box::new(sample_cli()), None));
     }
     match locate() {
-        Discovery::Located { path } => Ok(Box::new(ProcessCli {
-            binary: path,
-            home: std::env::var_os("PAPERCAST_HOME").map(PathBuf::from),
-        })),
+        Discovery::Located { path } => Ok((
+            Box::new(ProcessCli {
+                binary: path.clone(),
+                home: std::env::var_os("PAPERCAST_HOME").map(PathBuf::from),
+            }),
+            Some(path),
+        )),
         Discovery::NotFound { tried } => Err(CliMissing {
             tried,
             selection_error: None,
@@ -92,7 +109,16 @@ impl AppState {
             settings,
             cli_missing: None,
             finding_cli: false,
+            run: RunState::Idle,
+            run_notice: None,
+            cli_path: None,
+            service: None,
+            run_messages: None,
+            run_requested: false,
             refreshing: false,
+            refresh_pending: false,
+            auto_run_pending: false,
+            saving_settings: false,
             cli: Arc::new(Mutex::new(None)),
         };
         state.find_cli(None, cx);
@@ -147,10 +173,10 @@ impl AppState {
                             .unwrap_or_default();
                         paths.locate(&config)
                     }) {
-                        Ok(mut cli) => {
+                        Ok((mut cli, path)) => {
                             let loaded = Settings::load(&mut *cli);
                             *slot = Some(cli);
-                            Ok(loaded)
+                            Ok((loaded, path))
                         }
                         Err(missing) => {
                             *slot = None;
@@ -172,17 +198,40 @@ impl AppState {
 
     fn apply_cli(
         &mut self,
-        chosen: std::result::Result<Settings, CliMissing>,
+        chosen: std::result::Result<(Settings, Option<PathBuf>), CliMissing>,
         cx: &mut Context<Self>,
     ) {
         match chosen {
-            Ok(loaded) => {
+            Ok((loaded, path)) => {
+                self.cli_path = path;
+                if let Some(rx) = self.replace_service() {
+                    self.run_messages = Some(cx.spawn(async move |this, cx| {
+                        loop {
+                            cx.background_executor().timer(RUN_POLL_EVERY).await;
+                            let result = this.update(cx, |state, cx| {
+                                let mut refresh = false;
+                                while let Ok(message) = rx.try_recv() {
+                                    refresh |= state.apply_run_message(message);
+                                    cx.notify();
+                                }
+                                if refresh {
+                                    state.refresh(cx);
+                                }
+                            });
+                            if result.is_err() {
+                                break;
+                            }
+                        }
+                    }));
+                }
                 self.cli_missing = None;
                 self.error = None;
+                self.status = None;
                 if loaded != self.settings {
                     self.settings = loaded;
                     Theme::set(cx, loaded.palette, loaded.mode);
                 }
+                self.auto_run_pending = loaded.auto_run && self.service.is_some();
                 self.refresh(cx);
             }
             Err(missing) => self.mark_cli_missing(missing),
@@ -190,6 +239,8 @@ impl AppState {
     }
 
     fn mark_cli_missing(&mut self, missing: CliMissing) {
+        self.cli_path = None;
+        self.replace_service();
         self.items.clear();
         self.status = None;
         self.error = Some(CLI_MISSING_MESSAGE.into());
@@ -202,18 +253,168 @@ impl AppState {
         }
     }
 
-    /// Reads the queue and status in the background; skipped while a refresh is still running.
-    pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.refreshing || self.finding_cli || self.cli_missing.is_some() {
+    fn replace_service(&mut self) -> Option<mpsc::Receiver<ServiceMessage>> {
+        self.shutdown_service();
+        self.run = RunState::Idle;
+        self.run_notice = None;
+        self.run_requested = false;
+        if self.source == DataSource::Sample {
+            return None;
+        }
+        let program = self.cli_path.clone()?;
+        let (tx, rx) = mpsc::channel();
+        let config = WorkerConfig {
+            program,
+            home: std::env::var_os("PAPERCAST_HOME").map(PathBuf::from),
+            ..WorkerConfig::default()
+        };
+        self.service = Some(Service::start_paused(config, DEFAULT_INTERVAL, tx));
+        Some(rx)
+    }
+
+    pub fn shutdown_service(&mut self) {
+        self.auto_run_pending = false;
+        self.run_messages.take();
+        if let Some(mut service) = self.service.take() {
+            service.shutdown();
+        }
+    }
+
+    pub fn can_set_auto_run(&self) -> bool {
+        self.service.is_some() && !self.finding_cli
+    }
+
+    pub fn set_auto_run(&mut self, on: bool, cx: &mut Context<Self>) {
+        if !self.can_set_auto_run() || on == self.settings.auto_run {
             return;
         }
+        self.auto_run_pending = false;
+        self.apply_auto_run(on);
+        self.update_settings(
+            Settings {
+                auto_run: on,
+                ..self.settings
+            },
+            cx,
+        );
+    }
+
+    fn apply_auto_run(&self, on: bool) {
+        if let Some(service) = &self.service {
+            if on {
+                let last_started = self
+                    .status
+                    .as_ref()
+                    .and_then(|status| status.next_run_due_at.as_deref())
+                    .and_then(parse_utc)
+                    .and_then(|due| due.checked_sub(DEFAULT_INTERVAL));
+                service.resume_after(last_started);
+            } else {
+                service.pause();
+            }
+        }
+    }
+
+    pub fn can_run(&self) -> bool {
+        self.service.is_some()
+            && !self.finding_cli
+            && !self.run_requested
+            && self
+                .status
+                .as_ref()
+                .is_none_or(|status| status.running.is_none())
+    }
+
+    pub fn can_stop(&self) -> bool {
+        self.service.is_some() && self.run_requested
+    }
+
+    pub fn run_now(&mut self, cx: &mut Context<Self>) {
+        self.request_run(Service::run_now, cx);
+    }
+
+    pub fn run_item(&mut self, item: String, until: Target, cx: &mut Context<Self>) {
+        let until = match until {
+            Target::Review => "review",
+            Target::Script => "script",
+            Target::Audio => "audio",
+        };
+        self.request_run(move |service| service.run_item(item, until.into()), cx);
+    }
+
+    fn request_run(&mut self, send: impl FnOnce(&Service), cx: &mut Context<Self>) {
+        if self.can_run()
+            && let Some(service) = &self.service
+        {
+            send(service);
+            self.run_requested = true;
+            self.run_notice = None;
+            self.run = RunState::Idle;
+            cx.notify();
+        }
+    }
+
+    pub fn stop_run(&mut self, cx: &mut Context<Self>) {
+        if self.can_stop()
+            && self.run_notice.is_none()
+            && let Some(service) = &self.service
+        {
+            service.stop_current();
+            self.run_notice = Some("중지하는 중이에요");
+            cx.notify();
+        }
+    }
+
+    fn apply_run_message(&mut self, message: ServiceMessage) -> bool {
+        self.run.apply(&message);
+        match message {
+            ServiceMessage::Event(line) => {
+                let refresh = matches!(
+                    line.event,
+                    WorkerEvent::Item { .. }
+                        | WorkerEvent::Stage { .. }
+                        | WorkerEvent::Finished { .. }
+                );
+                self.push_event(line);
+                refresh
+            }
+            ServiceMessage::RunFinished(_)
+            | ServiceMessage::SpawnFailed(_)
+            | ServiceMessage::Busy => {
+                self.run_requested = false;
+                self.run_notice = matches!(message, ServiceMessage::Busy)
+                    .then_some("이미 다른 실행이 돌고 있어요");
+                !matches!(message, ServiceMessage::SpawnFailed(_))
+            }
+        }
+    }
+
+    /// Reads the queue and status in the background, coalescing overlapping requests.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.finding_cli || self.cli_missing.is_some() {
+            return;
+        }
+        if self.refreshing {
+            self.refresh_pending = true;
+            return;
+        }
+        self.refresh_pending = false;
         self.refreshing = true;
+        let resume_auto_run = self.auto_run_pending;
         self.with_cli(
             cx,
             |cli| snapshot(cli),
-            |this, result, cx| {
+            move |this, result, cx| {
                 this.refreshing = false;
-                this.apply_snapshot(result);
+                if !this.finding_cli && this.cli_missing.is_none() {
+                    this.apply_snapshot(result);
+                    if resume_auto_run && std::mem::take(&mut this.auto_run_pending) {
+                        this.apply_auto_run(true);
+                    }
+                }
+                if this.refresh_pending {
+                    this.refresh(cx);
+                }
                 cx.notify();
             },
         );
@@ -279,11 +480,22 @@ impl AppState {
         self.settings = settings;
         Theme::set(cx, settings.palette, settings.mode);
         cx.notify();
+        if !self.saving_settings {
+            self.save_settings(cx);
+        }
+    }
+
+    fn save_settings(&mut self, cx: &mut Context<Self>) {
+        let settings = self.settings;
+        self.saving_settings = true;
         self.with_cli(
             cx,
             move |cli| settings.save(cli),
-            |this, saved, cx| {
-                if let Err(error) = saved {
+            move |this, saved, cx| {
+                this.saving_settings = false;
+                if this.settings != settings {
+                    this.save_settings(cx);
+                } else if let Err(error) = saved {
                     this.error = Some(error.to_string());
                     cx.notify();
                 }
@@ -291,7 +503,7 @@ impl AppState {
         );
     }
 
-    /// For the top bar to feed worker events in; callers notify.
+    /// Keeps a bounded history for the activity popover.
     pub fn push_event(&mut self, event: EventLine) {
         if self.events.len() == MAX_EVENTS {
             self.events.pop_front();
@@ -303,7 +515,137 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use papercast_service::{cli::FakeCli, event::WorkerEvent};
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    use papercast_service::cli::FakeCli;
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new(body: &str) -> Self {
+            let directory =
+                std::env::temp_dir().join(format!("papercast-app-{}", std::process::id()));
+            fs::create_dir(&directory).unwrap();
+            let fixture = Self(directory);
+            let program = fixture.program();
+            fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(program, fs::Permissions::from_mode(0o700)).unwrap();
+            fixture
+        }
+
+        fn program(&self) -> PathBuf {
+            self.0.join("worker.sh")
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn paused_service_streams_manual_tick_and_item_outcomes_into_app_state() {
+        let fixture = Fixture::new(
+            r#"
+            if [ "$1" = --home ]; then shift 2; fi
+            printf '{"v":1,"ts":"start","run_id":"test","event":"started","trigger":"app","mode":"%s","pid":%s}\n' "$1" "$$"
+            printf '{"v":1,"ts":"stage","run_id":"test","event":"stage","item":"paper","stage":"review","state":"running","pct":40}\n'
+            case "$*" in
+                "tick --trigger app --events jsonl")
+                    printf '{"v":1,"ts":"finish","run_id":"test","event":"finished","exit_code":0,"summary":{}}\n'
+                    ;;
+                "run --item paper --until review --trigger app --events jsonl")
+                    printf 'fake worker failure\n' >&2
+                    exit 1
+                    ;;
+                "run --item wait --until review --trigger app --events jsonl")
+                    exec /bin/sleep 30
+                    ;;
+                *) exit 99 ;;
+            esac
+        "#,
+        );
+        let mut state = state();
+        state.source = DataSource::Real;
+        state.cli_path = Some(fixture.program());
+        assert!(!state.settings.auto_run);
+        let rx = state.replace_service().unwrap();
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_millis(200)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        assert!(state.can_run());
+
+        for tick in [true, false] {
+            let service = state.service.as_ref().unwrap();
+            if tick {
+                service.run_now();
+            } else {
+                service.run_item("paper".into(), "review".into());
+            }
+            state.run_requested = true;
+            assert!(!state.can_run());
+            while let Ok(message) = rx.recv_timeout(Duration::from_secs(3)) {
+                let finished = matches!(message, ServiceMessage::RunFinished(_));
+                state.apply_run_message(message);
+                if finished {
+                    break;
+                }
+            }
+            if tick {
+                assert_eq!(state.run, RunState::Finished);
+                assert_eq!(state.events.len(), 3);
+            } else {
+                assert!(matches!(
+                    state.run,
+                    RunState::Failed { ref detail, .. } if detail.trim() == "fake worker failure"
+                ));
+                assert_eq!(state.events.len(), 5);
+            }
+            assert!(
+                state
+                    .events
+                    .iter()
+                    .any(|line| matches!(line.event, WorkerEvent::Stage { pct: Some(40), .. }))
+            );
+            assert!(state.can_run());
+        }
+
+        state.run_requested = true;
+        state.apply_run_message(ServiceMessage::Busy);
+        assert!(matches!(state.run, RunState::Failed { .. }));
+        assert_eq!(state.run_notice, Some("이미 다른 실행이 돌고 있어요"));
+        assert!(state.can_run());
+        let start_waiting_worker = |service: &Service| {
+            service.run_item("wait".into(), "review".into());
+            let message = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            match message {
+                ServiceMessage::Event(EventLine {
+                    event: WorkerEvent::Started { pid, .. },
+                    ..
+                }) => pid,
+                other => panic!("Expected the worker to start, got {other:?}"),
+            }
+        };
+        start_waiting_worker(state.service.as_ref().unwrap());
+        state.service.as_ref().unwrap().stop_current();
+        let stopped = (0..2)
+            .map(|_| rx.recv_timeout(Duration::from_secs(3)).unwrap())
+            .find(|message| matches!(message, ServiceMessage::RunFinished(_)))
+            .unwrap();
+        state.apply_run_message(stopped);
+        assert!(matches!(state.run, RunState::Stopped { engine: None, .. }));
+
+        let pid = start_waiting_worker(state.service.as_ref().unwrap());
+        state.shutdown_service();
+        assert!(!state.can_run());
+        let alive = std::process::Command::new("/bin/kill")
+            .args(["-0", &pid.to_string()])
+            .output()
+            .unwrap();
+        assert!(!alive.status.success(), "Worker {pid} survived shutdown");
+    }
 
     fn state() -> AppState {
         AppState {
@@ -315,7 +657,16 @@ mod tests {
             source: DataSource::Sample,
             cli_missing: None,
             finding_cli: false,
+            run: RunState::Idle,
+            run_notice: None,
+            cli_path: None,
+            service: None,
+            run_messages: None,
+            run_requested: false,
             refreshing: false,
+            refresh_pending: false,
+            auto_run_pending: false,
+            saving_settings: false,
             cli: Arc::new(Mutex::new(Some(Box::new(FakeCli::default())))),
         }
     }
@@ -355,17 +706,25 @@ mod tests {
         };
         state.mark_cli_missing(missing);
         assert_eq!(state.source, DataSource::Real);
-        assert_eq!(state.cli_missing.unwrap().tried, tried);
+        assert_eq!(state.cli_missing.as_ref().unwrap().tried, tried);
         assert_eq!(state.error.as_deref(), Some(CLI_MISSING_MESSAGE));
         assert!(state.items.is_empty() && state.status.is_none());
+        assert!(state.service.is_none() && !state.can_run());
+        assert!(!state.can_set_auto_run());
     }
 
     #[test]
     fn explicit_sample_mode_skips_discovery() {
-        let mut cli = choose_cli(DataSource::Sample, || panic!("Unexpected discovery"))
+        let (mut cli, path) = choose_cli(DataSource::Sample, || panic!("Unexpected discovery"))
             .ok()
             .unwrap();
         assert_eq!(cli.list(&ListOptions::default()).unwrap().len(), 6);
+        assert!(path.is_none());
+        let mut state = state();
+        state.cli_path = Some("/unused/papercast-cli".into());
+        assert!(state.replace_service().is_none());
+        assert!(state.service.is_none() && !state.can_run());
+        assert!(!state.can_set_auto_run());
     }
 
     #[test]
