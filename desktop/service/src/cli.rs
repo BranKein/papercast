@@ -1,0 +1,662 @@
+//! Synchronous queue commands. Run these off the UI thread; streaming jobs use `worker`.
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fmt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    Protocol(String),
+    Command(Box<CommandFailure>),
+}
+
+/// Boxed in `Error` so every `Result` stays small.
+#[derive(Debug)]
+pub struct CommandFailure {
+    pub exit_code: Option<i32>,
+    pub error: Option<CliError>,
+    pub data: Option<Value>,
+    pub stderr: String,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(f),
+            Self::Json(error) => error.fmt(f),
+            Self::Protocol(message) => f.write_str(message),
+            Self::Command(failure) => {
+                write!(f, "CLI exited with {:?}: ", failure.exit_code)?;
+                if let Some(error) = &failure.error {
+                    write!(f, "{}: {}", error.code, error.message)
+                } else {
+                    f.write_str(&failure.stderr)
+                }
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct CliError {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    Review,
+    Script,
+    Audio,
+}
+
+impl Target {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Review => "review",
+            Self::Script => "script",
+            Self::Audio => "audio",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct Stage {
+    pub state: String,
+    #[serde(default)]
+    pub attempts: u32,
+    pub engine: Option<String>,
+    pub model: Option<String>,
+    pub started_at: Option<String>,
+    pub error: Option<String>,
+    pub resets_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Source {
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Item {
+    pub id: String,
+    pub title: Option<String>,
+    pub source: Source,
+    pub target: Target,
+    pub status: String,
+    pub stages: BTreeMap<String, Stage>,
+    pub position: f64,
+    pub tier: u32,
+    pub note: Option<String>,
+    #[serde(default)]
+    pub files: BTreeMap<String, Option<PathBuf>>,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct Status {
+    pub home: PathBuf,
+    pub worker_version: String,
+    pub running: Option<Running>,
+    #[serde(default)]
+    pub queue: BTreeMap<String, usize>,
+    pub last_run: Option<LastRun>,
+    pub next_run_due_at: Option<String>,
+    #[serde(default)]
+    pub engines: BTreeMap<String, EngineStatus>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Running {
+    pub run_id: String,
+    pub pid: u32,
+    pub trigger: String,
+    pub started_at: String,
+    pub item: Option<String>,
+    pub stage: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct LastRun {
+    pub run_id: String,
+    pub finished_at: Option<String>,
+    pub exit_code: i32,
+    pub trigger: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct EngineStatus {
+    pub installed: bool,
+    pub path: Option<PathBuf>,
+    pub remaining: Option<Remaining>,
+    pub min_remaining_pct: f64,
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Remaining {
+    pub five_hour_pct: Option<f64>,
+    pub weekly_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Run {
+    pub run_id: String,
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+    pub trigger: String,
+    pub result: Value,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct ShowResult {
+    pub item: Item,
+    #[serde(default)]
+    pub runs: Vec<Run>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct AddResult {
+    pub items: Vec<Item>,
+    pub created: Vec<bool>,
+    #[serde(default)]
+    pub errors: Vec<AddError>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct AddError {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct RemoveResult {
+    pub removed: String,
+    pub files_deleted: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct StopResult {
+    pub stopped: bool,
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub killed: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ListOptions {
+    pub status: Option<String>,
+    pub target: Option<Target>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AddOptions {
+    pub target: Option<Target>,
+    /// Tier zero is the CLI's `--now` behavior.
+    pub tier: Option<u32>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Move {
+    Top,
+    After(String),
+    Tier(u32),
+}
+
+pub trait Cli {
+    fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>>;
+    fn status(&mut self) -> Result<Status>;
+    fn show(&mut self, id: &str) -> Result<ShowResult>;
+    fn add(&mut self, references: &[String], options: &AddOptions) -> Result<AddResult>;
+    fn move_item(&mut self, id: &str, position: Move) -> Result<Item>;
+    fn set_target(&mut self, id: &str, target: Target) -> Result<Item>;
+    fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item>;
+    fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult>;
+    fn stop(&mut self) -> Result<StopResult>;
+}
+
+#[derive(Debug, Clone)]
+pub struct ProcessCli {
+    pub binary: PathBuf,
+    pub home: Option<PathBuf>,
+}
+
+impl Default for ProcessCli {
+    fn default() -> Self {
+        Self {
+            binary: "papercast-cli".into(),
+            home: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Envelope {
+    v: u32,
+    ok: bool,
+    data: Option<Value>,
+    error: Option<CliError>,
+}
+
+impl ProcessCli {
+    fn request<T: DeserializeOwned>(&self, args: &[OsString]) -> Result<T> {
+        let mut command = Command::new(&self.binary);
+        command.arg("--json");
+        if let Some(home) = &self.home {
+            command.arg("--home").arg(home);
+        }
+        let output = command
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(Error::Io)?;
+        let parsed = serde_json::from_slice::<Envelope>(&output.stdout);
+        if !output.status.success() {
+            let envelope = parsed.ok();
+            return Err(Error::Command(Box::new(CommandFailure {
+                exit_code: output.status.code(),
+                error: envelope.as_ref().and_then(|value| value.error.clone()),
+                data: envelope.and_then(|value| value.data),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            })));
+        }
+        let envelope = parsed.map_err(Error::Json)?;
+        if envelope.v != 1 || !envelope.ok || envelope.error.is_some() {
+            return Err(Error::Protocol(
+                "Expected a successful v1 CLI envelope".into(),
+            ));
+        }
+        let data = envelope
+            .data
+            .ok_or_else(|| Error::Protocol("Missing CLI data".into()))?;
+        serde_json::from_value(data).map_err(Error::Json)
+    }
+}
+
+#[derive(Deserialize)]
+struct Items {
+    items: Vec<Item>,
+}
+#[derive(Deserialize)]
+struct OneItem {
+    item: Item,
+}
+
+impl Cli for ProcessCli {
+    fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>> {
+        let mut args = vec!["list".into()];
+        if let Some(status) = &options.status {
+            args.extend(["--status".into(), status.into()]);
+        }
+        if let Some(target) = options.target {
+            args.extend(["--target".into(), target.as_str().into()]);
+        }
+        if let Some(limit) = options.limit {
+            args.extend(["--limit".into(), limit.to_string().into()]);
+        }
+        self.request::<Items>(&args).map(|result| result.items)
+    }
+
+    fn status(&mut self) -> Result<Status> {
+        self.request(&["status".into()])
+    }
+    fn show(&mut self, id: &str) -> Result<ShowResult> {
+        self.request(&["show".into(), id.into()])
+    }
+
+    fn add(&mut self, references: &[String], options: &AddOptions) -> Result<AddResult> {
+        let mut args = vec!["add".into()];
+        if let Some(target) = options.target {
+            args.extend(["--target".into(), target.as_str().into()]);
+        }
+        if let Some(tier) = options.tier {
+            args.extend(["--tier".into(), tier.to_string().into()]);
+        }
+        if let Some(note) = &options.note {
+            args.extend(["--note".into(), note.into()]);
+        }
+        args.push("--".into());
+        args.extend(references.iter().map(OsString::from));
+        self.request(&args)
+    }
+
+    fn move_item(&mut self, id: &str, position: Move) -> Result<Item> {
+        let mut args = vec!["move".into(), id.into()];
+        match position {
+            Move::Top => args.push("--top".into()),
+            Move::After(after) => args.extend(["--after".into(), after.into()]),
+            Move::Tier(tier) => args.extend(["--tier".into(), tier.to_string().into()]),
+        }
+        self.request::<OneItem>(&args).map(|result| result.item)
+    }
+
+    fn set_target(&mut self, id: &str, target: Target) -> Result<Item> {
+        self.request::<OneItem>(&["target".into(), id.into(), target.as_str().into()])
+            .map(|result| result.item)
+    }
+    fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item> {
+        let mut args = vec!["retry".into(), id.into()];
+        if let Some(stage) = stage {
+            args.extend(["--stage".into(), stage.into()]);
+        }
+        self.request::<OneItem>(&args).map(|result| result.item)
+    }
+    fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult> {
+        let mut args = vec!["remove".into(), id.into()];
+        if delete_files {
+            args.push("--delete-files".into());
+        }
+        self.request(&args)
+    }
+    fn stop(&mut self) -> Result<StopResult> {
+        self.request(&["stop".into()])
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Call {
+    List(ListOptions),
+    Status,
+    Show(String),
+    Add(Vec<String>, AddOptions),
+    Move(String, Move),
+    Target(String, Target),
+    Retry(String, Option<String>),
+    Remove(String, bool),
+    Stop,
+}
+
+/// In-memory UI fixture; never reads or writes paper files.
+/// shortcut: references are IDs, add real source resolution only if UI tests need it.
+#[derive(Debug, Default)]
+pub struct FakeCli {
+    pub items: Vec<Item>,
+    pub status: Status,
+    pub calls: Vec<Call>,
+}
+
+const STAGES: [&str; 4] = ["fetch", "review", "script", "audio"];
+
+impl FakeCli {
+    fn index(&self, id: &str) -> Result<usize> {
+        self.items
+            .iter()
+            .position(|item| item.id == id)
+            .ok_or_else(|| fake_error(3, "not_found", "Item does not exist"))
+    }
+
+    fn refresh(item: &mut Item) {
+        let target = match item.target {
+            Target::Review => 2,
+            Target::Script => 3,
+            Target::Audio => 4,
+        };
+        let states: Vec<_> = STAGES[..target]
+            .iter()
+            .filter_map(|name| item.stages.get(*name))
+            .map(|stage| stage.state.as_str())
+            .collect();
+        item.status = if states.iter().all(|state| *state == "done") {
+            "ready"
+        } else if states.contains(&"failed") {
+            "failed"
+        } else if states
+            .iter()
+            .any(|state| matches!(*state, "waiting_quota" | "needs_pdf"))
+        {
+            "blocked"
+        } else if states.iter().all(|state| *state == "pending") {
+            "queued"
+        } else {
+            "in_progress"
+        }
+        .into();
+    }
+}
+
+fn fake_error(exit_code: i32, code: &str, message: &str) -> Error {
+    Error::Command(Box::new(CommandFailure {
+        exit_code: Some(exit_code),
+        error: Some(CliError {
+            code: code.into(),
+            message: message.into(),
+        }),
+        data: None,
+        stderr: String::new(),
+    }))
+}
+
+impl Cli for FakeCli {
+    fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>> {
+        self.calls.push(Call::List(options.clone()));
+        let mut items: Vec<_> = self
+            .items
+            .iter()
+            .filter(|item| {
+                options
+                    .status
+                    .as_ref()
+                    .is_none_or(|status| item.status == *status)
+                    && options.target.is_none_or(|target| item.target == target)
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| a.tier.cmp(&b.tier).then(a.position.total_cmp(&b.position)));
+        items.truncate(options.limit.unwrap_or(items.len()));
+        Ok(items)
+    }
+    fn status(&mut self) -> Result<Status> {
+        self.calls.push(Call::Status);
+        let mut status = self.status.clone();
+        status.queue = ["queued", "in_progress", "ready", "blocked", "failed"]
+            .map(|state| {
+                (
+                    state.into(),
+                    self.items
+                        .iter()
+                        .filter(|item| item.status == state)
+                        .count(),
+                )
+            })
+            .into();
+        Ok(status)
+    }
+    fn show(&mut self, id: &str) -> Result<ShowResult> {
+        self.calls.push(Call::Show(id.into()));
+        Ok(ShowResult {
+            item: self.items[self.index(id)?].clone(),
+            runs: Vec::new(),
+        })
+    }
+    fn add(&mut self, references: &[String], options: &AddOptions) -> Result<AddResult> {
+        self.calls
+            .push(Call::Add(references.to_vec(), options.clone()));
+        if references.is_empty() {
+            return Err(fake_error(2, "usage", "At least one reference is required"));
+        }
+        let mut result = AddResult {
+            items: Vec::new(),
+            created: Vec::new(),
+            errors: Vec::new(),
+        };
+        for reference in references {
+            let existing = self
+                .items
+                .iter()
+                .position(|item| item.source.reference == *reference);
+            let created = existing.is_none();
+            let index = existing.unwrap_or(self.items.len());
+            if created {
+                let position = self
+                    .items
+                    .iter()
+                    .map(|item| item.position)
+                    .fold(0.0, f64::max)
+                    + 1.0;
+                self.items.push(Item {
+                    id: reference.clone(),
+                    title: None,
+                    source: Source {
+                        kind: "fake".into(),
+                        reference: reference.clone(),
+                    },
+                    target: options.target.unwrap_or(Target::Review),
+                    status: "queued".into(),
+                    stages: STAGES
+                        .map(|name| {
+                            (
+                                name.into(),
+                                Stage {
+                                    state: "pending".into(),
+                                    ..Stage::default()
+                                },
+                            )
+                        })
+                        .into(),
+                    position,
+                    tier: options.tier.unwrap_or(1),
+                    note: options.note.clone(),
+                    files: BTreeMap::new(),
+                    created_at: None,
+                    updated_at: None,
+                });
+            } else if let Some(target) = options.target {
+                self.items[index].target = self.items[index].target.max(target);
+                Self::refresh(&mut self.items[index]);
+            }
+            result.items.push(self.items[index].clone());
+            result.created.push(created);
+        }
+        Ok(result)
+    }
+    fn move_item(&mut self, id: &str, position: Move) -> Result<Item> {
+        self.calls.push(Call::Move(id.into(), position.clone()));
+        let index = self.index(id)?;
+        match position {
+            Move::Tier(tier) => self.items[index].tier = tier,
+            Move::Top => {
+                self.items[index].tier = 0;
+                self.items[index].position = self
+                    .items
+                    .iter()
+                    .filter(|item| item.id != id && item.tier == 0)
+                    .map(|item| item.position)
+                    .fold(0.0, f64::min)
+                    - 1.0;
+            }
+            Move::After(after) => {
+                let other = self.index(&after)?;
+                if index != other {
+                    let tier = self.items[other].tier;
+                    let base = self.items[other].position;
+                    let next = self
+                        .items
+                        .iter()
+                        .filter(|item| item.id != id && item.tier == tier && item.position > base)
+                        .map(|item| item.position)
+                        .min_by(f64::total_cmp)
+                        .unwrap_or(base + 2.0);
+                    self.items[index].tier = tier;
+                    self.items[index].position = base + (next - base) / 2.0;
+                }
+            }
+        }
+        Ok(self.items[index].clone())
+    }
+    fn set_target(&mut self, id: &str, target: Target) -> Result<Item> {
+        self.calls.push(Call::Target(id.into(), target));
+        let index = self.index(id)?;
+        self.items[index].target = target;
+        Self::refresh(&mut self.items[index]);
+        Ok(self.items[index].clone())
+    }
+    fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item> {
+        self.calls
+            .push(Call::Retry(id.into(), stage.map(str::to_owned)));
+        let index = self.index(id)?;
+        let item = &mut self.items[index];
+        let stage = stage.or_else(|| {
+            STAGES.into_iter().find(|name| {
+                item.stages.get(*name).is_some_and(|stage| {
+                    matches!(
+                        stage.state.as_str(),
+                        "failed" | "waiting_quota" | "needs_pdf"
+                    )
+                })
+            })
+        });
+        if let Some(name) = stage {
+            let stage = item
+                .stages
+                .get_mut(name)
+                .ok_or_else(|| fake_error(3, "not_found", "Stage does not exist"))?;
+            if matches!(
+                stage.state.as_str(),
+                "failed" | "waiting_quota" | "needs_pdf"
+            ) {
+                *stage = Stage {
+                    state: "pending".into(),
+                    ..Stage::default()
+                };
+            }
+        }
+        Self::refresh(item);
+        Ok(item.clone())
+    }
+    fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult> {
+        self.calls.push(Call::Remove(id.into(), delete_files));
+        let index = self.index(id)?;
+        if self
+            .status
+            .running
+            .as_ref()
+            .is_some_and(|running| running.item.as_deref() == Some(id))
+        {
+            return Err(fake_error(4, "busy", "Item is running"));
+        }
+        self.items.remove(index);
+        Ok(RemoveResult {
+            removed: id.into(),
+            files_deleted: delete_files,
+        })
+    }
+    fn stop(&mut self) -> Result<StopResult> {
+        self.calls.push(Call::Stop);
+        let running = self.status.running.take();
+        for item in &mut self.items {
+            for stage in item
+                .stages
+                .values_mut()
+                .filter(|stage| stage.state == "running")
+            {
+                stage.state = "pending".into();
+            }
+            Self::refresh(item);
+        }
+        Ok(StopResult {
+            stopped: running.is_some(),
+            pid: running.map(|running| running.pid),
+            killed: false,
+        })
+    }
+}
