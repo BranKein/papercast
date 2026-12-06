@@ -204,7 +204,9 @@ papercast-cli run  --item <id> --until fetch|review|script|audio [--trigger NAME
 - 사용량을 못 읽으면 막지 않고 `warning: usage_unknown`.
 - 단계 결과 검사 실패는 같은 엔진 1번 더 → 폴백 1번 → `failed`. 시간 초과·오류는 같은 엔진 최대 2번(백오프) → `failed`. (engines.md 5절 그대로)
 - `--if-due`: 마지막 **시작** 시각에서 `tick_interval_hours`(기본 6)가 안 지났으면 아무것도 안 하고 종료 코드 0(`{"skipped": "not_due"}`). launchd가 자주 깨워도 간격을 지키게 하고, 잠자기로 놓친 실행은 깨어난 뒤 첫 호출에서 보충돼요(5절).
-- SIGTERM을 받으면 `stop`과 같게 정리하고 종료 코드 5가 아니라 **0**, 이벤트 `finished`의 `summary.stopped: "user"`.
+- `--if-due`로 건너뛸 때는 `--events jsonl`에서도 이벤트 없이 `{"v":1,"ok":true,"data":{"skipped":"not_due"}}` 한 줄만 내보내요(실행이 아니라서 `run_id`·`finished`가 없음).
+- 종료 코드는 결과를 합쳐 정해요(2.1절): 사용량 멈춤 5, 실패한 단계가 있으면 6, `fetch`가 `needs_pdf`인 항목이 있으면 7 중 가장 큰 값. 사용자 중지(SIGTERM)는 항상 0.
+- SIGTERM을 받으면 `stop`과 같게 정리하고 종료 코드 5가 아니라 **0**, 이벤트 `finished`의 `summary.stopped: "user"`. 핸들러는 플래그만 세우고, 엔진 자식(새 세션으로 뜸)은 `run_cli`가 폴링으로 플래그를 보고 프로세스 그룹째 죽여요. `fetch`·오디오 단계는 도는 중에는 플래그를 안 봐서 단계가 끝나야 멈춰요(`--grace` 뒤 SIGKILL).
 - `--trigger`는 기록용(`launchd`·`app`·`agent`·`manual`, 기본 `manual`).
 - `--json` 출력 `data`: `{"run_id": "…", "exit_code": 0, "summary": {…}, "items": [{"item": "…", "stages_done": ["fetch","review"], "status": "ready"}…], "stopped": null | {…}}`.
 
