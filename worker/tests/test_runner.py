@@ -152,6 +152,31 @@ def test_local_pdf_runs_remaining_stages_and_emits_events(
         }
 
 
+@pytest.mark.parametrize("duration_s", [1500.0, 1800.0, 1801.0])
+def test_audio_duration_warning(
+    connection, home, config, engine, monkeypatch, duration_s
+):
+    item = local(connection, home, target="audio")
+    for stage in ("review", "script"):
+        queue.set_stage_result(connection, item, stage, state="done")
+    (paths.library_dir(home) / item / "script.json").write_text(
+        encode(draft()), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        audio, "render", lambda *args, **kwargs: audio.AudioResult(duration_s, 10, 10)
+    )
+
+    result, emitted = run(connection, home, config, engine, item)
+
+    assert result.exit_code == 0
+    assert result.items == [{"item": item, "stages_done": ["audio"], "status": "ready"}]
+    assert stage_results(connection, item)["audio"]["state"] == "done"
+    warnings = [event for event in emitted if event["event"] == "warning"]
+    assert [(e["code"], e["message"], e["item"]) for e in warnings] == (
+        [("episode_long", "episode_long", item)] if duration_s > 1800 else []
+    )
+
+
 def test_until_overrides_target_and_skips_done_stages(connection, home, config, engine):
     item = local(connection, home)
     result, emitted = run(connection, home, config, engine, item, until="fetch")
