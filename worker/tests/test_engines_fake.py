@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from papercast.engines.base import EngineRequest
+from papercast.engines.base import EngineRequest, cancel
 from papercast.engines.fake import FakeEngine
 
 
@@ -43,3 +43,13 @@ def test_callable_and_failure_modes(tmp_path):
         "limit_reached",
     )
     assert engine.calls == [request]
+
+
+def test_wait_ends_as_cancelled_when_the_cancel_flag_is_set(tmp_path):
+    request = EngineRequest("review", "p", "model", tmp_path, 2)
+    cancel.set()
+    try:
+        result = FakeEngine(wait_s=30).run(request)
+    finally:
+        cancel.clear()
+    assert (result.ok, result.kind) == (False, "cancelled")
