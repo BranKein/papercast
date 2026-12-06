@@ -24,6 +24,8 @@ pub enum Discovery {
 #[derive(Default, Deserialize, Serialize)]
 pub struct AppConfig {
     pub cli_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_home: Option<PathBuf>,
 }
 
 impl AppConfig {
@@ -43,6 +45,16 @@ impl AppConfig {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Expected an absolute CLI path",
+            ));
+        }
+        if self
+            .data_home
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Expected an absolute data home path",
             ));
         }
         let dir = file.parent().unwrap_or_else(|| Path::new("."));
@@ -263,6 +275,7 @@ printf '%s\n' "${0%/*}/login bin/papercast-cli""#,
         );
         let config = AppConfig {
             cli_path: Some(config_cli.clone()),
+            ..AppConfig::default()
         };
         let paths = SearchPaths {
             home: Some(temp.0.clone()),
@@ -307,6 +320,7 @@ printf '%s\n' "${0%/*}/login bin/papercast-cli""#,
         let local = temp.script(".local/bin/papercast-cli", "test \"$1\" = --help", 0o700);
         let config = AppConfig {
             cli_path: Some(non_executable),
+            ..AppConfig::default()
         };
         let paths = SearchPaths {
             home: Some(temp.0.clone()),
@@ -342,6 +356,7 @@ printf '%s\n' "${0%/*}/login bin/papercast-cli""#,
         let mut original = fs::File::open(&file).unwrap();
         let config = AppConfig {
             cli_path: Some(temp.0.join("a path/papercast-cli")),
+            ..AppConfig::default()
         };
         config.write(&file).unwrap();
         assert_eq!(AppConfig::read(&file).cli_path, config.cli_path);
@@ -349,5 +364,53 @@ printf '%s\n' "${0%/*}/login bin/papercast-cli""#,
         original.read_to_end(&mut old_bytes).unwrap();
         assert_eq!(old_bytes, b"{broken");
         assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn updates_preserve_the_other_field_in_legacy_and_current_configs() {
+        let temp = TempDir::new();
+        let file = temp.0.join("app.json");
+        fs::write(&file, r#"{"cli_path":"/old/cli"}"#).unwrap();
+        let mut config = AppConfig::read(&file);
+        assert_eq!(config.cli_path.as_deref(), Some(Path::new("/old/cli")));
+        assert_eq!(config.data_home, None);
+
+        config.data_home = Some(temp.0.join("data"));
+        config.write(&file).unwrap();
+        let mut config = AppConfig::read(&file);
+        assert_eq!(config.cli_path.as_deref(), Some(Path::new("/old/cli")));
+        config.cli_path = Some(temp.0.join("new-cli"));
+        config.write(&file).unwrap();
+        let mut config = AppConfig::read(&file);
+        assert_eq!(config.data_home, Some(temp.0.join("data")));
+        config.data_home = None;
+        config.write(&file).unwrap();
+        let reset = AppConfig::read(&file);
+        assert_eq!(reset.cli_path, config.cli_path);
+        assert_eq!(reset.data_home, None);
+    }
+
+    #[test]
+    fn rejects_relative_paths_without_replacing_the_file() {
+        let temp = TempDir::new();
+        let file = temp.0.join("app.json");
+        AppConfig::default().write(&file).unwrap();
+        let before = fs::read(&file).unwrap();
+        for config in [
+            AppConfig {
+                cli_path: Some("cli".into()),
+                ..AppConfig::default()
+            },
+            AppConfig {
+                data_home: Some("data".into()),
+                ..AppConfig::default()
+            },
+        ] {
+            assert_eq!(
+                config.write(&file).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert_eq!(fs::read(&file).unwrap(), before);
+        }
     }
 }

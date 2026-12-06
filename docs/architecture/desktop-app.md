@@ -11,6 +11,12 @@
 
 처음 그린 배치(추천 카드 + 오른쪽 큐 사이드바, 카드를 큐로 끌기, Finder PDF 끌어 놓기)는 그대로 살리고, 진행 상태·목표 단계·미니 플레이어를 더했어요([design/ia](../design/ia.md)).
 
+### 저장 폴더
+
+기본 위치는 `~/Library/Application Support/Papercast`예요. PDF·리뷰·대본·오디오는 이 폴더의 `library/<id>/`에 논문마다 따로 저장해요.
+설정에서 현재 폴더를 Finder로 열거나 위치를 바꿀 수 있어요. 선택한 절대 경로는 `~/Library/Application Support/PapercastApp/app.json`의 `data_home`에 저장해요.
+기본 위치로 되돌리면 `data_home`을 지우고, `PAPERCAST_HOME`이 설정되어 있으면 그 경로를 사용해요. 위치를 바꿔도 기존 파일은 옮기지 않아요.
+
 ## 2. 기술 구성 (제안)
 
 | 부분 | 선택 |
