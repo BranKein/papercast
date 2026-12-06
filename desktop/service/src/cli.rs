@@ -233,6 +233,9 @@ pub trait Cli {
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item>;
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult>;
     fn stop(&mut self) -> Result<StopResult>;
+    /// One key gives `{key: value}`; `None` gives every flattened setting.
+    fn config_get(&mut self, key: Option<&str>) -> Result<BTreeMap<String, Value>>;
+    fn config_set(&mut self, key: &str, value: &str) -> Result<()>;
 }
 
 #[derive(Debug, Clone)]
@@ -296,6 +299,15 @@ impl ProcessCli {
 #[derive(Deserialize)]
 struct Items {
     items: Vec<Item>,
+}
+#[derive(Deserialize)]
+struct ConfigAll {
+    config: BTreeMap<String, Value>,
+}
+#[derive(Deserialize)]
+struct ConfigOne {
+    key: String,
+    value: Value,
 }
 #[derive(Deserialize)]
 struct OneItem {
@@ -371,6 +383,21 @@ impl Cli for ProcessCli {
     fn stop(&mut self) -> Result<StopResult> {
         self.request(&["stop".into()])
     }
+    fn config_get(&mut self, key: Option<&str>) -> Result<BTreeMap<String, Value>> {
+        let mut args = vec!["config".into(), "get".into()];
+        match key {
+            Some(key) => {
+                args.push(key.into());
+                let one: ConfigOne = self.request(&args)?;
+                Ok(BTreeMap::from([(one.key, one.value)]))
+            }
+            None => self.request::<ConfigAll>(&args).map(|all| all.config),
+        }
+    }
+    fn config_set(&mut self, key: &str, value: &str) -> Result<()> {
+        self.request::<Value>(&["config".into(), "set".into(), key.into(), value.into()])
+            .map(drop)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -384,6 +411,8 @@ pub enum Call {
     Retry(String, Option<String>),
     Remove(String, bool),
     Stop,
+    ConfigGet(Option<String>),
+    ConfigSet(String, String),
 }
 
 /// In-memory UI fixture; never reads or writes paper files.
@@ -393,6 +422,7 @@ pub struct FakeCli {
     pub items: Vec<Item>,
     pub status: Status,
     pub calls: Vec<Call>,
+    pub config: BTreeMap<String, Value>,
 }
 
 const STAGES: [&str; 4] = ["fetch", "review", "script", "audio"];
@@ -658,5 +688,22 @@ impl Cli for FakeCli {
             pid: running.map(|running| running.pid),
             killed: false,
         })
+    }
+    fn config_get(&mut self, key: Option<&str>) -> Result<BTreeMap<String, Value>> {
+        self.calls.push(Call::ConfigGet(key.map(str::to_owned)));
+        match key {
+            None => Ok(self.config.clone()),
+            Some(key) => self
+                .config
+                .get(key)
+                .map(|value| BTreeMap::from([(key.to_owned(), value.clone())]))
+                .ok_or_else(|| fake_error(1, "error", "Unknown config key")),
+        }
+    }
+    fn config_set(&mut self, key: &str, value: &str) -> Result<()> {
+        self.calls
+            .push(Call::ConfigSet(key.to_owned(), value.to_owned()));
+        self.config.insert(key.to_owned(), Value::from(value));
+        Ok(())
     }
 }
