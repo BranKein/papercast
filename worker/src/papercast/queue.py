@@ -280,6 +280,41 @@ def set_fetch_result(
         )
 
 
+def set_stage_result(
+    connection: Connection,
+    item_id: str,
+    stage: str,
+    *,
+    state: str,
+    error: str | None = None,
+    resets_at: str | None = None,
+    engine: str | None = None,
+    model: str | None = None,
+) -> None:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        stages = _stages(get_row(connection, item_id))
+        previous = stages[stage]
+        result = {"state": state}
+        if state == "failed":
+            result["attempts"] = previous.get("attempts", 0) + 1
+        elif "attempts" in previous:
+            result["attempts"] = previous["attempts"]
+        for key, value in (
+            ("error", error),
+            ("resets_at", resets_at),
+            ("engine", engine),
+            ("model", model),
+        ):
+            if value is not None:
+                result[key] = value
+        stages[stage] = result
+        connection.execute(
+            "UPDATE items SET stages = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(stages), _now(), item_id),
+        )
+
+
 def retry(connection: Connection, item_id: str, stage: str | None) -> Row:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
