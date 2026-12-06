@@ -8,3 +8,9 @@ papercast-service = { path = "../service" }
 gpui = { git = "https://github.com/zed-industries/zed", rev = "ce8287d2db6a529656c58b26161187b499652caf", default-features = false }
 # Runtime shader compilation lets local builds use Metal without Xcode's optional compiler.
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "ce8287d2db6a529656c58b26161187b499652caf", default-features = false, features = ["font-kit", "runtime_shaders"] }
+
+# Already in the tree through gpui_macos; used for the menu bar item (NSStatusItem).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSMenu", "NSMenuItem", "NSResponder", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }

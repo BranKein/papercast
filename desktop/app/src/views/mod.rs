@@ -2,22 +2,24 @@
 mod library;
 mod prompts;
 mod recommendations;
+mod samples;
 mod settings;
 
-use gpui::{AppContext as _, Context, Entity, IntoElement, ParentElement, Styled, div};
+use gpui::{AppContext as _, Context, Entity, IntoElement};
 
-use crate::{
-    route::Route,
-    state::AppState,
-    theme::{Colors, FS_2XL, FS_SM, SP_2, SP_5},
-};
+use crate::{route::Route, state::AppState, theme::Colors};
 
 use library::Library;
+use prompts::PromptsView;
+use recommendations::Recommendations;
+use samples::SampleSource;
 use settings::SettingsView;
 
 /// Screens that keep their own state live as entities; the others are plain functions.
 pub struct Views {
     library: Entity<Library>,
+    recommendations: Entity<Recommendations>,
+    prompts: Entity<PromptsView>,
     settings: Entity<SettingsView>,
 }
 
@@ -25,28 +27,18 @@ impl Views {
     pub fn new<T: 'static>(state: &Entity<AppState>, cx: &mut Context<T>) -> Self {
         Self {
             library: cx.new(|cx| Library::new(state.clone(), cx)),
+            recommendations: cx.new(|_| Recommendations::new(&SampleSource)),
+            prompts: cx.new(|_| PromptsView::new(Box::new(SampleSource))),
             settings: cx.new(|cx| SettingsView::new(state.clone(), cx)),
         }
     }
 }
 
-pub fn render(route: Route, c: &Colors, views: &Views) -> gpui::AnyElement {
+pub fn render(route: Route, _c: &Colors, views: &Views) -> gpui::AnyElement {
     match route {
-        Route::Recommendations => recommendations::render(c).into_any_element(),
+        Route::Recommendations => views.recommendations.clone().into_any_element(),
         Route::Library => views.library.clone().into_any_element(),
-        Route::Prompts => prompts::render(c).into_any_element(),
+        Route::Prompts => views.prompts.clone().into_any_element(),
         Route::Settings => views.settings.clone().into_any_element(),
     }
-}
-
-/// Title and "준비 중" while a destination has no screen yet.
-fn placeholder(title: &'static str, c: &Colors) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .size_full()
-        .gap(SP_2)
-        .p(SP_5)
-        .child(div().text_size(FS_2XL).child(title))
-        .child(div().text_size(FS_SM).text_color(c.text_2).child("준비 중"))
 }
