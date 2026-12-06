@@ -228,16 +228,11 @@ fn errors_preserve_exit_codes_partial_data_and_diagnostics() {
     ] {
         let mut fixture = Fixture::response(json!({"v": 1, "ok": false, "error": {"code": code, "message": "test"}, "data": {"items": [], "errors": [{"ref": "bad", "code": "error", "message": "bad"}]}}).to_string(), exit);
         match fixture.cli.status().unwrap_err() {
-            Error::Command {
-                exit_code,
-                error,
-                data,
-                stderr,
-            } => {
-                assert_eq!(exit_code, Some(exit));
-                assert_eq!(error.unwrap().code, code);
-                assert_eq!(data.unwrap()["errors"][0]["ref"], "bad");
-                assert_eq!(stderr, "diagnostic");
+            Error::Command(failure) => {
+                assert_eq!(failure.exit_code, Some(exit));
+                assert_eq!(failure.error.unwrap().code, code);
+                assert_eq!(failure.data.unwrap()["errors"][0]["ref"], "bad");
+                assert_eq!(failure.stderr, "diagnostic");
             }
             error => panic!("Unexpected error: {error}"),
         }
@@ -245,11 +240,7 @@ fn errors_preserve_exit_codes_partial_data_and_diagnostics() {
     let mut fixture = Fixture::response("not JSON".into(), 2);
     assert!(matches!(
         fixture.cli.stop(),
-        Err(Error::Command {
-            exit_code: Some(2),
-            error: None,
-            ..
-        })
+        Err(Error::Command(failure)) if failure.exit_code == Some(2) && failure.error.is_none()
     ));
 }
 
@@ -360,10 +351,7 @@ fn fake_busy_removal_and_stop_follow_running_state() {
     });
     assert!(matches!(
         cli.remove(&id, true),
-        Err(Error::Command {
-            exit_code: Some(4),
-            ..
-        })
+        Err(Error::Command(failure)) if failure.exit_code == Some(4)
     ));
     assert_eq!(cli.items.len(), 1);
     let stopped = cli.stop().unwrap();

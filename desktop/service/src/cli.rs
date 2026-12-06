@@ -15,12 +15,16 @@ pub enum Error {
     Io(std::io::Error),
     Json(serde_json::Error),
     Protocol(String),
-    Command {
-        exit_code: Option<i32>,
-        error: Option<CliError>,
-        data: Option<Value>,
-        stderr: String,
-    },
+    Command(Box<CommandFailure>),
+}
+
+/// Boxed in `Error` so every `Result` stays small.
+#[derive(Debug)]
+pub struct CommandFailure {
+    pub exit_code: Option<i32>,
+    pub error: Option<CliError>,
+    pub data: Option<Value>,
+    pub stderr: String,
 }
 
 impl fmt::Display for Error {
@@ -29,17 +33,12 @@ impl fmt::Display for Error {
             Self::Io(error) => error.fmt(f),
             Self::Json(error) => error.fmt(f),
             Self::Protocol(message) => f.write_str(message),
-            Self::Command {
-                exit_code,
-                error,
-                stderr,
-                ..
-            } => {
-                write!(f, "CLI exited with {exit_code:?}: ")?;
-                if let Some(error) = error {
+            Self::Command(failure) => {
+                write!(f, "CLI exited with {:?}: ", failure.exit_code)?;
+                if let Some(error) = &failure.error {
                     write!(f, "{}: {}", error.code, error.message)
                 } else {
-                    f.write_str(stderr)
+                    f.write_str(&failure.stderr)
                 }
             }
         }
@@ -274,12 +273,12 @@ impl ProcessCli {
         let parsed = serde_json::from_slice::<Envelope>(&output.stdout);
         if !output.status.success() {
             let envelope = parsed.ok();
-            return Err(Error::Command {
+            return Err(Error::Command(Box::new(CommandFailure {
                 exit_code: output.status.code(),
                 error: envelope.as_ref().and_then(|value| value.error.clone()),
                 data: envelope.and_then(|value| value.data),
                 stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-            });
+            })));
         }
         let envelope = parsed.map_err(Error::Json)?;
         if envelope.v != 1 || !envelope.ok || envelope.error.is_some() {
@@ -436,7 +435,7 @@ impl FakeCli {
 }
 
 fn fake_error(exit_code: i32, code: &str, message: &str) -> Error {
-    Error::Command {
+    Error::Command(Box::new(CommandFailure {
         exit_code: Some(exit_code),
         error: Some(CliError {
             code: code.into(),
@@ -444,7 +443,7 @@ fn fake_error(exit_code: i32, code: &str, message: &str) -> Error {
         }),
         data: None,
         stderr: String::new(),
-    }
+    }))
 }
 
 impl Cli for FakeCli {
