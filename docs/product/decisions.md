@@ -76,3 +76,4 @@
 | 2026-12-06 | config get/set CLI 구현 | [cli.md](../architecture/cli.md) 4.9절, pc-xmi.16 |
 | 2026-12-06 | 데스크톱 외관 설정은 `config.toml`의 `ui.palette`/`ui.mode`에 저장 | [cli.md](../architecture/cli.md) 6절, pc-xmi.19 |
 | 2026-12-06 | **데스크톱 단축키 확정**: ⌘B = 레일 접기/펴기, ⌘⇧B = 큐 열기/닫기 (그 밖에 ⌘K 검색, ⌘N 논문 넣기, Space 재생/정지, ⌘, 설정, ⌘1~4 이동) | [desktop/README](../../desktop/README.md) |
+| 2026-12-07 | **마일스톤 L 시작**: 백엔드 없이 이 Mac 로컬만으로 논문 넣기→리뷰→오디오→앱에서 듣기를 끝까지(추천·클라우드·휴대폰 제외), 구현은 Codex만. 기본 데이터 폴더는 `~/Library/Application Support/Papercast`(CLI 문서 기본값 유지), 앱에서 폴더 열기·위치 변경 제공 | 에픽 pc-hp5 |

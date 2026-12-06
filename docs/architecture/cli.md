@@ -241,6 +241,37 @@ papercast-cli config set <key> <value> [--json]
 - `set`은 대상 필드 타입에 맞게 정수 또는 문자열로 변환하고 `{"key": "…", "value": …, "previous": …}`를 돌려줘요. 임시 파일을 기존 로더로 검증한 뒤 원자적으로 교체해요. TOML 주석은 보존하지 않아요.
 - 알 수 없는 키, 잘못된 타입·목표·엔진·오디오 백엔드는 종료 코드 1(`error`). 실패하면 기존 파일은 바꾸지 않아요. 엔진 폴백은 빈 문자열로 끌 수 있어요.
 
+### 4.10 `prompt list/get/set/reset`
+
+```sh
+papercast-cli prompt list [--json]
+papercast-cli prompt get <kind> [--json]
+papercast-cli prompt set <kind> --file <path> [--json]
+papercast-cli prompt set <kind> --stdin [--json]
+papercast-cli prompt set <kind> - [--json]
+papercast-cli prompt reset <kind> [--json]
+```
+
+- 모든 하위 명령에서 `--home`·`--json`을 쓸 수 있어요. 아래 출력은 JSON 봉투의 `data`예요.
+- kind는 `review`, `review_rules`, `script_writer`, `script_expander`, `script_editor` 순서로 고정이에요.
+- `list` → `{"prompts":[{"kind":"review","overridden":false}, …]}`. 다섯 종류 모두 돌려줘요.
+- `get` → `{"kind":"…","text":"현재 본문","default_text":"초기값 본문","overridden":false,"placeholders":["허용 이름", …]}`. `placeholders`는 이름순이에요.
+- 수정본은 `<home>/prompts/<kind>.md`, 초기값은 `worker/prompts/<kind>.md`예요. 수정본이 있으면 우선 읽어요.
+- `set`은 UTF-8 파일 또는 표준입력(`-`·`--stdin`·`--file -`) 중 하나에서 읽어요. 검증 후 같은 폴더의 임시 파일을 rename해서 원자적으로 저장하고, 폴더가 없으면 만들어요. 출력은 `{"kind":"…","overridden":true}`예요.
+- 빈 본문(공백만 있는 본문 포함), 모르는 `{{placeholder}}`, 닫히지 않은 `{{`는 종료 코드 1(`error`)로 거절하며 기존 파일을 보존해요. 초기값이 비어 있어도 빈 본문을 저장할 수 없어요. 검증은 `render`와 같은 규칙을 써요.
+- `reset`은 수정본만 지워요. 없어도 성공하며 `{"kind":"…","overridden":false}`를 돌려줘요.
+- 알 수 없는 kind는 종료 코드 1(`error`), 메시지는 `unknown prompt kind: <kind>`예요. 필수 인수 누락·입력 방식 중복은 사용법 오류(2)예요.
+- 텍스트 모드는 한 줄 요약이며, `get`만 현재 본문을 그대로 출력해요.
+
+| kind | 허용 placeholder |
+|---|---|
+| `review` | `research_profile`, `paper_meta` |
+| `review_rules` | `review_guide`, `paper_text`, `research_profile`, `paper_meta` |
+| `script_writer` | `paper_text`, `review`, `research_profile`, `paper_meta` |
+| `script_expander`, `script_editor` | `paper_text`, `review`, `writer_guide`, `script_json`, `check_report`, `research_profile`, `paper_meta` |
+
+`research_profile`·`paper_meta`는 모든 kind에서 선택값으로 허용해요. 이 명령은 placeholder 문법·허용 이름을 검증하며, 각 단계의 필수 placeholder 포함 여부는 기존 단계 실행 시 검사해요. `review` 지침 본문은 기존 방식대로 리뷰 규칙에 삽입돼요.
+
 ## 5. 6시간 스케줄 (GUI 없을 때)
 
 - LaunchAgent `com.papercast.tick`(제안): 자주(예: **30분마다** + 로그인 때) `papercast-cli tick --if-due --trigger launchd --events jsonl`을 불러요. 로그는 `<home>/logs/launchd.log`.

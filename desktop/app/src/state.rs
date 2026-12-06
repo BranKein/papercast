@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ use gpui::Context;
 use papercast_service::{
     cli::{Cli, Error, Item, ListOptions, ProcessCli, Result, Status},
     event::EventLine,
+    locate::{AppConfig, Discovery, SearchPaths, is_usable},
 };
 
 use crate::{notify, sample::sample_cli, settings::Settings, theme::Theme};
@@ -19,7 +20,14 @@ use crate::{notify, sample::sample_cli, settings::Settings, theme::Theme};
 const MAX_EVENTS: usize = 200;
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
 
-type CliSlot = Box<dyn Cli + Send>;
+type CliSlot = Option<Box<dyn Cli + Send>>;
+
+pub const CLI_MISSING_MESSAGE: &str = "papercast-cli를 찾을 수 없어요";
+
+pub struct CliMissing {
+    pub tried: Vec<PathBuf>,
+    pub selection_error: Option<String>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataSource {
@@ -36,31 +44,33 @@ pub struct AppState {
     pub error: Option<String>,
     pub settings: Settings,
     pub source: DataSource,
+    pub cli_missing: Option<CliMissing>,
+    pub finding_cli: bool,
     refreshing: bool,
     cli: Arc<Mutex<CliSlot>>,
 }
 
-/// The CLI the app starts with: sample data on request, otherwise the real binary.
-fn choose_cli() -> (CliSlot, DataSource) {
-    if std::env::var("PAPERCAST_DATA").is_ok_and(|value| value == "sample") {
-        return (Box::new(sample_cli()), DataSource::Sample);
-    }
-    let cli = ProcessCli {
-        binary: std::env::var_os("PAPERCAST_CLI")
-            .map_or_else(|| "papercast-cli".into(), Into::into),
-        home: std::env::var_os("PAPERCAST_HOME").map(PathBuf::from),
-    };
-    (Box::new(cli), DataSource::Real)
+fn app_config_path(home: Option<&Path>) -> Option<PathBuf> {
+    Some(home?.join("Library/Application Support/PapercastApp/app.json"))
 }
 
-/// Swaps in sample data when the CLI cannot be run at all; returns whether it did.
-/// A CLI that runs but reports an error is kept (the screens show that error).
-fn fall_back_if_missing(slot: &mut CliSlot) -> bool {
-    let missing = matches!(slot.status(), Err(Error::Io(_)));
-    if missing {
-        *slot = Box::new(sample_cli());
+fn choose_cli(
+    source: DataSource,
+    locate: impl FnOnce() -> Discovery,
+) -> std::result::Result<Box<dyn Cli + Send>, CliMissing> {
+    if source == DataSource::Sample {
+        return Ok(Box::new(sample_cli()));
     }
-    missing
+    match locate() {
+        Discovery::Located { path } => Ok(Box::new(ProcessCli {
+            binary: path,
+            home: std::env::var_os("PAPERCAST_HOME").map(PathBuf::from),
+        })),
+        Discovery::NotFound { tried } => Err(CliMissing {
+            tried,
+            selection_error: None,
+        }),
+    }
 }
 
 fn snapshot(cli: &mut dyn Cli) -> Result<(Vec<Item>, Status)> {
@@ -69,36 +79,23 @@ fn snapshot(cli: &mut dyn Cli) -> Result<(Vec<Item>, Status)> {
 
 impl AppState {
     pub fn new(settings: Settings, cx: &mut Context<Self>) -> Self {
-        let (cli, source) = choose_cli();
-        let state = Self {
+        let mut state = Self {
+            source: if std::env::var("PAPERCAST_DATA").is_ok_and(|value| value == "sample") {
+                DataSource::Sample
+            } else {
+                DataSource::Real
+            },
             items: Vec::new(),
             status: None,
             events: VecDeque::new(),
             error: None,
             settings,
-            source,
+            cli_missing: None,
+            finding_cli: false,
             refreshing: false,
-            cli: Arc::new(Mutex::new(cli)),
+            cli: Arc::new(Mutex::new(None)),
         };
-        // The window opens first; probing the CLI and loading settings happen in the background.
-        state.with_slot(
-            cx,
-            |slot| {
-                let fell_back = fall_back_if_missing(slot);
-                (fell_back, Settings::load(&mut **slot))
-            },
-            |this, (fell_back, loaded), cx| {
-                if fell_back {
-                    this.source = DataSource::Sample;
-                }
-                if loaded != this.settings {
-                    this.settings = loaded;
-                    Theme::set(cx, loaded.palette, loaded.mode);
-                }
-                this.refresh(cx);
-                cx.notify();
-            },
-        );
+        state.find_cli(None, cx);
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(REFRESH_EVERY).await;
@@ -111,9 +108,103 @@ impl AppState {
         state
     }
 
+    pub fn find_cli(&mut self, selected: Option<PathBuf>, cx: &mut Context<Self>) {
+        if self.finding_cli {
+            return;
+        }
+        self.finding_cli = true;
+        let source = self.source;
+        if let Some(missing) = &mut self.cli_missing {
+            missing.selection_error = None;
+        }
+        cx.notify();
+        self.with_slot(
+            cx,
+            move |slot| {
+                let paths = SearchPaths::from_env();
+                let config_path = app_config_path(paths.home.as_deref());
+                if let Some(path) = selected {
+                    if !is_usable(&path) {
+                        return Err(format!(
+                            "선택한 파일을 실행할 수 없어요. {}",
+                            path.display()
+                        ));
+                    }
+                    let Some(file) = &config_path else {
+                        return Err("CLI 위치를 저장할 폴더를 찾을 수 없어요.".to_owned());
+                    };
+                    AppConfig {
+                        cli_path: Some(path),
+                    }
+                    .write(file)
+                    .map_err(|error| format!("CLI 위치를 저장하지 못했어요. {error}"))?;
+                }
+                Ok(
+                    match choose_cli(source, || {
+                        let config = config_path
+                            .as_deref()
+                            .map(AppConfig::read)
+                            .unwrap_or_default();
+                        paths.locate(&config)
+                    }) {
+                        Ok(mut cli) => {
+                            let loaded = Settings::load(&mut *cli);
+                            *slot = Some(cli);
+                            Ok(loaded)
+                        }
+                        Err(missing) => {
+                            *slot = None;
+                            Err(missing)
+                        }
+                    },
+                )
+            },
+            |this, result, cx| {
+                this.finding_cli = false;
+                match result {
+                    Ok(chosen) => this.apply_cli(chosen, cx),
+                    Err(message) => this.cli_selection_failed(message),
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn apply_cli(
+        &mut self,
+        chosen: std::result::Result<Settings, CliMissing>,
+        cx: &mut Context<Self>,
+    ) {
+        match chosen {
+            Ok(loaded) => {
+                self.cli_missing = None;
+                self.error = None;
+                if loaded != self.settings {
+                    self.settings = loaded;
+                    Theme::set(cx, loaded.palette, loaded.mode);
+                }
+                self.refresh(cx);
+            }
+            Err(missing) => self.mark_cli_missing(missing),
+        }
+    }
+
+    fn mark_cli_missing(&mut self, missing: CliMissing) {
+        self.items.clear();
+        self.status = None;
+        self.error = Some(CLI_MISSING_MESSAGE.into());
+        self.cli_missing = Some(missing);
+    }
+
+    pub fn cli_selection_failed(&mut self, message: String) {
+        if let Some(missing) = &mut self.cli_missing {
+            missing.selection_error = Some(message);
+        }
+    }
+
     /// Reads the queue and status in the background; skipped while a refresh is still running.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.refreshing {
+        if self.refreshing || self.finding_cli || self.cli_missing.is_some() {
             return;
         }
         self.refreshing = true;
@@ -149,10 +240,17 @@ impl AppState {
     pub fn with_cli<R: Send + 'static>(
         &self,
         cx: &mut Context<Self>,
-        job: impl FnOnce(&mut dyn Cli) -> R + Send + 'static,
-        done: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
+        job: impl FnOnce(&mut dyn Cli) -> Result<R> + Send + 'static,
+        done: impl FnOnce(&mut Self, Result<R>, &mut Context<Self>) + 'static,
     ) {
-        self.with_slot(cx, move |slot| job(&mut **slot), done);
+        self.with_slot(
+            cx,
+            move |slot| match slot.as_deref_mut() {
+                Some(cli) => job(cli),
+                None => Err(Error::Protocol(CLI_MISSING_MESSAGE.into())),
+            },
+            done,
+        );
     }
 
     fn with_slot<R: Send + 'static>(
@@ -215,8 +313,10 @@ mod tests {
             error: None,
             settings: Settings::default(),
             source: DataSource::Sample,
+            cli_missing: None,
+            finding_cli: false,
             refreshing: false,
-            cli: Arc::new(Mutex::new(Box::new(FakeCli::default()))),
+            cli: Arc::new(Mutex::new(Some(Box::new(FakeCli::default())))),
         }
     }
 
@@ -242,14 +342,30 @@ mod tests {
     }
 
     #[test]
-    fn missing_binary_falls_back_to_sample_but_cli_errors_do_not() {
-        let mut slot: CliSlot = Box::new(ProcessCli {
-            binary: "/nonexistent/papercast-cli".into(),
-            home: None,
+    fn missing_binary_keeps_real_mode_and_records_tried_paths() {
+        let mut state = state();
+        state.source = DataSource::Real;
+        state.apply_snapshot(snapshot(&mut sample_cli()));
+        let tried = vec![PathBuf::from("/nonexistent/papercast-cli")];
+        let chosen = choose_cli(state.source, || Discovery::NotFound {
+            tried: tried.clone(),
         });
-        assert!(fall_back_if_missing(&mut slot));
-        assert_eq!(slot.list(&ListOptions::default()).unwrap().len(), 6);
-        assert!(!fall_back_if_missing(&mut slot));
+        let Err(missing) = chosen else {
+            panic!("Expected a missing CLI")
+        };
+        state.mark_cli_missing(missing);
+        assert_eq!(state.source, DataSource::Real);
+        assert_eq!(state.cli_missing.unwrap().tried, tried);
+        assert_eq!(state.error.as_deref(), Some(CLI_MISSING_MESSAGE));
+        assert!(state.items.is_empty() && state.status.is_none());
+    }
+
+    #[test]
+    fn explicit_sample_mode_skips_discovery() {
+        let mut cli = choose_cli(DataSource::Sample, || panic!("Unexpected discovery"))
+            .ok()
+            .unwrap();
+        assert_eq!(cli.list(&ListOptions::default()).unwrap().len(), 6);
     }
 
     #[test]

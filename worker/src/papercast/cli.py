@@ -19,6 +19,7 @@ from papercast import (
     events,
     lock,
     paths,
+    prompts,
     queue,
     runlog,
     runner,
@@ -643,6 +644,56 @@ class Config:
         return ok(data, json_output=args.json, summary=summary)
 
 
+class Prompt:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "prompt", help="Read or edit worker prompts", allow_abbrev=False
+        )
+        actions = parser.add_subparsers(dest="action", required=True)
+        for action in ("list", "get", "set", "reset"):
+            command = actions.add_parser(action, allow_abbrev=False)
+            if action != "list":
+                command.add_argument("kind")
+            if action == "set":
+                source = command.add_mutually_exclusive_group(required=True)
+                source.add_argument("input", nargs="?", choices=["-"])
+                source.add_argument("--file", type=Path)
+                source.add_argument("--stdin", action="store_true")
+            _add_global_options(command)
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        root = paths.home(args.home)
+        try:
+            if args.action == "list":
+                data = {"prompts": prompts.kinds(root)}
+                summary = f"{len(data['prompts'])} prompts"
+            else:
+                prompts.check_kind(args.kind)
+                if args.action == "get":
+                    data = prompts.get(args.kind, root)
+                    if not args.json:
+                        print(data["text"], end="")
+                        return SUCCESS
+                    summary = data["text"]
+                elif args.action == "set":
+                    text = (
+                        args.file.read_text(encoding="utf-8")
+                        if args.file is not None and str(args.file) != "-"
+                        else sys.stdin.read()
+                    )
+                    data = prompts.set_value(args.kind, root, text)
+                    summary = f"Updated prompt: {args.kind}"
+                else:
+                    data = prompts.reset(args.kind, root)
+                    summary = f"Reset prompt: {args.kind}"
+        except (prompts.PromptError, OSError, UnicodeError) as error:
+            return fail(ERROR, str(error), json_output=args.json)
+        return ok(data, json_output=args.json, summary=summary)
+
+
 class Service:
     @staticmethod
     def register(subparsers):
@@ -728,6 +779,7 @@ COMMANDS = [
     Run,
     Stop,
     Config,
+    Prompt,
     Service,
 ]
 

@@ -7,6 +7,7 @@ use gpui::{
 use papercast_service::cli::{Item, Stage, Target};
 
 use crate::{
+    areas::cli_guide,
     state::AppState,
     theme::{Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, SP_1, SP_2, SP_3, SP_4, SP_5, Theme},
     widgets::{ButtonKind, StageStatus, button, status_chip, step_dots},
@@ -46,8 +47,8 @@ impl Library {
         }
     }
 
-    fn list(&self, items: &[Item], c: &Colors, cx: &Context<Self>) -> Div {
-        let items = visible_items(items, self.show_all);
+    fn list(&self, state: &AppState, c: &Colors, cx: &Context<Self>) -> Div {
+        let items = visible_items(&state.items, self.show_all);
         let tabs = div().flex().gap(SP_2).children(
             [
                 ("library-completed", "끝난 것", false),
@@ -66,16 +67,17 @@ impl Library {
             }),
         );
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(SP_4)
-            .child(
-                div()
-                    .text_size(FS_2XL)
-                    .font_weight(FontWeight::BOLD)
-                    .child("라이브러리"),
-            )
+        let layout = div().flex().flex_col().gap(SP_4).child(
+            div()
+                .text_size(FS_2XL)
+                .font_weight(FontWeight::BOLD)
+                .child("라이브러리"),
+        );
+        if let Some(guide) = cli_guide::render(&self.state, c, cx) {
+            return layout.child(guide);
+        }
+
+        layout
             .child(
                 div()
                     .flex()
@@ -319,7 +321,7 @@ impl Render for Library {
             (None, _) => {
                 self.selected = None;
                 self.reader = None;
-                ("library-list", self.list(&state.items, c, cx))
+                ("library-list", self.list(state, c, cx))
             }
         };
 
@@ -335,12 +337,18 @@ impl Render for Library {
                     .flex()
                     .flex_col()
                     .gap(SP_3)
-                    .children(self.state.read(cx).error.as_ref().map(|error| {
-                        div()
-                            .text_size(FS_SM)
-                            .text_color(c.fail_text)
-                            .child(error.clone())
-                    }))
+                    .children(
+                        state
+                            .error
+                            .as_ref()
+                            .filter(|_| state.cli_missing.is_none())
+                            .map(|error| {
+                                div()
+                                    .text_size(FS_SM)
+                                    .text_color(c.fail_text)
+                                    .child(error.clone())
+                            }),
+                    )
                     .child(content),
             )
     }
