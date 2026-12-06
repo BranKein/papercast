@@ -3,7 +3,7 @@ use std::{fs, io, path::PathBuf};
 use gpui::{Context, Div, FontWeight, Task, div, prelude::*, px};
 use papercast_service::cli::Item;
 
-use super::{Library, paper_title};
+use super::{DetailTab, Library, paper_title};
 use crate::{
     theme::{Colors, FS_2XL, FS_LG, FS_SM, FS_XL, SP_1, SP_2, SP_4, SP_5},
     widgets::{ButtonKind, button},
@@ -20,13 +20,6 @@ impl Document {
         match self {
             Self::Review => "review",
             Self::Script => "script",
-        }
-    }
-
-    pub(super) fn action(self) -> &'static str {
-        match self {
-            Self::Review => "리뷰 읽기",
-            Self::Script => "대본 보기",
         }
     }
 }
@@ -165,6 +158,15 @@ impl Library {
                     cx.notify();
                 })),
             )
+            .child(self.tab_strip(
+                item,
+                match reader.document {
+                    Document::Review => DetailTab::Review,
+                    Document::Script => DetailTab::Script,
+                },
+                c,
+                cx,
+            ))
             .child(
                 div()
                     .flex()
