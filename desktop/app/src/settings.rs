@@ -1,4 +1,10 @@
-/// Desktop app preferences.
-pub struct Settings;
+use crate::theme::{Mode, Palette};
 
-// slot: Add preferences when settings are implemented.
+/// Desktop app preferences.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Settings {
+    pub palette: Palette,
+    pub mode: Mode,
+}
+
+// slot: Load and save through `papercast-cli config get/set` (pc-xmi.16).
