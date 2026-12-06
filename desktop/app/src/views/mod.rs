@@ -1,4 +1,5 @@
 //! C: main area. One file per destination; each issue fills only its own file.
+mod engines;
 mod library;
 mod prompts;
 mod recommendations;
@@ -32,6 +33,11 @@ impl Views {
             prompts: cx.new(|cx| PromptsView::new(state.clone(), cx)),
             settings: cx.new(|cx| SettingsView::new(state.clone(), cx)),
         }
+    }
+
+    pub fn set_settings_open(&self, open: bool, cx: &mut gpui::App) {
+        let engines = self.settings.read(cx).engines.clone();
+        engines.update(cx, |view, cx| view.set_open(open, cx));
     }
 }
 

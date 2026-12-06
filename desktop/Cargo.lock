@@ -3447,6 +3447,8 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "papercast-audio",
  "papercast-service",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

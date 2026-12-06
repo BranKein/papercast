@@ -1,9 +1,12 @@
-use gpui::{Context, Div, div, prelude::*};
+use std::{cell::Cell, rc::Rc};
+
+use gpui::{Bounds, Context, Div, MouseButton, Pixels, Role, canvas, div, prelude::*, px};
 use papercast_service::cli::Item;
 
-use super::{Document, Library, STAGES, section_heading};
+use super::{Document, Library, STAGES, item_title, section_heading};
 use crate::{
-    theme::{Colors, FS_SM, SP_1, SP_2},
+    areas::mini_player::{Snapshot, format_time},
+    theme::{Colors, FS_SM, R_MD, SP_1, SP_2, SP_3, SP_4},
     widgets::{ButtonKind, button},
 };
 
@@ -44,6 +47,187 @@ pub(super) fn made_info(item: &Item) -> Vec<(String, String)> {
 }
 
 impl Library {
+    pub(super) fn episode_player(&self, item: &Item, c: &Colors, cx: &Context<Self>) -> Div {
+        let section = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(SP_2)
+            .p(SP_4)
+            .border_1()
+            .border_color(c.line)
+            .rounded(R_MD)
+            .child(section_heading("듣기"));
+        let Some(path) = item.files.get("audio").and_then(Option::as_ref) else {
+            return section.child(div().text_color(c.text_2).child("오디오가 아직 없어요"));
+        };
+        let player = self.player.read(cx);
+        let controls = if player.current() == Some(item.id.as_str()) {
+            self.playback_controls(&player.snapshot(), c, cx)
+        } else {
+            let path = self
+                .state
+                .read(cx)
+                .status
+                .as_ref()
+                .map_or_else(|| path.clone(), |status| status.home.join(path));
+            let resume = player.resume_point(&item.id);
+            let mut starts = vec![("episode-play", "재생".to_owned(), ButtonKind::Primary, None)];
+            if let Some(position) = resume {
+                starts[0] = (
+                    "episode-resume",
+                    format!("이어서 듣기 {}", format_time(position)),
+                    ButtonKind::Primary,
+                    Some(position),
+                );
+                starts.push((
+                    "episode-restart",
+                    "처음부터".to_owned(),
+                    ButtonKind::Secondary,
+                    None,
+                ));
+            }
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(SP_2)
+                .children(starts.into_iter().map(|(key, label, kind, start)| {
+                    let id = item.id.clone();
+                    let path = path.clone();
+                    let title = item_title(item).to_owned();
+                    button(key, &label, kind, false, c).on_click(cx.listener(
+                        move |view, _, _, cx| {
+                            view.player.update(cx, |player, cx| {
+                                player.play(id.clone(), path.clone(), title.clone(), start, cx);
+                            });
+                        },
+                    ))
+                }))
+        };
+        section
+            .child(controls)
+            .children(player.error_for(&item.id).map(|error| {
+                div()
+                    .text_size(FS_SM)
+                    .text_color(c.fail_text)
+                    .child(error.to_owned())
+            }))
+    }
+
+    fn playback_controls(&self, snapshot: &Snapshot, c: &Colors, cx: &Context<Self>) -> Div {
+        let time = format!(
+            "{} / {}",
+            format_time(snapshot.position),
+            snapshot
+                .duration
+                .map_or_else(|| "--:--".to_owned(), format_time),
+        );
+        let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let layout_bounds = bounds.clone();
+        let progress = div()
+            .id("episode-progress")
+            .role(Role::Slider)
+            .aria_label("재생 위치")
+            .aria_value(time.clone())
+            .relative()
+            .w_full()
+            .h(SP_4)
+            .flex()
+            .items_center()
+            .child(
+                canvas(
+                    move |bounds, _, _| layout_bounds.set(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(
+                div().w_full().h(px(8.0)).rounded(R_MD).bg(c.line).child(
+                    div()
+                        .h_full()
+                        .rounded(R_MD)
+                        .bg(c.accent)
+                        .w(gpui::relative(snapshot.fraction())),
+                ),
+            )
+            .when(snapshot.duration.is_some(), |bar| {
+                bar.tab_index(0)
+                    .cursor_pointer()
+                    .focus_visible(|style| style.border_b_1().border_color(c.accent))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, event, _, cx| {
+                            view.player
+                                .update(cx, |player, cx| player.click_bar(event, bounds.get(), cx));
+                        }),
+                    )
+                    .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
+                        let forward = match event.keystroke.key.as_str() {
+                            "left" => false,
+                            "right" => true,
+                            _ => return,
+                        };
+                        view.player
+                            .update(cx, |player, cx| player.skip(forward, cx));
+                        cx.stop_propagation();
+                    }))
+            });
+        let toggle = if snapshot.playing {
+            "일시정지"
+        } else {
+            "재생"
+        };
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(SP_3)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(SP_2)
+                    .child(
+                        button("episode-toggle", toggle, ButtonKind::Primary, false, c).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.player.update(cx, |player, cx| player.toggle(cx));
+                            }),
+                        ),
+                    )
+                    .children(
+                        [
+                            ("episode-back", "15초 뒤로", false),
+                            ("episode-forward", "30초 앞으로", true),
+                        ]
+                        .map(|(id, label, forward)| {
+                            button(id, label, ButtonKind::Secondary, false, c).on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.player
+                                        .update(cx, |player, cx| player.skip(forward, cx));
+                                }),
+                            )
+                        }),
+                    )
+                    .child(
+                        button(
+                            "episode-speed",
+                            &format!("{}×", snapshot.speed),
+                            ButtonKind::Secondary,
+                            false,
+                            c,
+                        )
+                        .aria_label(format!("배속 바꾸기, 현재 {}배", snapshot.speed))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.player.update(cx, |player, cx| player.cycle_speed(cx));
+                        })),
+                    ),
+            )
+            .child(progress)
+            .child(div().text_size(FS_SM).text_color(c.text_2).child(time))
+    }
+
     pub(super) fn tab_strip(
         &self,
         item: &Item,

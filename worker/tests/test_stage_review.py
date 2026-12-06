@@ -160,6 +160,34 @@ def test_run_tries_fallback_once_after_two_invalid_reviews(
         assert output.read_text(encoding="utf-8") == VALID
 
 
+def test_fake_engine_fails_validation_without_calling_real_fallback(home, paper):
+    item, directory = paper
+    engine = FakeEngine({"review": BAD})
+    config = Config()
+    config.engines["review"] = EngineConfig("fake", "claude")
+
+    def get_engine(name):
+        assert name == "fake", f"Unexpected real engine: {name}"
+        return engine
+
+    outcome = review.run(
+        item,
+        home,
+        config,
+        installed=lambda _: pytest.fail("Unexpected install check"),
+        read_usage=lambda _: pytest.fail("Unexpected usage check"),
+        get_engine=get_engine,
+        workdir_timeout_s=30,
+    )
+
+    assert outcome.state == "failed"
+    assert outcome.error == "check_failed:" + ",".join(review.check(BAD))
+    assert outcome.engine == "fake"
+    assert outcome.fallback_used is False
+    assert len(engine.calls) == 2
+    assert not (directory / "review.md").exists()
+
+
 def test_run_does_not_retry_unavailable_primary_after_initial_fallback(home, paper):
     item, _ = paper
     fallback = FakeEngine({"review": BAD})

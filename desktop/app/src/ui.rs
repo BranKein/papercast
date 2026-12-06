@@ -91,6 +91,9 @@ impl Shell {
     }
 
     fn go_to(&mut self, route: Route, cx: &mut Context<Self>) {
+        if (self.route == Route::Settings) != (route == Route::Settings) {
+            self.views.set_settings_open(route == Route::Settings, cx);
+        }
         self.route = route;
         cx.notify();
     }

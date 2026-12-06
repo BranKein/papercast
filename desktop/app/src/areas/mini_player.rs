@@ -1,5 +1,10 @@
 //! E: mini player. Hidden until something has been played.
-use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    path::PathBuf,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     Bounds, Context, Entity, FontWeight, Global, InteractiveElement, IntoElement, MouseButton,
@@ -10,22 +15,43 @@ use papercast_audio::Player;
 
 use crate::{
     layout::MINI_PLAYER_H,
+    playback::{PlaybackStore, SPEEDS, store_path},
     theme::{Colors, FS_SM, FS_XS, R_MD, SP_2, SP_3, SP_4, Theme},
 };
 
-const SPEEDS: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
 const BACK: Duration = Duration::from_secs(15);
 const FORWARD: Duration = Duration::from_secs(30);
 const TICK: Duration = Duration::from_millis(400);
+const SAVE_INTERVAL: Duration = Duration::from_secs(5);
+const RESUME_MARGIN: Duration = Duration::from_secs(5);
+const SAVE_ERROR: &str = "재생 기록을 저장하지 못했어요";
 
 /// Lets other views start playback without owning the player.
 pub struct Handle(pub Entity<MiniPlayer>);
 impl Global for Handle {}
 
+pub struct Snapshot {
+    pub playing: bool,
+    pub position: Duration,
+    pub duration: Option<Duration>,
+    pub speed: f32,
+}
+
+impl Snapshot {
+    pub fn fraction(&self) -> f32 {
+        self.duration
+            .filter(|duration| !duration.is_zero())
+            .map_or(0.0, |duration| {
+                (self.position.as_secs_f32() / duration.as_secs_f32()).min(1.0)
+            })
+    }
+}
+
 pub struct MiniPlayer {
     player: Option<Player>,
+    item: Option<String>,
     title: String,
-    speed: f32,
+    store: PlaybackStore,
     playing: bool,
     error: Option<String>,
     /// Alive only while playing, so a paused player runs no timer.
@@ -37,8 +63,9 @@ impl MiniPlayer {
     pub fn new() -> Self {
         Self {
             player: None,
+            item: None,
             title: String::new(),
-            speed: 1.0,
+            store: PlaybackStore::load(store_path()),
             playing: false,
             error: None,
             ticker: None,
@@ -50,18 +77,62 @@ impl MiniPlayer {
         self.player.is_some() || self.error.is_some()
     }
 
+    pub fn current(&self) -> Option<&str> {
+        self.player.as_ref()?;
+        self.item.as_deref()
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            playing: self.playing,
+            position: self
+                .player
+                .as_ref()
+                .map_or(Duration::ZERO, Player::position),
+            duration: self.player.as_ref().and_then(Player::duration),
+            speed: self.store.speed,
+        }
+    }
+
+    pub fn resume_point(&self, id: &str) -> Option<Duration> {
+        resume_point(self.store.position(id))
+    }
+
+    pub fn error_for(&self, id: &str) -> Option<&str> {
+        self.error
+            .as_deref()
+            .filter(|_| self.item.as_deref() == Some(id))
+    }
+
     /// Opens `path` and starts playing it.
-    pub fn play(&mut self, path: PathBuf, title: String, cx: &mut Context<Self>) {
+    pub fn play(
+        &mut self,
+        item_id: String,
+        path: PathBuf,
+        title: String,
+        start: Option<Duration>,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = None;
+        self.set_playing(false, cx);
+        self.item = Some(item_id);
         self.title = title;
-        self.stop_ticker();
-        self.playing = false;
-        match Player::open(&path) {
-            Ok(player) => {
-                // A new episode starts at normal speed.
-                self.speed = 1.0;
+        match Player::open(&path).and_then(|player| {
+            player.set_speed(self.store.speed)?;
+            Ok(player)
+        }) {
+            Ok(mut player) => {
+                if let Some(position) = start
+                    && let Err(error) = player.seek(position)
+                {
+                    self.error = Some(format!("이동할 수 없어요: {error}"));
+                }
                 self.player = Some(player);
-                self.error = None;
-                self.set_playing(true, cx);
+                if !self.at_end() {
+                    self.set_playing(true, cx);
+                } else {
+                    self.record_position();
+                }
             }
             Err(error) => {
                 self.player = None;
@@ -73,6 +144,9 @@ impl MiniPlayer {
 
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         if self.player.is_some() {
+            if !self.playing && self.at_end() && !self.seek_to(Duration::ZERO, cx) {
+                return;
+            }
             self.set_playing(!self.playing, cx);
             cx.notify();
         }
@@ -84,17 +158,15 @@ impl MiniPlayer {
         if playing {
             player.play();
             self.ticker = Some(cx.spawn(async move |this, cx| {
+                let mut last_saved = Instant::now();
                 loop {
                     cx.background_executor().timer(TICK).await;
                     let alive = this.update(cx, |this, cx| {
-                        // Reaching the end of the file stops playback.
-                        if this
-                            .player
-                            .as_ref()
-                            .is_some_and(|p| p.duration().is_some_and(|d| p.position() >= d))
-                        {
-                            this.playing = false;
-                            this.ticker = None;
+                        if this.at_end() {
+                            this.set_playing(false, cx);
+                        } else if save_due(last_saved.elapsed()) {
+                            this.record_position();
+                            last_saved = Instant::now();
                         }
                         cx.notify();
                         this.playing
@@ -106,28 +178,58 @@ impl MiniPlayer {
             }));
         } else {
             player.pause();
-            self.stop_ticker();
+            self.ticker = None;
+            self.record_position();
         }
     }
 
-    fn stop_ticker(&mut self) {
-        self.ticker = None;
+    fn at_end(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|p| p.duration().is_some_and(|d| p.position() >= d))
     }
 
-    fn seek_to(&mut self, position: Duration, cx: &mut Context<Self>) {
-        let Some(player) = &mut self.player else {
+    fn record_position(&mut self) {
+        let (Some(id), Some(player)) = (&self.item, &self.player) else {
             return;
+        };
+        let position = player.position();
+        if near_end(position, player.duration()) {
+            self.store.clear_position(id);
+        } else {
+            self.store.set_position(id, position);
+        }
+        self.save_store();
+    }
+
+    fn save_store(&mut self) {
+        if self.store.save().is_err() {
+            self.error = Some(SAVE_ERROR.to_owned());
+        } else if self.error.as_deref() == Some(SAVE_ERROR) {
+            self.error = None;
+        }
+    }
+
+    fn seek_to(&mut self, position: Duration, cx: &mut Context<Self>) -> bool {
+        let Some(player) = &mut self.player else {
+            return false;
         };
         if let Err(error) = player.seek(position) {
             self.error = Some(format!("이동할 수 없어요: {error}"));
-        } else {
-            self.error = None;
+            cx.notify();
+            return false;
         }
-        // Seeking to the end leaves the sink empty; make sure the UI shows "stopped".
+        self.error = None;
+        if self.at_end() {
+            self.set_playing(false, cx);
+        } else if !self.playing {
+            self.record_position();
+        }
         cx.notify();
+        true
     }
 
-    fn skip(&mut self, forward: bool, cx: &mut Context<Self>) {
+    pub fn skip(&mut self, forward: bool, cx: &mut Context<Self>) {
         let Some(player) = &self.player else { return };
         let target = if forward {
             skip_forward(player.position(), player.duration())
@@ -137,21 +239,29 @@ impl MiniPlayer {
         self.seek_to(target, cx);
     }
 
-    fn cycle_speed(&mut self, cx: &mut Context<Self>) {
+    pub fn cycle_speed(&mut self, cx: &mut Context<Self>) {
         let Some(player) = &self.player else { return };
-        let next = next_speed(self.speed);
+        let next = next_speed(self.store.speed);
         match player.set_speed(next) {
-            Ok(()) => self.speed = next,
+            Ok(()) => {
+                self.store.speed = next;
+                self.error = None;
+                self.save_store();
+            }
             Err(error) => self.error = Some(format!("배속을 바꿀 수 없어요: {error}")),
         }
         cx.notify();
     }
 
-    fn click_bar(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+    pub fn click_bar(
+        &mut self,
+        event: &MouseDownEvent,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(duration) = self.player.as_ref().and_then(Player::duration) else {
             return;
         };
-        let bounds = self.bar.get();
         let width = f32::from(bounds.size.width);
         if width <= 0.0 {
             return;
@@ -191,15 +301,15 @@ fn icon_button(
 impl Render for MiniPlayer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.global::<Theme>().colors();
-        let (position, duration) = self
-            .player
-            .as_ref()
-            .map_or((Duration::ZERO, None), |p| (p.position(), p.duration()));
-        let fraction = duration
-            .filter(|d| !d.is_zero())
-            .map_or(0.0, |d| (position.as_secs_f32() / d.as_secs_f32()).min(1.0));
+        let snapshot = self.snapshot();
+        let fraction = snapshot.fraction();
+        let Snapshot {
+            playing,
+            position,
+            duration,
+            speed,
+        } = snapshot;
         let bar = self.bar.clone();
-        let playing = self.playing;
 
         div()
             .flex()
@@ -272,7 +382,7 @@ impl Render for MiniPlayer {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, event, _, cx| this.click_bar(event, cx)),
+                        cx.listener(|this, event, _, cx| this.click_bar(event, this.bar.get(), cx)),
                     ),
             )
             .child(
@@ -284,7 +394,7 @@ impl Render for MiniPlayer {
             )
             .child(
                 icon_button("mini-speed", "배속 바꾸기", "", c)
-                    .child(format!("{}×", self.speed))
+                    .child(format!("{speed}×"))
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_speed(cx))),
             )
             .children(self.error.clone().map(|error| {
@@ -301,9 +411,21 @@ impl Render for MiniPlayer {
     }
 }
 
-fn format_time(time: Duration) -> String {
+pub fn format_time(time: Duration) -> String {
     let secs = time.as_secs();
     format!("{:02}:{:02}", secs / 60, secs % 60)
+}
+
+fn save_due(elapsed: Duration) -> bool {
+    elapsed >= SAVE_INTERVAL
+}
+
+fn near_end(position: Duration, duration: Option<Duration>) -> bool {
+    duration.is_some_and(|duration| duration.saturating_sub(position) < RESUME_MARGIN)
+}
+
+fn resume_point(position: Option<Duration>) -> Option<Duration> {
+    position.filter(|&position| position >= RESUME_MARGIN)
 }
 
 fn skip_back(position: Duration) -> Duration {
@@ -353,5 +475,19 @@ mod tests {
         assert_eq!(next_speed(2.0), 0.75);
         assert_eq!(next_speed(0.75), 1.0);
         assert_eq!(next_speed(0.9), 1.0);
+    }
+
+    #[test]
+    fn playback_history_has_five_second_boundaries() {
+        let just_under_five = Duration::from_millis(4_999);
+        assert!(!save_due(just_under_five));
+        assert!(save_due(s(5)));
+        assert!(!near_end(s(55), Some(s(60))));
+        assert!(near_end(s(60) - just_under_five, Some(s(60))));
+        assert!(near_end(s(60), Some(s(60))));
+        assert!(!near_end(s(60), None));
+        assert_eq!(resume_point(None), None);
+        assert_eq!(resume_point(Some(just_under_five)), None);
+        assert_eq!(resume_point(Some(s(5))), Some(s(5)));
     }
 }
