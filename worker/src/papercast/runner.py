@@ -19,6 +19,7 @@ from papercast.stages import StageOutcome, audio, review, script
 
 _TEXT_STAGES = {"review": review, "script": script}
 _RUNNABLE_STATES = {"pending", "running", "waiting_quota"}
+LONG_EPISODE_S = 1800
 
 
 @dataclass
@@ -72,7 +73,7 @@ def _render_audio(
         except FileNotFoundError:
             return StageOutcome("failed", error="script_missing")
         fingerprint = sha256(script_bytes + backend.encode()).hexdigest()[:16]
-        audio.render(
+        result = audio.render(
             json.loads(script_bytes),
             directory / "episode.m4a",
             backend=backend,
@@ -88,7 +89,8 @@ def _render_audio(
         return _audio_failed(item_id, "audio_error")
     except (ValueError, TypeError, KeyError, OSError, subprocess.CalledProcessError):
         return _audio_failed(item_id, "audio_error")
-    return StageOutcome("done")
+    warnings = ("episode_long",) if result.duration_s > LONG_EPISODE_S else ()
+    return StageOutcome("done", warnings=warnings)
 
 
 def _audio_failed(item_id: str, code: str) -> StageOutcome:
@@ -137,6 +139,8 @@ def execute(
             return fetched
         if stage == "audio":
             outcome = _render_audio(home, item_id, config.audio.backend, emitter)
+            for code in outcome.warnings:
+                emitter.emit(events.WARNING, item=item_id, code=code, message=code)
             queue.set_stage_result(
                 connection, item_id, stage, state=outcome.state, error=outcome.error
             )
