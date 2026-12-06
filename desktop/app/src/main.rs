@@ -8,6 +8,7 @@ mod run;
 mod sample;
 mod settings;
 mod state;
+mod text_area;
 mod theme;
 mod ui;
 mod views;
