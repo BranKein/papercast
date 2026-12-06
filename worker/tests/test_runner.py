@@ -1,0 +1,436 @@
+import json
+import subprocess
+from contextlib import closing
+from hashlib import sha256
+from io import StringIO
+
+import pytest
+from test_fetcher import PDF, TEXT, fake_poppler
+from test_stage_review import BAD, LOW, RESET, VALID
+from test_stage_script import EDITOR, WRITER, draft, encode, stages
+
+from papercast import db, events, fetcher, paths, queue, runner
+from papercast.config import AudioConfig, Config, EngineConfig
+from papercast.engines.fake import FakeEngine
+from papercast.stages import audio
+
+
+@pytest.fixture
+def connection(home):
+    with closing(db.connect(paths.db_path(home))) as connection:
+        yield connection
+
+
+@pytest.fixture
+def config():
+    return Config(
+        engines=dict.fromkeys(Config().engines, EngineConfig("fake", "fake", "test")),
+        audio=AudioConfig(backend="fake"),
+    )
+
+
+@pytest.fixture
+def engine():
+    answer = encode(draft())
+    return FakeEngine({"review": VALID, WRITER: answer, EDITOR: answer})
+
+
+def add(connection, home, ref, *, target="review", tier=1):
+    item, _ = queue.add(connection, home, ref, target=target, tier=tier, note=None)
+    return item["id"]
+
+
+def local(connection, home, name="", *, target="review", with_text=True):
+    pdf = home / f"paper-{name}.pdf"
+    pdf.write_bytes(PDF + name.encode())
+    item = add(connection, home, str(pdf), target=target)
+    if with_text:
+        (paths.library_dir(home) / item / "paper.txt").write_text(
+            TEXT, encoding="utf-8"
+        )
+    return item
+
+
+def run(connection, home, config, engine, *items, **kwargs):
+    stream = StringIO()
+    options = {
+        "installed": lambda _: True,
+        "read_usage": lambda _: None,
+        "get_engine": lambda _: engine,
+        "sleep": lambda _: pytest.fail("Unexpected retry"),
+        **kwargs,
+    }
+    result = runner.execute(
+        connection,
+        home,
+        config,
+        items,
+        emitter=events.Emitter(stream, "run"),
+        **options,
+    )
+    return result, [json.loads(line) for line in stream.getvalue().splitlines()]
+
+
+def stage_results(connection, item):
+    return json.loads(queue.get_row(connection, item)["stages"])
+
+
+def test_local_pdf_runs_remaining_stages_and_emits_events(
+    connection, home, config, engine, monkeypatch
+):
+    item = local(connection, home, target="audio", with_text=False)
+    directory = paths.library_dir(home) / item
+    extract = fetcher.extract_text
+    monkeypatch.setattr(
+        fetcher,
+        "extract_text",
+        lambda item, home: extract(item, home, run=fake_poppler(pages=1)),
+    )
+    render = audio.render
+
+    def convert(wav, m4a):
+        assert wav.stat().st_size > 44
+        m4a.write_bytes(b"converted")
+
+    # render's default converter was bound at definition time.
+    monkeypatch.setattr(
+        audio,
+        "render",
+        lambda *args, **kwargs: render(*args, **kwargs, convert=convert),
+    )
+
+    result, emitted = run(connection, home, config, engine, item)
+
+    assert result == runner.RunResult(
+        0,
+        {"items_started": 1, "stages_done": 3, "stages_failed": 0, "stopped": None},
+        [
+            {
+                "item": item,
+                "stages_done": ["review", "script", "audio"],
+                "status": "ready",
+            }
+        ],
+        None,
+    )
+    assert stages(engine) == ["review", WRITER, EDITOR]
+    assert {stage["state"] for stage in stage_results(connection, item).values()} == {
+        "done"
+    }
+    assert (directory / "paper.txt").read_text(encoding="utf-8") == TEXT
+    assert (directory / "episode.m4a").read_bytes() == b"converted"
+    fingerprint = sha256(
+        (directory / "script.json").read_bytes() + b"fake"
+    ).hexdigest()[:16]
+    assert (directory / "audio_cache" / fingerprint / "000.wav").is_file()
+    assert paths.voices_dir(home) == home / "voices"
+
+    assert all(event["v"] == 1 and event["run_id"] == "run" for event in emitted)
+    assert all(event["ts"].endswith("Z") and event["item"] == item for event in emitted)
+    payloads = [
+        {k: v for k, v in event.items() if k not in {"v", "ts", "run_id", "item"}}
+        for event in emitted
+    ]
+    progress = [event["pct"] for event in payloads if "pct" in event]
+    assert progress and progress[-1] <= 100
+    assert all(later - earlier >= 5 for earlier, later in zip([0, *progress], progress))
+    main = [event for event in payloads if "pct" not in event]
+    assert main[0] == {"event": "item", "state": "started"}
+    assert main[-1] == {"event": "item", "state": "finished", "status": "ready"}
+    for start, end, stage in zip(
+        main[1:-1:2], main[2:-1:2], ("review", "script", "audio"), strict=True
+    ):
+        assert start == {"event": "stage", "stage": stage, "state": "running"}
+        assert end.pop("elapsed_s") >= 0
+        assert end == {
+            "event": "stage",
+            "stage": stage,
+            "state": "done",
+            "engine": None if stage == "audio" else "fake",
+            "model": None if stage == "audio" else "test",
+            "fallback_used": False,
+        }
+
+
+def test_until_overrides_target_and_skips_done_stages(connection, home, config, engine):
+    item = local(connection, home)
+    result, emitted = run(connection, home, config, engine, item, until="fetch")
+    assert result.items == [{"item": item, "stages_done": [], "status": "in_progress"}]
+    assert not engine.calls
+    assert [event["event"] for event in emitted] == ["item", "item"]
+
+    queue.set_stage_result(connection, item, "review", state="running")
+    run(connection, home, config, engine, item)
+    result, emitted = run(connection, home, config, engine, item, until="script")
+    assert stages(engine) == ["review", WRITER, EDITOR]
+    assert result.items == [
+        {"item": item, "stages_done": ["script"], "status": "ready"}
+    ]
+    assert {event["stage"] for event in emitted if event["event"] == "stage"} == {
+        "script"
+    }
+    assert queue.get_row(connection, item)["target"] == "review"
+    assert stage_results(connection, item)["audio"]["state"] == "pending"
+    with pytest.raises(ValueError, match="Invalid pipeline stage"):
+        run(connection, home, config, engine, until="")
+
+
+def test_quota_blocks_only_the_stage_and_emits_first_stop(
+    connection, home, config, engine
+):
+    failed = local(connection, home, "failed", target="audio")
+    blocked = local(connection, home, "blocked", target="script")
+    still_pending = local(connection, home, "pending", target="script")
+    ready_for_script = local(connection, home, "script", target="script")
+    other_blocked = local(connection, home, "other", target="script")
+    for item in (failed, ready_for_script, other_blocked):
+        queue.set_stage_result(connection, item, "review", state="done")
+        (paths.library_dir(home) / item / "review.md").write_text(
+            VALID, encoding="utf-8"
+        )
+    queue.set_stage_result(connection, failed, "script", state="done")
+    config.engines["review"] = EngineConfig("claude", "")
+    config.engines[WRITER] = EngineConfig("codex", "")
+    usage = iter([LOW, None, LOW])
+
+    result, emitted = run(
+        connection,
+        home,
+        config,
+        engine,
+        failed,
+        blocked,
+        still_pending,
+        ready_for_script,
+        other_blocked,
+        read_usage=lambda _: next(usage),
+    )
+
+    assert result.exit_code == 5
+    assert result.summary["stages_failed"] == 1
+    assert (
+        result.summary["stopped"]
+        == result.stopped
+        == {
+            "reason": "usage_low",
+            "engine": "claude",
+            "remaining_pct": None,
+            "threshold_pct": 15,
+            "resets_at": RESET,
+        }
+    )
+    quota_events = [event for event in emitted if event["event"] == "stopped"]
+    assert len(quota_events) == 1
+    assert {key: quota_events[0][key] for key in result.stopped} == result.stopped
+    assert stages(engine) == [WRITER, EDITOR]
+    assert stage_results(connection, blocked)["review"]["state"] == "waiting_quota"
+    assert stage_results(connection, still_pending)["review"]["state"] == "pending"
+    assert stage_results(connection, ready_for_script)["script"]["state"] == "done"
+    assert (
+        stage_results(connection, other_blocked)["script"]["state"] == "waiting_quota"
+    )
+    assert stage_results(connection, failed)["audio"]["error"] == "script_missing"
+    warnings = [event for event in emitted if event["event"] == "warning"]
+    assert [(e["code"], e["message"], e["item"]) for e in warnings] == [
+        ("usage_unknown", "usage_unknown", ready_for_script)
+    ]
+
+
+@pytest.mark.parametrize("kind", ["timeout", "error"])
+def test_engine_errors_retry_twice(connection, home, config, kind):
+    item = local(connection, home)
+    engine = FakeEngine(kind=kind)
+    delays = []
+
+    result, emitted = run(connection, home, config, engine, item, sleep=delays.append)
+
+    assert stages(engine) == ["review"] * 3
+    assert delays == [30, 120]
+    assert result.exit_code == result.summary["stages_failed"] == 1
+    assert stage_results(connection, item)["review"]["error"] == kind
+    assert [event["state"] for event in emitted if event["event"] == "stage"] == [
+        "running",
+        "failed",
+    ]
+
+
+def test_validation_failure_has_no_runner_retry(connection, home, config):
+    item = local(connection, home)
+    engine = FakeEngine({"review": BAD})
+    result, emitted = run(connection, home, config, engine, item)
+
+    assert result.exit_code == 1
+    assert stages(engine) == ["review", "review"]
+    assert stage_results(connection, item)["review"]["error"].startswith(
+        "check_failed:"
+    )
+    assert BAD not in json.dumps(emitted)
+
+
+def test_engine_reported_limit_emits_limit_reached(connection, home, config):
+    item = local(connection, home)
+    result, emitted = run(
+        connection, home, config, FakeEngine(kind="limit_reached"), item
+    )
+    assert result.exit_code == 5
+    assert result.stopped["reason"] == "limit_reached"
+    assert {event["reason"] for event in emitted if event["event"] == "stopped"} == {
+        "limit_reached"
+    }
+
+
+def test_stop_before_stage(connection, home, config, engine):
+    item = local(connection, home)
+    result, emitted = run(
+        connection, home, config, engine, item, should_stop=lambda: True
+    )
+    assert result.exit_code == 0
+    assert result.summary["stopped"] == "user"
+    assert stage_results(connection, item)["review"]["state"] == "pending"
+    assert not emitted
+    assert not engine.calls
+
+
+def test_stop_during_backoff_leaves_stage_runnable(connection, home, config):
+    item = local(connection, home)
+    engine = FakeEngine(kind="timeout")
+    delays = []
+
+    result, emitted = run(
+        connection,
+        home,
+        config,
+        engine,
+        item,
+        sleep=delays.append,
+        should_stop=lambda: bool(delays),
+    )
+    assert delays == [30]
+    assert len(engine.calls) == 1
+    assert result.exit_code == result.summary["stages_failed"] == 0
+    assert result.summary["stopped"] == "user"
+    assert stage_results(connection, item)["review"]["state"] == "pending"
+    assert [event["state"] for event in emitted if event["event"] == "stage"] == [
+        "running",
+        "pending",
+    ]
+
+
+def test_stop_while_engine_runs_leaves_stage_pending(connection, home, config):
+    item = local(connection, home)
+    engine = FakeEngine(kind="cancelled")
+
+    result, _ = run(
+        connection,
+        home,
+        config,
+        engine,
+        item,
+        should_stop=lambda: bool(engine.calls),
+    )
+
+    assert len(engine.calls) == 1
+    assert result.exit_code == result.summary["stages_failed"] == 0
+    assert result.summary["stopped"] == "user"
+    assert stage_results(connection, item)["review"]["state"] == "pending"
+
+
+def test_failed_extraction_keeps_fetch_done(
+    connection, home, config, engine, monkeypatch
+):
+    item = local(connection, home, with_text=False)
+    extract = fetcher.extract_text
+    monkeypatch.setattr(
+        fetcher,
+        "extract_text",
+        lambda item, home: extract(item, home, run=fake_poppler(text="", pages=1)),
+    )
+    result, _ = run(connection, home, config, engine, item)
+    assert result.exit_code == 1
+    saved = stage_results(connection, item)
+    assert saved["fetch"]["state"] == "done"
+    assert saved["review"]["state"] == "failed"
+    assert saved["review"]["error"] == "no_text"
+    assert not engine.calls
+
+
+def test_extraction_failure_preserves_existing_text(connection, home):
+    item = local(connection, home)
+    prior = paths.library_dir(home) / item / "paper.txt"
+
+    result = fetcher.extract_text(item, home, run=fake_poppler(text="", pages=1))
+
+    assert result == fetcher.FetchResult("failed", error="no_text")
+    assert prior.read_text(encoding="utf-8") == TEXT
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (ImportError("private TTS import"), "tts_not_installed"),
+        (FileNotFoundError("private voice path"), "audio_error"),
+        (subprocess.CalledProcessError(1, ["private command"]), "audio_error"),
+    ],
+)
+def test_audio_failures_use_safe_codes(
+    connection, home, config, engine, monkeypatch, error, code
+):
+    item = local(connection, home, target="audio")
+    directory = paths.library_dir(home) / item
+    (directory / "script.json").write_text("{}", encoding="utf-8")
+    for stage in ("review", "script"):
+        queue.set_stage_result(connection, item, stage, state="done")
+
+    def fail_render(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(audio, "render", fail_render)
+    result, emitted = run(connection, home, config, engine, item)
+    assert result.exit_code == 1
+    assert stage_results(connection, item)["audio"]["error"] == code
+    assert "private" not in json.dumps(emitted)
+
+
+def test_fetch_needs_pdf_continues_to_next_item(
+    connection, home, config, engine, monkeypatch
+):
+    missing = add(connection, home, "10.1234/closed")
+    next_item = local(connection, home)
+
+    def fetch(item, root):
+        assert root == home
+        assert item["id"] == missing
+        assert item["stages"]["fetch"]["state"] == "running"
+        return fetcher.FetchResult("needs_pdf", error="pdf_required")
+
+    monkeypatch.setattr(fetcher, "fetch", fetch)
+    result, emitted = run(connection, home, config, engine, missing, next_item)
+    assert result.exit_code == 0
+    assert [item["status"] for item in result.items] == ["blocked", "ready"]
+    assert [e["state"] for e in emitted if e.get("stage") == "fetch"] == [
+        "running",
+        "needs_pdf",
+    ]
+
+
+def test_select_items_orders_and_filters_before_limiting(connection, home, config):
+    quota = add(connection, home, "2611.00001", tier=2)
+    queued = add(connection, home, "2611.00002", tier=1)
+    running = add(connection, home, "2611.00003", tier=1)
+    failed = add(connection, home, "2611.00004", tier=0)
+    needs_pdf = add(connection, home, "2611.00005", tier=0)
+    done = local(connection, home)
+    queue.set_stage_result(connection, quota, "review", state="waiting_quota")
+    queue.set_stage_result(connection, running, "review", state="running")
+    queue.set_stage_result(connection, failed, "review", state="failed")
+    queue.set_stage_result(connection, needs_pdf, "fetch", state="needs_pdf")
+    queue.set_stage_result(connection, done, "review", state="done")
+    queue.set_stage_result(connection, queued, "audio", state="failed")
+
+    assert runner.select_items(connection, config, max_items=0) == []
+    assert runner.select_items(connection, config, max_items=2) == [queued, running]
+    assert runner.select_items(connection, config, max_items=20) == [
+        queued,
+        running,
+        quota,
+    ]

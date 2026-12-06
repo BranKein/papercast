@@ -9,22 +9,23 @@
 
 | tier | 의미 | 들어오는 길 |
 |------|------|------------|
-| 0 | 다음 회차에 무조건 | `papercast add --now` |
-| 1 | 내가 넣은 것 | `papercast add <arXiv/DOI/URL/제목>`, `inbox/`에 PDF 넣기 |
+| 0 | 다음 회차에 무조건 | `papercast-cli add --now` |
+| 1 | 내가 넣은 것 | `papercast-cli add <arXiv/DOI/URL/제목>`, `inbox/`에 PDF 넣기 |
 | 2 | 내 연구 관련 추천 | Discoverer S3 |
 | 3 | 그 밖의 추천 | Discoverer S1·S2·S4·S5 |
 
 CLI (MVP)
 ```
-papercast add 2611.01234 [--now] [--target review|script|audio] [--note "왜 읽는지"]
-papercast list [--all]
-papercast move <id> --to 1 | --before <id>
-papercast skip <id> / remove <id>
-papercast rate <id> +1|-1
-papercast target <id> audio   # 목표 단계 바꾸기
-papercast tick [--item <id> --until review|script|audio]   # 한 회차 실행 / 항목 하나 수동 실행
-papercast discover        # 추천 갱신
-papercast status          # 쿼터·최근 실행·실패 요약
+papercast-cli add 2611.01234 [--now] [--target review|script|audio] [--note "왜 읽는지"]
+papercast-cli list [--all]
+papercast-cli move <id> --to 1 | --before <id>
+papercast-cli skip <id> / remove <id>
+papercast-cli rate <id> +1|-1
+papercast-cli target <id> audio   # 목표 단계 바꾸기
+papercast-cli tick                                   # 한 회차 실행 (스케줄)
+papercast-cli run --item <id> --until review|script|audio   # 항목 하나 수동 실행 (계약: ../architecture/cli.md)
+papercast-cli discover        # 추천 갱신
+papercast-cli status          # 쿼터·최근 실행·실패 요약
 ```
 
 ## 2. 실행 주기

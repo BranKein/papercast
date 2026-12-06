@@ -16,7 +16,7 @@
 ### 1단계 — MVP 파이프라인 (1주)
 - 큐(SQLite) + CLI(add/list/move/target/tick/status), **목표 단계, tick에서 남은 단계 이어서, 수동 실행(`--item --until`), 중지**
 - Fetcher(arXiv·OA PDF), Reviewer(**Claude·Codex 엔진 어댑터**, 작업 폴더 읽기 전용 실행), NotebookLMPyBackend, ntfy 알림
-- Claude Desktop 예약 작업으로 6시간마다 `papercast tick`
+- Claude Desktop 예약 작업으로 6시간마다 `papercast-cli tick`
 - 성공 기준: 1주 동안 수동 큐 논문이 사람 손 없이 하루 2편 이상 생성
 
 ### 2단계 — 추천 엔진 (1~2주)

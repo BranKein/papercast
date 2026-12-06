@@ -9,14 +9,14 @@
 |----|--------|------------|------|------|
 | **A. Claude Desktop 예약 작업** | Code 탭 → Scheduled tasks, "Only on this computer" | Claude 세션 하나가 프롬프트대로 전 과정 수행 | 설정 제일 쉬움, 실행 기록이 앱에 세션으로 남음, 놓친 실행(최근 7일) 자동 보충 | **앱이 켜져 있어야** 함, 매 단계를 Claude가 하니 사용량 더 씀, 결과가 매번 조금씩 다를 수 있음 |
 | **B. launchd + `claude -p`** | macOS launchd가 6시간마다 | Claude Code 헤드리스 한 번 | 앱 안 켜도 됨 | 전 과정을 Claude 한 번에 맡기면 A와 같은 단점 |
-| **C. Python 파이프라인 + 필요한 곳만 Claude** ★ | launchd(기본) 또는 A의 예약 작업에서 `papercast tick` 실행 | 큐·다운로드·NotebookLM은 **Python 코드**, 리뷰 쓰기·논문 고르기만 `claude -p` | 결정적이고 재시도·로그가 쉬움, Claude 사용량은 리뷰에만, 트리거를 바꿔도 코드 그대로 | 코드를 좀 더 짜야 함 |
+| **C. Python 파이프라인 + 필요한 곳만 Claude** ★ | launchd(기본) 또는 A의 예약 작업에서 `papercast-cli tick` 실행 | 큐·다운로드·NotebookLM은 **Python 코드**, 리뷰 쓰기·논문 고르기만 `claude -p` | 결정적이고 재시도·로그가 쉬움, Claude 사용량은 리뷰에만, 트리거를 바꿔도 코드 그대로 | 코드를 좀 더 짜야 함 |
 | D. n8n 같은 로컬 워크플로 도구 | 도구 내 크론 | 노드 조합 | 시각적 | 도구 하나 더 운영, 이 규모엔 과함 |
 | **E. 데스크톱 앱 서비스 + C안 코드** ★★ | Papercast 앱의 백그라운드 서비스(메뉴 막대 상주) | C안과 같음, 앱이 일꾼을 자식 프로세스로 | 연결 버튼·진행 상태를 앱에서 바로, 창을 닫아도 돎 | 앱(4단계)이 있어야 함 |
 
 **추천: C안 코드 + E안 트리거.** 2026-12-06 사용자 확정: **Rust는 GUI(데스크톱 앱)에만, 파이프라인·일꾼은 Python.** 2026-12-06부터 **실행 주체는 데스크톱 앱**이에요([runner](runner.md), [ADR 0009](../adr/0009-desktop-app-runs-worker.md)). 앱이 생기기 전(1~3단계)에는:
 - 처음엔 **트리거를 Claude Desktop 예약 작업**으로 두고(설정 쉽고 실행 결과를 앱에서 보기 좋음),
   안정화되면 **launchd**로 옮겨 앱을 꺼 둬도 돌게 해요. 
-- 예약 작업 프롬프트는 거의 `papercast tick 실행하고 결과 요약해 줘` 한 줄이 돼요.
+- 예약 작업 프롬프트는 거의 `papercast-cli tick 실행하고 결과 요약해 줘` 한 줄이 돼요.
 
 공통 주의: Mac이 잠자면 실행이 건너뛰어져요. 
 Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨우기(`pmset repeat wakeorpoweron`)를 함께 써요. 노트북 덮개를 닫으면 잠드니 전원 연결 + 클램쉘 사용 시에만 확실해요.
@@ -93,7 +93,7 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 3. 한 tick에 `items_per_tick`편(기본 1, 제안). 오디오는 하루 편수·NotebookLM 쿼터에 묶여요. 오디오가 쿼터로 막히면 그 항목은 `waiting_quota`로 두고, 같은 tick에서 다음 항목의 리뷰·대본까지는 진행해요(제안).
 4. 단계마다 시작 전에 엔진 남은 사용량을 확인하고, 기준 아래면 폴백하거나 멈춰요([engines](engines.md) 4~5절). 멈춘 이유는 화면에 보여요.
 
-**수동 실행**: 데스크톱 앱에서 항목의 "지금 리뷰 돌리기"(지정 단계까지만) 또는 "지금 목표까지", 전체는 "지금 실행". 명령은 `papercast tick --item <id> --until review`. 다음 스케줄 tick은 이미 된 단계를 건너뛰어요. iPhone은 실행하지 않고 "지금 바로"(tier 0)로 다음 tick 맨 앞에 넣기만 해요.
+**수동 실행**: 데스크톱 앱에서 항목의 "지금 리뷰 돌리기"(지정 단계까지만) 또는 "지금 목표까지", 전체는 "지금 실행". 명령은 `papercast-cli run --item <id> --until review`. 다음 스케줄 tick은 이미 된 단계를 건너뛰어요. iPhone은 실행하지 않고 "지금 바로"(tier 0)로 다음 tick 맨 앞에 넣기만 해요.
 
 ## 4. 기술 스택 (최소한으로)
 

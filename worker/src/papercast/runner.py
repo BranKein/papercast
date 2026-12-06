@@ -1,0 +1,258 @@
+"""Run the remaining pipeline stages for items in the local queue."""
+
+import json
+import subprocess
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from sqlite3 import Connection
+
+from papercast import events, fetcher, paths, queue
+from papercast.config import Config
+from papercast.engines import registry
+from papercast.engines.base import Engine
+from papercast.engines.usage import Usage
+from papercast.stages import StageOutcome, audio, review, script
+
+_TEXT_STAGES = {"review": review, "script": script}
+_RUNNABLE_STATES = {"pending", "running", "waiting_quota"}
+
+
+@dataclass
+class RunResult:
+    exit_code: int
+    summary: dict
+    items: list[dict]
+    stopped: dict | None
+
+
+def select_items(
+    connection: Connection, config: Config, *, max_items: int
+) -> list[str]:
+    """Select still-runnable items in the same order as the queue."""
+    if max_items <= 0:
+        return []
+    selected = []
+    for row in connection.execute(
+        "SELECT id, target, stages FROM items ORDER BY tier, position, id"
+    ):
+        stages = queue._stages(row)
+        states = {
+            stages[stage]["state"]
+            for stage in queue.STAGES[: queue.STAGES.index(row["target"]) + 1]
+        }
+        if states & _RUNNABLE_STATES and not states & {"failed", "needs_pdf"}:
+            selected.append(row["id"])
+            if len(selected) == max_items:
+                break
+    return selected
+
+
+def _render_audio(
+    home: Path, item_id: str, backend: str, emitter: events.Emitter
+) -> StageOutcome:
+    last_pct = 0
+
+    def progress(done: int, total: int) -> None:
+        nonlocal last_pct
+        pct = 100 * done // total
+        if pct - last_pct >= 5:
+            emitter.emit(
+                events.STAGE, item=item_id, stage="audio", state="running", pct=pct
+            )
+            last_pct = pct
+
+    try:
+        directory = queue._writable_item_dir(home, item_id)
+        try:
+            script_bytes = (directory / "script.json").read_bytes()
+        except FileNotFoundError:
+            return StageOutcome("failed", error="script_missing")
+        fingerprint = sha256(script_bytes + backend.encode()).hexdigest()[:16]
+        audio.render(
+            json.loads(script_bytes),
+            directory / "episode.m4a",
+            backend=backend,
+            cache_dir=directory / "audio_cache" / fingerprint,
+            voices_dir=paths.voices_dir(home),
+            progress=progress,
+        )
+    except ImportError:
+        return StageOutcome("failed", error="tts_not_installed")
+    except RuntimeError as error:
+        if isinstance(error.__cause__, ImportError):
+            return StageOutcome("failed", error="tts_not_installed")
+        return StageOutcome("failed", error="audio_error")
+    except (ValueError, TypeError, KeyError, OSError, subprocess.CalledProcessError):
+        return StageOutcome("failed", error="audio_error")
+    return StageOutcome("done")
+
+
+def _extract_if_needed(item: dict, home: Path) -> fetcher.FetchResult | None:
+    if item["files"]["pdf"] is not None:
+        directory = paths.library_dir(home) / item["id"]
+        if not (directory / "paper.txt").is_file():
+            return fetcher.extract_text(item["id"], home)
+    return None
+
+
+def execute(
+    connection: Connection,
+    home: Path,
+    config: Config,
+    item_ids: Iterable[str],
+    *,
+    until: str | None = None,
+    emitter: events.Emitter,
+    installed: Callable[[str], bool],
+    read_usage: Callable[[str], Usage | None],
+    get_engine: Callable[[str], Engine] = registry.get,
+    sleep: Callable[[float], None] = time.sleep,
+    should_stop: Callable[[], bool] = lambda: False,
+    retry_backoff_s: tuple[float, ...] = (30, 120),
+) -> RunResult:
+    if until is not None and until not in queue.STAGES:
+        raise ValueError("Invalid pipeline stage")
+
+    def run_stage(item: dict, stage: str) -> fetcher.FetchResult | StageOutcome | None:
+        item_id = item["id"]
+        if stage == "fetch":
+            fetched = fetcher.fetch(item, home)
+            fetcher.apply(connection, item_id, fetched)
+            return fetched
+        if stage == "audio":
+            outcome = _render_audio(home, item_id, config.audio.backend, emitter)
+            queue.set_stage_result(
+                connection, item_id, stage, state=outcome.state, error=outcome.error
+            )
+            return outcome
+        handler = _TEXT_STAGES[stage]
+        extracted = _extract_if_needed(item, home)
+        if extracted is not None and extracted.state != "done":
+            outcome = StageOutcome("failed", error=extracted.error)
+        else:
+            warned = set()
+            # shortcut: Retry the whole stage, retry individual script passes when the stage API exposes them.
+            for delay in (*retry_backoff_s[:2], None):
+                outcome = handler.run(
+                    item,
+                    home,
+                    config,
+                    installed=installed,
+                    read_usage=read_usage,
+                    get_engine=get_engine,
+                )
+                for code in outcome.warnings:
+                    if code not in warned:
+                        emitter.emit(
+                            events.WARNING, item=item_id, code=code, message=code
+                        )
+                        warned.add(code)
+                if outcome.state == "failed" and should_stop():
+                    return None
+                if (
+                    delay is None
+                    or outcome.state != "failed"
+                    or outcome.error not in ("timeout", "error")
+                ):
+                    break
+                if should_stop():
+                    return None
+                sleep(delay)
+                if should_stop():
+                    return None
+        handler.apply(connection, item_id, outcome)
+        return outcome
+
+    items = []
+    stages_done = stages_failed = 0
+    blocked_stages = set()
+    stopped = None
+    user_stopped = False
+    for item_id in item_ids:
+        if should_stop():
+            user_stopped = True
+            break
+        row = queue.get_row(connection, item_id)
+        target = until if until is not None else row["target"]
+        stages = queue._stages(row)
+        completed = []
+        emitter.emit(events.ITEM, item=item_id, state="started")
+        for stage in queue.STAGES[: queue.STAGES.index(target) + 1]:
+            state = stages[stage]["state"]
+            if state == "done":
+                continue
+            if stage in blocked_stages or state not in _RUNNABLE_STATES:
+                break
+            if should_stop():
+                user_stopped = True
+                break
+
+            started = time.monotonic()
+            queue.set_stage_result(connection, item_id, stage, state="running")
+            emitter.emit(events.STAGE, item=item_id, stage=stage, state="running")
+            item = queue.item_json(home, queue.get_row(connection, item_id))
+            outcome = run_stage(item, stage)
+            if outcome is None:
+                user_stopped = True
+                state = "pending"
+                queue.set_stage_result(connection, item_id, stage, state=state)
+            else:
+                state = outcome.state
+            engine_outcome = outcome if isinstance(outcome, StageOutcome) else None
+            emitter.emit(
+                events.STAGE,
+                item=item_id,
+                stage=stage,
+                state=state,
+                engine=engine_outcome.engine if engine_outcome else None,
+                model=engine_outcome.model if engine_outcome else None,
+                fallback_used=engine_outcome.fallback_used if engine_outcome else False,
+                elapsed_s=time.monotonic() - started,
+            )
+            if state == "done":
+                stages_done += 1
+                completed.append(stage)
+                continue
+            if state == "failed":
+                stages_failed += 1
+            if engine_outcome is not None and state == "waiting_quota":
+                blocked_stages.add(stage)
+                if stopped is None:
+                    engine = engine_outcome.engine
+                    stopped = {
+                        "reason": engine_outcome.error,
+                        "engine": engine,
+                        "remaining_pct": None,
+                        "threshold_pct": getattr(
+                            config.engine_limits, f"{engine}_min_remaining_pct", None
+                        ),
+                        "resets_at": engine_outcome.resets_at,
+                    }
+                    emitter.emit(events.STOPPED, **stopped)
+            break
+        row = queue.get_row(connection, item_id)
+        status = queue.item_status(row["target"], queue._stages(row))
+        items.append({"item": item_id, "stages_done": completed, "status": status})
+        emitter.emit(events.ITEM, item=item_id, state="finished", status=status)
+        if user_stopped:
+            break
+
+    user_stopped = user_stopped or should_stop()
+    return RunResult(
+        exit_code=0
+        if user_stopped
+        else 5
+        if stopped is not None
+        else int(stages_failed > 0),
+        summary={
+            "items_started": len(items),
+            "stages_done": stages_done,
+            "stages_failed": stages_failed,
+            "stopped": "user" if user_stopped else stopped,
+        },
+        items=items,
+        stopped=stopped,
+    )

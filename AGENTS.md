@@ -23,7 +23,7 @@ docs/ops/               스케줄링, 워치독, 배포
 docs/adr/               결정 하나에 파일 하나 (NNNN-제목.md)
 docs/dev/               개발 도구 추천
 poc/                    오디오 POC (POC팀 담당, 다른 팀은 건드리지 않음)
-worker/   (예정)        Mac 일꾼 — Python 3.12 + uv
+worker/                 Mac 일꾼 — Python 3.12 + uv (큐·CLI·엔진 어댑터·fetch·리뷰·오디오 구현 중, 계약은 docs/architecture/cli.md)
 backend/  (예정)        Lambda — Python, 인프라는 vibe-infra(Terraform)
 desktop/  (예정)        PC 앱 — Rust + GPUI
 mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometeku 구조)

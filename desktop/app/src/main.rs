@@ -1,0 +1,29 @@
+mod menu_bar;
+mod settings;
+mod state;
+mod ui;
+
+use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use ui::Shell;
+
+fn main() {
+    gpui_platform::application().run(|cx: &mut App| {
+        menu_bar::install();
+        // slot: Keep the app running after the last window closes.
+        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(800.0), px(480.0))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Papercast".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            |_, cx| cx.new(|_| Shell::new(settings::Settings, state::AppState)),
+        )
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}
