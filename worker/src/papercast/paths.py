@@ -20,6 +20,10 @@ def library_dir(root: Path) -> Path:
     return root / "library"
 
 
+def voices_dir(root: Path) -> Path:
+    return root / "voices"
+
+
 def jobs_dir(root: Path) -> Path:
     return root / "jobs"
 
