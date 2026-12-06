@@ -1,4 +1,4 @@
-//! Fixed sample data for the recommendation (D2) and prompt (D8) screens.
+//! Fixed sample data for the recommendation (D2), prompt (D8) and settings (D9) screens.
 //! The real sources (recommendation backend, prompt version store) are not decided yet
 //! (user decision 2026-12-06), so screens only talk to these traits.
 
@@ -270,5 +270,98 @@ impl PromptSource for SampleSource {
             ],
             _ => Vec::new(),
         }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Device {
+    pub name: String,
+    pub kind: String,
+    pub is_this_mac: bool,
+    pub last_connected: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct SecurityEvent {
+    pub action: String,
+    pub time: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Account {
+    pub email: String,
+    pub tier: String,
+    pub audio_today: u32,
+    pub audio_limit: u32,
+    pub storage_used_mb: u64,
+    pub storage_limit_mb: u64,
+}
+
+pub trait AccountSource {
+    fn devices(&self) -> Vec<Device>;
+    fn security_log(&self) -> Vec<SecurityEvent>;
+    fn account(&self) -> Account;
+    fn rss_url(&self) -> String;
+}
+
+impl AccountSource for SampleSource {
+    fn devices(&self) -> Vec<Device> {
+        [
+            ("작업용 Mac", "Mac", true, "오늘 09:12"),
+            ("내 iPhone", "iPhone", false, "오늘 08:40"),
+            ("집 Mac", "Mac", false, "어제 21:05"),
+        ]
+        .map(|(name, kind, is_this_mac, last_connected)| Device {
+            name: name.into(),
+            kind: kind.into(),
+            is_this_mac,
+            last_connected: last_connected.into(),
+        })
+        .into()
+    }
+
+    fn security_log(&self) -> Vec<SecurityEvent> {
+        [
+            ("새 기기 등록 · 내 iPhone", "오늘 08:40"),
+            ("RSS 주소 새로 만듦", "어제 20:30"),
+            ("새 기기 등록 · 집 Mac", "12월 4일 19:10"),
+        ]
+        .map(|(action, time)| SecurityEvent {
+            action: action.into(),
+            time: time.into(),
+        })
+        .into()
+    }
+
+    fn account(&self) -> Account {
+        Account {
+            email: "reader@example.invalid".into(),
+            tier: "기본".into(),
+            audio_today: 1,
+            audio_limit: 2,
+            storage_used_mb: 380,
+            storage_limit_mb: 1000,
+        }
+    }
+
+    fn rss_url(&self) -> String {
+        "https://example.invalid/rss/sample-feed".into()
+    }
+}
+
+#[cfg(test)]
+mod account_tests {
+    use super::*;
+
+    #[test]
+    fn exactly_one_device_is_this_mac() {
+        assert_eq!(
+            SampleSource
+                .devices()
+                .iter()
+                .filter(|d| d.is_this_mac)
+                .count(),
+            1
+        );
     }
 }
