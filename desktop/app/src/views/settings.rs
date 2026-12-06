@@ -1,3 +1,6 @@
+mod account;
+mod security;
+
 use gpui::{
     Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
     StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::*,
@@ -10,7 +13,18 @@ use crate::{
         Colors, FONT_UI, FS_2XL, FS_LG, FS_SM, FS_XS, Mode, Palette, R_LG, R_MD, SP_1, SP_2, SP_3,
         SP_4, SP_5, Theme,
     },
+    widgets::{ButtonKind, button},
 };
+
+use super::{
+    recommendations::sample_badge,
+    samples::SampleSource,
+    welcome::{self, Welcome},
+};
+
+const SCROLL_ID: &str = "settings-scroll";
+const WELCOME_OPEN_ID: &str = "settings-welcome-open";
+const WELCOME_CLOSE_ID: &str = "settings-welcome-close";
 
 const PALETTES: [Palette; 3] = [Palette::Ink, Palette::Metro, Palette::Celadon];
 const MODES: [Mode; 3] = [Mode::Light, Mode::Dark, Mode::System];
@@ -31,9 +45,10 @@ fn mode_label(mode: Mode) -> &'static str {
     }
 }
 
-/// Settings screen: appearance (palette and light/dark mode).
+/// Settings screen: appearance and sample device/account information.
 pub struct SettingsView {
     state: Entity<AppState>,
+    welcome: Option<Entity<Welcome>>,
     _observer: Subscription,
 }
 
@@ -42,6 +57,7 @@ impl SettingsView {
         let observer = cx.observe(&state, |_, _, cx| cx.notify());
         Self {
             state,
+            welcome: None,
             _observer: observer,
         }
     }
@@ -161,6 +177,33 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = cx.global::<Theme>().colors();
+        if let Some(welcome) = &self.welcome {
+            return div().id(SCROLL_ID).size_full().overflow_y_scroll().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(SP_4)
+                    .p(SP_5)
+                    .font_family(FONT_UI)
+                    .text_color(ui.text)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(SP_3)
+                            .child(
+                                button(WELCOME_CLOSE_ID, "닫기", ButtonKind::Secondary, false, ui)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.welcome = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(sample_badge(ui)),
+                    )
+                    .child(welcome.clone()),
+            );
+        }
         let (current, error) = {
             let state = self.state.read(cx);
             (state.settings, state.error.clone())
@@ -172,48 +215,73 @@ impl Render for SettingsView {
         });
         let modes = MODES.map(|mode| self.mode_button(mode, current, ui, cx));
 
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .gap(SP_4)
-            .p(SP_5)
-            .font_family(FONT_UI)
-            .text_color(ui.text)
-            .child(div().text_size(FS_2XL).child("설정"))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(SP_3)
-                    .child(
-                        div()
-                            .text_size(FS_LG)
-                            .font_weight(FontWeight::MEDIUM)
-                            .child("화면 모양"),
-                    )
-                    .child(
-                        div()
-                            .text_size(FS_SM)
-                            .text_color(ui.text_2)
-                            .child("색 세트"),
-                    )
-                    .child(div().flex().flex_wrap().gap(SP_3).children(cards))
-                    .child(div().text_size(FS_SM).text_color(ui.text_2).child("밝기"))
-                    .child(div().flex().gap(SP_2).children(modes))
-                    .children(error.map(|message| {
-                        div()
-                            .text_size(FS_SM)
-                            .text_color(ui.fail_text)
-                            .child(format!("저장하지 못했어요: {message}"))
-                    })),
-            )
+        div().id(SCROLL_ID).size_full().overflow_y_scroll().child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(SP_4)
+                .p(SP_5)
+                .font_family(FONT_UI)
+                .text_color(ui.text)
+                .child(div().text_size(FS_2XL).child("설정"))
+                .child(
+                    div().flex().child(
+                        button(
+                            WELCOME_OPEN_ID,
+                            "처음 실행 안내 미리보기",
+                            ButtonKind::Secondary,
+                            false,
+                            ui,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let welcome = cx.new(|_| Welcome::new());
+                            cx.subscribe(&welcome, |this, _, _: &welcome::Finished, cx| {
+                                this.welcome = None;
+                                cx.notify();
+                            })
+                            .detach();
+                            this.welcome = Some(welcome);
+                            cx.notify();
+                        })),
+                    ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(SP_3)
+                        .child(
+                            div()
+                                .text_size(FS_LG)
+                                .font_weight(FontWeight::MEDIUM)
+                                .child("화면 모양"),
+                        )
+                        .child(
+                            div()
+                                .text_size(FS_SM)
+                                .text_color(ui.text_2)
+                                .child("색 세트"),
+                        )
+                        .child(div().flex().flex_wrap().gap(SP_3).children(cards))
+                        .child(div().text_size(FS_SM).text_color(ui.text_2).child("밝기"))
+                        .child(div().flex().gap(SP_2).children(modes))
+                        .children(error.map(|message| {
+                            div()
+                                .text_size(FS_SM)
+                                .text_color(ui.fail_text)
+                                .child(format!("저장하지 못했어요: {message}"))
+                        })),
+                )
+                .child(security::render(ui, &SampleSource))
+                .child(account::render(ui, &SampleSource)),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::samples::AccountSource;
 
     #[test]
     fn labels_cover_every_choice_in_order() {
@@ -223,9 +291,21 @@ mod tests {
 
     #[test]
     fn element_ids_are_distinct() {
-        let ids: Vec<_> = PALETTES.iter().map(|p| *p as usize).collect();
-        assert_eq!(ids, [0, 1, 2]);
-        let ids: Vec<_> = MODES.iter().map(|m| *m as usize).collect();
-        assert_eq!(ids, [0, 1, 2]);
+        let mut ids: Vec<gpui::ElementId> = vec![
+            SCROLL_ID.into(),
+            WELCOME_OPEN_ID.into(),
+            WELCOME_CLOSE_ID.into(),
+            account::LOGOUT_ID.into(),
+            account::STORAGE_ID.into(),
+        ];
+        ids.extend(welcome::CONTROL_IDS.map(Into::into));
+        ids.extend(welcome::choice_ids());
+        ids.extend(PALETTES.iter().map(|p| ("palette", *p as usize).into()));
+        ids.extend(MODES.iter().map(|m| ("mode", *m as usize).into()));
+        ids.extend(security::ACTION_IDS.map(Into::into));
+        ids.extend((0..SampleSource.devices().len()).map(|i| (security::REVOKE_ID, i).into()));
+        for (index, id) in ids.iter().enumerate() {
+            assert!(!ids[..index].contains(id), "duplicate element id: {id:?}");
+        }
     }
 }

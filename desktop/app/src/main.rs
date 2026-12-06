@@ -2,6 +2,7 @@ mod actions;
 mod areas;
 mod layout;
 mod menu_bar;
+mod notify;
 mod route;
 mod sample;
 mod settings;

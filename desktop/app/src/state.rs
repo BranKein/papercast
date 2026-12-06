@@ -14,7 +14,7 @@ use papercast_service::{
     event::EventLine,
 };
 
-use crate::{sample::sample_cli, settings::Settings, theme::Theme};
+use crate::{notify, sample::sample_cli, settings::Settings, theme::Theme};
 
 const MAX_EVENTS: usize = 200;
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
@@ -131,6 +131,11 @@ impl AppState {
     fn apply_snapshot(&mut self, result: Result<(Vec<Item>, Status)>) {
         match result {
             Ok((items, status)) => {
+                if self.source == DataSource::Real {
+                    for notice in notify::notices(&self.items, &items) {
+                        notify::send(&notice);
+                    }
+                }
                 self.items = items;
                 self.status = Some(status);
                 self.error = None;
