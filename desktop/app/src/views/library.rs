@@ -166,12 +166,15 @@ impl Library {
             });
         let audio_title = item_title(item).to_owned();
         if let Some(path) = audio {
+            let id = item.id.clone();
             results = results.child(
                 button("listen", "들어보기", ButtonKind::Primary, false, c).on_click(cx.listener(
                     move |_, _, _, cx| {
                         let (path, title) = (path.clone(), audio_title.clone());
                         let player = cx.global::<crate::areas::mini_player::Handle>().0.clone();
-                        player.update(cx, |player, cx| player.play(path, title, cx));
+                        player.update(cx, |player, cx| {
+                            player.play(id.clone(), path, title, None, cx)
+                        });
                     },
                 )),
             );
