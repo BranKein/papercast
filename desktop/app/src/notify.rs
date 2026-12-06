@@ -8,7 +8,6 @@ pub struct Notice {
     pub body: String,
 }
 
-#[allow(dead_code)] // wired in the next task (pc-xmi.14)
 pub fn notices(old: &[Item], new: &[Item]) -> Vec<Notice> {
     let previous: HashMap<_, _> = old.iter().map(|item| (item.id.as_str(), item)).collect();
     let mut notices = Vec::new();
@@ -43,6 +42,39 @@ pub fn notices(old: &[Item], new: &[Item]) -> Vec<Notice> {
     notices
 }
 
+#[cfg(target_os = "macos")]
+pub fn send(notice: &Notice) {
+    let script = script(notice);
+    std::thread::spawn(move || {
+        // shortcut: osascript works without an app bundle; switch to UNUserNotificationCenter when the app is bundled (pc-xmi.14).
+        // Notifications are optional, so process failures must not become app errors.
+        let _ = std::process::Command::new("osascript")
+            .arg("-e")
+            .arg(script)
+            .output();
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn send(_notice: &Notice) {}
+
+#[cfg(any(target_os = "macos", test))]
+fn applescript_string(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn script(notice: &Notice) -> String {
+    format!(
+        "display notification \"{}\" with title \"{}\"",
+        applescript_string(&notice.body),
+        applescript_string(&notice.title)
+    )
+}
+
 fn waiting_quota(item: &Item) -> bool {
     item.status == "blocked"
         && item
@@ -55,6 +87,26 @@ fn waiting_quota(item: &Item) -> bool {
 mod tests {
     use super::*;
     use papercast_service::cli::Stage;
+
+    #[test]
+    fn applescript_strings_escape_quotes_backslashes_and_line_breaks() {
+        assert_eq!(applescript_string(""), "");
+        assert_eq!(
+            applescript_string("논문 \"A\" \\ path\nnext\rline"),
+            "논문 \\\"A\\\" \\\\ path\\nnext\\rline"
+        );
+    }
+
+    #[test]
+    fn notification_script_escapes_body_and_title() {
+        assert_eq!(
+            script(&Notice {
+                title: "논문 \"A\"".into(),
+                body: "C:\\papers\n준비됨".into(),
+            }),
+            "display notification \"C:\\\\papers\\n준비됨\" with title \"논문 \\\"A\\\"\""
+        );
+    }
 
     fn item(id: &str, status: &str) -> Item {
         let mut item = crate::sample::sample_cli().items.remove(0);
