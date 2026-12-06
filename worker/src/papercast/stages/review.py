@@ -1,18 +1,18 @@
 import os
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
-from typing import Literal
 
 from papercast import prompts, queue
-from papercast.config import Config, EngineConfig
-from papercast.engines import registry, select
-from papercast.engines.base import Engine, EngineRequest
+from papercast.config import Config
+from papercast.engines import registry
+from papercast.engines.base import Engine
 from papercast.engines.usage import Usage
-from papercast.stages import job_dir
+from papercast.stages import StageOutcome as ReviewOutcome
+from papercast.stages import run_engine_stage
 
 REQUIRED_SECTIONS = (
     "한 줄 요약",
@@ -55,17 +55,6 @@ def check(text: str) -> list[str]:
     if "더 읽을거리" in seen and not has_items:
         issues.append("no_further_reading_items")
     return issues
-
-
-@dataclass(frozen=True)
-class ReviewOutcome:
-    state: Literal["done", "failed", "waiting_quota"]
-    error: str | None = None
-    resets_at: str | None = None
-    engine: str | None = None
-    model: str | None = None
-    fallback_used: bool = False
-    warnings: tuple[str, ...] = ()
 
 
 def _prompt(item: dict, home: Path, paper_text: str) -> str:
@@ -125,82 +114,33 @@ def run(
     except (OSError, ValueError):
         return ReviewOutcome("failed", error="prompt_error", warnings=warnings)
 
-    stage = config.engines["review"]
-    choice = select.choose(
-        stage, config.engine_limits, installed=installed, read_usage=read_usage
+    def validate(text: str) -> str | None:
+        issues = check(text)
+        return "check_failed:" + ",".join(issues) if issues else None
+
+    outcome, text = run_engine_stage(
+        "review",
+        home,
+        directory,
+        config,
+        prompt=lambda: prompt,
+        validate=validate,
+        installed=installed,
+        read_usage=read_usage,
+        get_engine=get_engine,
+        workdir_timeout_s=workdir_timeout_s,
+        job_files=("paper.pdf", "paper.txt"),
     )
-    if isinstance(choice, select.Blocked):
-        return ReviewOutcome(
-            "waiting_quota",
-            error=choice.reason,
-            resets_at=choice.resets_at,
-            engine=choice.engine,
-            warnings=warnings,
-        )
-
-    outcome = ReviewOutcome(
-        "failed",
-        engine=choice.engine,
-        model=choice.model,
-        fallback_used=choice.fallback_used,
-        warnings=warnings + choice.warnings,
-    )
-    engine = get_engine(choice.engine)
-    for attempt in range(3):
-        if attempt == 2:
-            if (
-                outcome.fallback_used
-                or not stage.fallback
-                or stage.fallback == stage.engine
-            ):
-                break
-            # shortcut: use the adapter's default model until fallback models are configurable.
-            fallback = select.choose(
-                EngineConfig(stage.fallback, fallback=""),
-                config.engine_limits,
-                installed=installed,
-                read_usage=read_usage,
-            )
-            if isinstance(fallback, select.Blocked):
-                break
-            outcome = replace(
-                outcome,
-                engine=fallback.engine,
-                model=fallback.model,
-                fallback_used=True,
-                warnings=tuple(dict.fromkeys(outcome.warnings + fallback.warnings)),
-            )
-            engine = get_engine(fallback.engine)
-
-        try:
-            with job_dir(home, directory, ("paper.pdf", "paper.txt")) as job:
-                result = engine.run(
-                    EngineRequest(
-                        stage="review",
-                        prompt=prompt,
-                        model=outcome.model or "",
-                        workdir=job,
-                        timeout_s=workdir_timeout_s,
-                    )
-                )
-        except OSError:
-            return replace(outcome, error="job_dir_error")
-        if not result.ok:
-            state = "waiting_quota" if result.kind == "limit_reached" else "failed"
-            return replace(outcome, state=state, error=result.kind)
-        issues = check(result.text)
-        if issues:
-            outcome = replace(outcome, error="check_failed:" + ",".join(issues))
-            continue
-
-        try:
-            with TemporaryDirectory(dir=directory) as temporary:
-                draft = Path(temporary) / "review.md"
-                draft.write_text(result.text, encoding="utf-8")
-                os.replace(draft, directory / "review.md")
-        except (OSError, UnicodeError):
-            return replace(outcome, error="review_write_error")
-        return replace(outcome, state="done", error=None)
+    outcome = replace(outcome, warnings=warnings + outcome.warnings)
+    if text is None:
+        return outcome
+    try:
+        with TemporaryDirectory(dir=directory) as temporary:
+            draft = Path(temporary) / "review.md"
+            draft.write_text(text, encoding="utf-8")
+            os.replace(draft, directory / "review.md")
+    except (OSError, UnicodeError):
+        return replace(outcome, state="failed", error="review_write_error")
     return outcome
 
 

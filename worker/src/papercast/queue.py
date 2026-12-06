@@ -15,7 +15,7 @@ RETRY_STATES = ("failed", *BLOCKED_STATES)
 _FILES = {
     "pdf": ("paper.pdf",),
     "review": ("review.md",),
-    "script": ("script.md", "script.json"),
+    "script": ("script.json", "script.md"),
     "audio": ("episode.m4a",),
 }
 
