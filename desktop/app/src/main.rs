@@ -3,6 +3,7 @@ mod areas;
 mod layout;
 mod menu_bar;
 mod notify;
+mod playback;
 mod route;
 mod run;
 mod sample;
