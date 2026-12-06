@@ -2,15 +2,16 @@ mod account;
 mod security;
 
 use gpui::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::*,
+    App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    PathPromptOptions, Render, Role, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    prelude::*,
 };
 use papercast_service::time::{format_local, parse_utc};
 
 use crate::{
     areas::cli_guide,
     settings::Settings,
-    state::{AppState, DataSource},
+    state::{AppState, CLI_MISSING_MESSAGE, DataSource},
     theme::{
         Colors, FONT_UI, FS_2XL, FS_LG, FS_SM, FS_XS, Mode, Palette, R_LG, R_MD, SP_1, SP_2, SP_3,
         SP_4, SP_5, Theme,
@@ -28,6 +29,9 @@ const SCROLL_ID: &str = "settings-scroll";
 const WELCOME_OPEN_ID: &str = "settings-welcome-open";
 const WELCOME_CLOSE_ID: &str = "settings-welcome-close";
 const AUTO_RUN_ID: &str = "settings-auto-run";
+const OPEN_DATA_HOME_ID: &str = "settings-open-data-home";
+const PICK_DATA_HOME_ID: &str = "settings-pick-data-home";
+const RESET_DATA_HOME_ID: &str = "settings-reset-data-home";
 
 const PALETTES: [Palette; 3] = [Palette::Ink, Palette::Metro, Palette::Celadon];
 const MODES: [Mode; 3] = [Mode::Light, Mode::Dark, Mode::System];
@@ -46,6 +50,28 @@ fn mode_label(mode: Mode) -> &'static str {
         Mode::Dark => "다크",
         Mode::System => "시스템",
     }
+}
+
+fn pick_data_home(state: Entity<AppState>, cx: &mut App) {
+    let picked = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some("저장 폴더 선택".into()),
+    });
+    cx.spawn(async move |cx| match picked.await {
+        Ok(Ok(Some(paths))) => {
+            if let Some(path) = paths.into_iter().next() {
+                state.update(cx, |state, cx| state.set_data_home(Some(path), cx));
+            }
+        }
+        Ok(Ok(None)) => {}
+        _ => state.update(cx, |state, cx| {
+            state.error = Some("폴더 선택 창을 열지 못했어요.".into());
+            cx.notify();
+        }),
+    })
+    .detach();
 }
 
 /// Settings screen: appearance and sample device/account information.
@@ -148,6 +174,87 @@ impl SettingsView {
             .children(
                 next_run.map(|time| div().text_size(FS_SM).child(format!("다음 실행: {time}"))),
             )
+    }
+
+    fn data_home_card(&self, ui: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let path = state.data_home();
+        let can_open = state.source == DataSource::Real && !state.finding_cli && path.is_some();
+        let can_change = state.can_change_data_home();
+        let can_reset = can_change && state.has_custom_data_home;
+        let disabled_reason = if state.source == DataSource::Sample {
+            Some("샘플 모드에서는 저장 폴더를 사용할 수 없어요.")
+        } else if state.finding_cli {
+            Some("papercast-cli를 확인하는 중이에요.")
+        } else if !can_change {
+            Some("일꾼이 대기 상태일 때 위치를 바꿀 수 있어요.")
+        } else {
+            None
+        };
+        let path_label = path.map_or_else(
+            || "현재 저장 폴더를 확인할 수 없어요.".to_owned(),
+            |path| path.display().to_string(),
+        );
+        let open = button(
+            OPEN_DATA_HOME_ID,
+            "Finder에서 열기",
+            ButtonKind::Secondary,
+            !can_open,
+            ui,
+        )
+        .when(can_open, |el| {
+            el.on_click(cx.listener(|this, _, _, cx| {
+                this.state.update(cx, |state, cx| {
+                    if let Err(error) = state.open_data_home() {
+                        state.error =
+                            Some(format!("Finder에서 저장 폴더를 열지 못했어요. {error}"));
+                        cx.notify();
+                    }
+                });
+            }))
+        });
+        let pick = button(
+            PICK_DATA_HOME_ID,
+            "위치 바꾸기…",
+            ButtonKind::Secondary,
+            !can_change,
+            ui,
+        )
+        .when(can_change, |el| {
+            el.on_click(cx.listener(|this, _, _, cx| {
+                if this.state.read(cx).can_change_data_home() {
+                    pick_data_home(this.state.clone(), cx);
+                }
+            }))
+        });
+        let reset = button(
+            RESET_DATA_HOME_ID,
+            "기본 위치로",
+            ButtonKind::Secondary,
+            !can_reset,
+            ui,
+        )
+        .when(can_reset, |el| {
+            el.on_click(cx.listener(|this, _, _, cx| {
+                this.state
+                    .update(cx, |state, cx| state.set_data_home(None, cx));
+            }))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(SP_2)
+            .p(SP_3)
+            .rounded(R_LG)
+            .border_1()
+            .border_color(ui.line)
+            .child(div().text_size(FS_LG).font_weight(FontWeight::MEDIUM).child("저장 폴더"))
+            .child(div().text_size(FS_SM).child(path_label))
+            .child(div().text_size(FS_SM).text_color(ui.text_2).child(
+                "PDF·리뷰·대본·오디오는 이 폴더의 library 안에 논문마다 따로 쌓여요. 위치를 바꿔도 기존 파일은 옮기지 않아요.",
+            ))
+            .child(div().flex().flex_wrap().gap(SP_2).child(open).child(pick).child(reset))
+            .children(disabled_reason.map(|reason| div().text_size(FS_SM).text_color(ui.text_2).child(reason)))
     }
 
     fn palette_card(
@@ -289,7 +396,10 @@ impl Render for SettingsView {
         }
         let state = self.state.read(cx);
         let current = state.settings;
-        let error = state.error.clone().filter(|_| state.cli_missing.is_none());
+        let error = state
+            .error
+            .clone()
+            .filter(|message| message != CLI_MISSING_MESSAGE);
         // Swatches show each palette in the scheme the app is using right now.
         let scheme = current.mode.resolve(window.appearance());
         let cards = PALETTES.map(|palette| {
@@ -350,6 +460,7 @@ impl Render for SettingsView {
                         .child(div().flex().gap(SP_2).children(modes)),
                 )
                 .child(self.auto_run_card(ui, cx))
+                .child(self.data_home_card(ui, cx))
                 .child(self.engines.clone())
                 .children(error.map(|message| {
                     div()
@@ -381,6 +492,9 @@ mod tests {
             WELCOME_OPEN_ID.into(),
             WELCOME_CLOSE_ID.into(),
             AUTO_RUN_ID.into(),
+            OPEN_DATA_HOME_ID.into(),
+            PICK_DATA_HOME_ID.into(),
+            RESET_DATA_HOME_ID.into(),
             account::LOGOUT_ID.into(),
             account::STORAGE_ID.into(),
         ];
