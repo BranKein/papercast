@@ -113,6 +113,8 @@
 | `warning` | 계속 가는 경고 | `code`(예: `api_key_in_env`, `usage_unknown`), `message` |
 | `finished` | 실행 끝(항상 마지막 줄) | `exit_code`, `summary`: `{items_started, stages_done, stages_failed, stopped}` |
 
+- `warning` 코드 `episode_long`: 완성된 오디오가 30분(1800초)을 초과했어요. 오디오 단계는 `done`으로 유지해요.
+
 앱·에이전트는 `finished`가 안 오고 프로세스가 끝나면 **비정상 종료**로 봐요. `stopped`의 예: `{"event":"stopped","reason":"usage_low","engine":"claude","remaining_pct":12,"threshold_pct":15,"resets_at":"2026-12-06T14:00:00Z"}`([runner](runner.md) 1.1).
 
 ## 4. 명령
