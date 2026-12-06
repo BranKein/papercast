@@ -246,6 +246,9 @@ pub struct PromptDetail {
 pub trait Cli {
     fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>>;
     fn status(&mut self) -> Result<Status>;
+    fn status_with_usage(&mut self) -> Result<Status> {
+        self.status()
+    }
     fn show(&mut self, id: &str) -> Result<ShowResult>;
     fn add(&mut self, references: &[String], options: &AddOptions) -> Result<AddResult>;
     fn move_item(&mut self, id: &str, position: Move) -> Result<Item>;
@@ -360,6 +363,9 @@ impl Cli for ProcessCli {
 
     fn status(&mut self) -> Result<Status> {
         self.request(&["status".into()])
+    }
+    fn status_with_usage(&mut self) -> Result<Status> {
+        self.request(&["status".into(), "--usage".into()])
     }
     fn show(&mut self, id: &str) -> Result<ShowResult> {
         self.request(&["show".into(), id.into()])
