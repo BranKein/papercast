@@ -69,3 +69,4 @@
 |---|---|
 | [ADR 목록](docs/adr/README.md) | Python 일꾼, GPUI 데스크톱, Flutter iOS, AWS 서버리스, Google 로그인, 2시간 워치독, 프롬프트 백엔드 저장, 여러 사용자·자체 토큰, 앱이 실행 주체, 단계별 엔진, 목표 단계, LLM 최소 권한, UI 설계 방식 |
 | [개발 도구 추천](docs/dev/tooling.md) | 스킬·플러그인·MCP·하네스 비교, Top 5 |
+| [마일스톤 L 직접 확인 목록](docs/dev/milestone-l-manual-check.md) | 앱을 켜고 사람이 확인할 항목 |
