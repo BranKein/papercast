@@ -14,46 +14,61 @@ from papercast.engines.usage import Usage
 from papercast.stages import StageOutcome as ReviewOutcome
 from papercast.stages import run_engine_stage
 
-REQUIRED_SECTIONS = (
-    "한 줄 요약",
-    "문제와 동기",
-    "핵심 아이디어·방법",
-    "실험과 결과",
-    "기여 정리",
-    "비판적 검토",
-    "열린 질문",
-    "더 읽을거리",
+_TRACK_ML = (
+    "Introduction",
+    "Related Works",
+    "Method",
+    "Experiments & Results",
+    "Conclusion",
+)
+_CHI_SYSTEM_NAMES = ("System Design", "Research Questions & Approach", "Approach")
+_TRACK_CHI = (
+    "Introduction",
+    "Related Works",
+    _CHI_SYSTEM_NAMES,
+    "Study Design",
+    "Findings",
+    "Discussion & Conclusion",
 )
 MIN_CHARS = 2000  # shortcut: fixed minimum length, make it configurable after reviewing real output.
+_HEADER = (
+    ("Title", "no_title"),
+    ("Venue", "no_venue"),
+    ("One line summary", "no_summary_line"),
+)
+_SECTION = re.compile(r"^## \d+\) (.+?)\s*$")
 
 
 def check(text: str) -> list[str]:
     lines = text.splitlines()
     issues = []
-    first_line = next((line for line in lines if line.strip()), "")
-    if not first_line.startswith("# "):
-        issues.append("no_title")
+    head = [line for line in lines if line.strip()][:3]
+    for (label, code), line in zip(_HEADER, head + [""] * 3):
+        if not re.match(rf"{label}\s*:", line):
+            issues.append(code)
     if len(text.strip()) < MIN_CHARS:
         issues.append("too_short")
 
-    seen = []
-    in_further_reading = has_items = False
-    for line in lines:
-        if line.startswith(("## ", "# ")):
-            heading = line.partition(" ")[2].rstrip()
-            in_further_reading = line.startswith("## ") and heading == "더 읽을거리"
-            if line.startswith("## ") and heading in REQUIRED_SECTIONS:
-                seen.append(heading)
-        elif in_further_reading and line.startswith("- ") and line[2:].strip():
-            has_items = True
-
-    issues.extend(
-        f"missing_section:{name}" for name in REQUIRED_SECTIONS if name not in seen
-    )
-    if seen != [name for name in REQUIRED_SECTIONS if name in seen]:
+    seen = [m.group(1) for line in lines if (m := _SECTION.match(line))]
+    track = _TRACK_CHI if {"Study Design", "Findings"} & set(seen) else _TRACK_ML
+    expected = []
+    for part in track:
+        names = (part,) if isinstance(part, str) else part
+        found = next((n for n in names if n in seen), names[0])
+        expected.append(found)
+        if found not in seen:
+            issues.append(f"missing_section:{found}")
+    issues.extend(f"extra_section:{n}" for n in seen if n not in expected)
+    if [n for n in seen if n in expected] != [n for n in expected if n in seen]:
         issues.append("wrong_order")
-    if "더 읽을거리" in seen and not has_items:
-        issues.append("no_further_reading_items")
+
+    last = next(
+        (i for i in reversed(range(len(lines))) if _SECTION.match(lines[i])), None
+    )
+    if last is not None and "저자들이 언급한 Limitations" not in "\n".join(
+        lines[last:]
+    ):
+        issues.append("no_limitations")
     return issues
 
 
@@ -61,10 +76,6 @@ def _prompt(item: dict, home: Path, paper_text: str) -> str:
     guide = prompts.load("review", home)
     if not re.sub(r"<!--.*?-->", "", guide, flags=re.DOTALL).strip():
         guide = "별도 지침 없음"
-    try:
-        profile = (home / "research_profile.md").read_text(encoding="utf-8")
-    except FileNotFoundError:
-        profile = ""
     rules = prompts.load("review_rules", home)
     if "{{review_guide}}" not in rules or "{{paper_text}}" not in rules:
         raise prompts.PromptError("Missing required review placeholders")
@@ -75,7 +86,6 @@ def _prompt(item: dict, home: Path, paper_text: str) -> str:
         {
             "review_guide": guide,
             "paper_text": paper_text,
-            "research_profile": profile,
             "paper_meta": " — ".join(filter(None, (title, ref))),
         },
     )
