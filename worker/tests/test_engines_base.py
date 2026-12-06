@@ -133,6 +133,12 @@ def test_missing_executable(tmp_path):
 
 def test_scrubbed_env_omits_absent_values(monkeypatch):
     monkeypatch.delenv("LANG", raising=False)
+    monkeypatch.delenv("USER", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
     monkeypatch.setenv("AWS_SESSION_TOKEN", "secret")
     assert scrubbed_env().keys() == {"PATH", "HOME"}
+
+
+def test_scrubbed_env_keeps_user_for_the_keychain_login(monkeypatch):
+    monkeypatch.setenv("USER", "someone")
+    assert scrubbed_env()["USER"] == "someone"

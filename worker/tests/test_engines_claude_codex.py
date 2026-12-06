@@ -47,7 +47,7 @@ def assert_invocation(request, bin_dir):
     assert env["HOME"] == str(bin_dir.parent)
     assert env["LANG"] == "C"
     # /bin/sh may initialize its own working-directory variables.
-    assert set(env) <= {"PATH", "HOME", "LANG", "PWD", "OLDPWD", "SHLVL", "_"}
+    assert set(env) <= {"PATH", "HOME", "LANG", "USER", "PWD", "OLDPWD", "SHLVL", "_"}
     flags = (workdir / "argv").read_text().splitlines()
     assert not {
         "--dangerously-skip-permissions",
