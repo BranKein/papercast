@@ -2,8 +2,12 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -223,6 +227,21 @@ pub enum Move {
     Tier(u32),
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct PromptInfo {
+    pub kind: String,
+    pub overridden: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct PromptDetail {
+    pub kind: String,
+    pub text: String,
+    pub default_text: String,
+    pub overridden: bool,
+    pub placeholders: Vec<String>,
+}
+
 pub trait Cli {
     fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>>;
     fn status(&mut self) -> Result<Status>;
@@ -236,6 +255,10 @@ pub trait Cli {
     /// One key gives `{key: value}`; `None` gives every flattened setting.
     fn config_get(&mut self, key: Option<&str>) -> Result<BTreeMap<String, Value>>;
     fn config_set(&mut self, key: &str, value: &str) -> Result<()>;
+    fn prompt_list(&mut self) -> Result<Vec<PromptInfo>>;
+    fn prompt_get(&mut self, kind: &str) -> Result<PromptDetail>;
+    fn prompt_set(&mut self, kind: &str, text: &str) -> Result<()>;
+    fn prompt_reset(&mut self, kind: &str) -> Result<()>;
 }
 
 #[derive(Debug, Clone)]
@@ -294,6 +317,11 @@ impl ProcessCli {
             .ok_or_else(|| Error::Protocol("Missing CLI data".into()))?;
         serde_json::from_value(data).map_err(Error::Json)
     }
+}
+
+#[derive(Deserialize)]
+struct Prompts {
+    prompts: Vec<PromptInfo>,
 }
 
 #[derive(Deserialize)]
@@ -398,6 +426,53 @@ impl Cli for ProcessCli {
         self.request::<Value>(&["config".into(), "set".into(), key.into(), value.into()])
             .map(drop)
     }
+    fn prompt_list(&mut self) -> Result<Vec<PromptInfo>> {
+        self.request::<Prompts>(&["prompt".into(), "list".into()])
+            .map(|result| result.prompts)
+    }
+    fn prompt_get(&mut self, kind: &str) -> Result<PromptDetail> {
+        self.request(&["prompt".into(), "get".into(), kind.into()])
+    }
+    fn prompt_set(&mut self, kind: &str, text: &str) -> Result<()> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let (path, mut file) = loop {
+            let path = std::env::temp_dir().join(format!(
+                "papercast-prompt-{}-{}.md",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+            {
+                Ok(file) => break (path, file),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(Error::Io(error)),
+            }
+        };
+        let result = file
+            .write_all(text.as_bytes())
+            .map_err(Error::Io)
+            .and_then(|()| {
+                self.request::<Value>(&[
+                    "prompt".into(),
+                    "set".into(),
+                    kind.into(),
+                    "--file".into(),
+                    path.as_os_str().into(),
+                ])
+                .map(drop)
+            });
+        drop(file);
+        let cleanup = fs::remove_file(path).map_err(Error::Io);
+        result.and(cleanup)
+    }
+    fn prompt_reset(&mut self, kind: &str) -> Result<()> {
+        self.request::<Value>(&["prompt".into(), "reset".into(), kind.into()])
+            .map(drop)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -413,6 +488,10 @@ pub enum Call {
     Stop,
     ConfigGet(Option<String>),
     ConfigSet(String, String),
+    PromptList,
+    PromptGet(String),
+    PromptSet(String, String),
+    PromptReset(String),
 }
 
 /// In-memory UI fixture; never reads or writes paper files.
@@ -423,6 +502,51 @@ pub struct FakeCli {
     pub status: Status,
     pub calls: Vec<Call>,
     pub config: BTreeMap<String, Value>,
+    pub prompts: BTreeMap<String, String>,
+}
+
+const PROMPT_KINDS: [&str; 5] = [
+    "review",
+    "review_rules",
+    "script_writer",
+    "script_expander",
+    "script_editor",
+];
+
+fn fake_prompt(kind: &str) -> Result<PromptDetail> {
+    let extra: &[&str] = match kind {
+        "review" => &[],
+        "review_rules" => &["review_guide", "paper_text"],
+        "script_writer" => &["paper_text", "review"],
+        "script_expander" | "script_editor" => &[
+            "paper_text",
+            "review",
+            "writer_guide",
+            "script_json",
+            "check_report",
+        ],
+        _ => {
+            return Err(fake_error(
+                1,
+                "error",
+                &format!("unknown prompt kind: {kind}"),
+            ));
+        }
+    };
+    let mut placeholders: Vec<String> = ["research_profile", "paper_meta"]
+        .iter()
+        .chain(extra)
+        .map(|name| (*name).into())
+        .collect();
+    placeholders.sort();
+    let text = format!("Default {kind} prompt");
+    Ok(PromptDetail {
+        kind: kind.into(),
+        text: text.clone(),
+        default_text: text,
+        overridden: false,
+        placeholders,
+    })
 }
 
 const STAGES: [&str; 4] = ["fetch", "review", "script", "audio"];
@@ -705,5 +829,259 @@ impl Cli for FakeCli {
             .push(Call::ConfigSet(key.to_owned(), value.to_owned()));
         self.config.insert(key.to_owned(), Value::from(value));
         Ok(())
+    }
+    fn prompt_list(&mut self) -> Result<Vec<PromptInfo>> {
+        self.calls.push(Call::PromptList);
+        Ok(PROMPT_KINDS
+            .iter()
+            .map(|kind| PromptInfo {
+                kind: (*kind).into(),
+                overridden: self.prompts.contains_key(*kind),
+            })
+            .collect())
+    }
+    fn prompt_get(&mut self, kind: &str) -> Result<PromptDetail> {
+        self.calls.push(Call::PromptGet(kind.into()));
+        let mut detail = fake_prompt(kind)?;
+        if let Some(text) = self.prompts.get(kind) {
+            detail.text = text.clone();
+            detail.overridden = true;
+        }
+        Ok(detail)
+    }
+    fn prompt_set(&mut self, kind: &str, text: &str) -> Result<()> {
+        self.calls.push(Call::PromptSet(kind.into(), text.into()));
+        let detail = fake_prompt(kind)?;
+        if text.trim().is_empty() {
+            return Err(fake_error(1, "error", "Prompt text must not be empty"));
+        }
+        let mut rest = text;
+        while let Some((_, after)) = rest.split_once("{{") {
+            let Some((name, tail)) = after.split_once("}}") else {
+                return Err(fake_error(1, "error", "Unclosed placeholder"));
+            };
+            if !detail.placeholders.iter().any(|allowed| allowed == name) {
+                return Err(fake_error(1, "error", "Unknown placeholder"));
+            }
+            rest = tail;
+        }
+        self.prompts.insert(kind.into(), text.into());
+        Ok(())
+    }
+    fn prompt_reset(&mut self, kind: &str) -> Result<()> {
+        self.calls.push(Call::PromptReset(kind.into()));
+        fake_prompt(kind)?;
+        self.prompts.remove(kind);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn fake_prompts_follow_override_lifecycle() {
+        let mut cli = FakeCli::default();
+        let list = cli.prompt_list().unwrap();
+        assert_eq!(
+            list.iter()
+                .map(|info| info.kind.as_str())
+                .collect::<Vec<_>>(),
+            PROMPT_KINDS
+        );
+        assert!(list.iter().all(|info| !info.overridden));
+        for kind in PROMPT_KINDS {
+            let default = cli.prompt_get(kind).unwrap();
+            assert_eq!(default.text, default.default_text);
+            assert!(!default.overridden);
+            assert!(
+                default
+                    .placeholders
+                    .windows(2)
+                    .all(|pair| pair[0] < pair[1])
+            );
+            let text = "한글 prompt\n{{research_profile}} {{paper_meta}}";
+            cli.prompt_set(kind, text).unwrap();
+            let updated = cli.prompt_get(kind).unwrap();
+            assert_eq!(updated.text, text);
+            assert_eq!(updated.default_text, default.default_text);
+            assert!(updated.overridden);
+            assert!(
+                cli.prompt_list()
+                    .unwrap()
+                    .iter()
+                    .find(|info| info.kind == kind)
+                    .unwrap()
+                    .overridden
+            );
+            cli.prompt_reset(kind).unwrap();
+            cli.prompt_reset(kind).unwrap();
+            assert_eq!(cli.prompt_get(kind).unwrap(), default);
+            assert!(
+                cli.prompt_list()
+                    .unwrap()
+                    .iter()
+                    .all(|info| !info.overridden)
+            );
+        }
+        for (kind, placeholder) in [
+            ("review_rules", "review_guide"),
+            ("script_writer", "review"),
+            ("script_expander", "script_json"),
+            ("script_editor", "check_report"),
+        ] {
+            cli.prompt_set(kind, &format!("{{{{{placeholder}}}}}"))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn fake_rejects_invalid_prompts_without_losing_override() {
+        let mut cli = FakeCli::default();
+        cli.prompt_set("review", "Saved text").unwrap();
+        for text in [
+            "",
+            " \n\t",
+            "{{unknown}}",
+            "{{paper_text}}",
+            "{{paper_meta",
+            "{{ paper_meta }}",
+        ] {
+            let Error::Command(error) = cli.prompt_set("review", text).unwrap_err() else {
+                panic!("Expected CLI error");
+            };
+            assert_eq!(error.exit_code, Some(1));
+            assert_eq!(error.error.unwrap().code, "error");
+            assert_eq!(cli.prompt_get("review").unwrap().text, "Saved text");
+        }
+        assert!(cli.prompt_get("unknown").is_err());
+        assert!(cli.prompt_set("unknown", "text").is_err());
+        assert!(cli.prompt_reset("unknown").is_err());
+    }
+
+    struct PromptFixture {
+        directory: PathBuf,
+        cli: ProcessCli,
+    }
+    impl PromptFixture {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let directory = std::env::temp_dir().join(format!(
+                "papercast-prompt-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&directory).unwrap();
+            let binary = directory.join("fake cli.sh");
+            fs::write(
+                &binary,
+                r#"#!/bin/sh
+cd -- "$(dirname -- "$0")" || exit 1
+printf '%s\n' "$@" > args
+if [ "$3" = set ]; then
+    [ "$5" = --file ] || exit 2
+    printf '%s' "$6" > input-path
+    cp "$6" received || exit 1
+fi
+cat response
+if [ -f fail ]; then exit 1; fi
+"#,
+            )
+            .unwrap();
+            fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+            Self {
+                cli: ProcessCli { binary, home: None },
+                directory,
+            }
+        }
+        fn response(&self, data: Value) {
+            fs::write(
+                self.directory.join("response"),
+                json!({"v": 1, "ok": true, "data": data}).to_string(),
+            )
+            .unwrap();
+        }
+        fn args(&self) -> Vec<String> {
+            fs::read_to_string(self.directory.join("args"))
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+        fn assert_set_input(&self, text: &str) {
+            assert_eq!(
+                fs::read_to_string(self.directory.join("received")).unwrap(),
+                text
+            );
+            let path =
+                PathBuf::from(fs::read_to_string(self.directory.join("input-path")).unwrap());
+            assert!(!path.exists(), "Temporary prompt file was not removed");
+            assert_eq!(
+                self.args(),
+                [
+                    "--json",
+                    "prompt",
+                    "set",
+                    "review",
+                    "--file",
+                    path.to_str().unwrap()
+                ]
+            );
+        }
+    }
+    impl Drop for PromptFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.directory);
+        }
+    }
+
+    #[test]
+    fn process_prompt_commands_parse_json_and_pass_arguments() {
+        let mut fixture = PromptFixture::new();
+        fixture.response(json!({"prompts": [{"kind": "review", "overridden": false}]}));
+        assert_eq!(
+            fixture.cli.prompt_list().unwrap(),
+            vec![PromptInfo {
+                kind: "review".into(),
+                overridden: false
+            }]
+        );
+        assert_eq!(fixture.args(), ["--json", "prompt", "list"]);
+        fixture.response(json!({"kind": "review", "text": "한글", "default_text": "Default", "overridden": true, "placeholders": ["paper_meta", "research_profile"]}));
+        assert_eq!(
+            fixture.cli.prompt_get("review").unwrap(),
+            PromptDetail {
+                kind: "review".into(),
+                text: "한글".into(),
+                default_text: "Default".into(),
+                overridden: true,
+                placeholders: vec!["paper_meta".into(), "research_profile".into()],
+            }
+        );
+        assert_eq!(fixture.args(), ["--json", "prompt", "get", "review"]);
+        fixture.response(json!({"kind": "review", "overridden": false}));
+        fixture.cli.prompt_reset("review").unwrap();
+        assert_eq!(fixture.args(), ["--json", "prompt", "reset", "review"]);
+    }
+
+    #[test]
+    fn process_prompt_set_uses_file_and_cleans_up_on_success_and_failure() {
+        let mut fixture = PromptFixture::new();
+        let text = "한글\n{{paper_meta}} 'quoted' $literal";
+        fixture.response(json!({"kind": "review", "overridden": true}));
+        fixture.cli.prompt_set("review", text).unwrap();
+        fixture.assert_set_input(text);
+        fs::write(fixture.directory.join("fail"), "").unwrap();
+        fs::write(fixture.directory.join("response"), json!({"v": 1, "ok": false, "error": {"code": "error", "message": "Unknown placeholder"}}).to_string()).unwrap();
+        let Error::Command(error) = fixture.cli.prompt_set("review", "{{unknown}}").unwrap_err()
+        else {
+            panic!("Expected CLI error");
+        };
+        assert_eq!(error.exit_code, Some(1));
+        assert_eq!(error.error.unwrap().message, "Unknown placeholder");
+        fixture.assert_set_input("{{unknown}}");
     }
 }
