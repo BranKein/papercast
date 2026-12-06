@@ -1,0 +1,252 @@
+import json
+from contextlib import closing
+
+import pytest
+
+from papercast import db, lock, paths
+from papercast.cli import main
+
+
+@pytest.fixture
+def invoke(home, capsys):
+    def run(*args, exit_code=0):
+        assert main(["--home", str(home), "--json", *args]) == exit_code
+        out, err = capsys.readouterr()
+        assert err == ""
+        assert len(out.splitlines()) == 1
+        payload = json.loads(out)
+        assert payload["v"] == 1
+        assert payload["ok"] == (exit_code == 0)
+        return payload["data"] if exit_code == 0 else payload
+
+    return run
+
+
+def write_stages(home, item_id, **stages):
+    with closing(db.connect(paths.db_path(home))) as connection, connection:
+        connection.execute(
+            "UPDATE items SET stages = ? WHERE id = ?", (json.dumps(stages), item_id)
+        )
+
+
+def test_add_deduplication_and_target_escalation(home, invoke):
+    home.mkdir()
+    paths.config_path(home).write_text('default_target = "script"\n', encoding="utf-8")
+    ref = "2611.00001"
+    data = invoke("add", ref, "--note", "Later")
+    added = data["items"][0]
+    assert data["created"] == [True]
+    assert added["source"] == {"kind": "arxiv", "ref": ref}
+    assert added["note"] == "Later"
+    assert (added["target"], added["tier"], added["position"]) == ("script", 1, 1.0)
+    assert all(stage == {"state": "pending"} for stage in added["stages"].values())
+
+    lowered = invoke("add", f"arXiv:{ref}v2", "--target", "review", "--now")
+    assert lowered == {"items": [added], "created": [False]}
+    raised = invoke("add", f"https://arxiv.org/abs/{ref}", "--target", "audio")
+    assert raised["created"] == [False]
+    assert raised["items"][0]["target"] == "audio"
+    assert invoke("list")["total"] == 1
+
+
+def test_add_copies_pdf_and_show_exposes_files(home, tmp_path, invoke):
+    paper = tmp_path / "example.pdf"
+    paper.write_bytes(b"%PDF-example")
+    item = invoke("add", str(paper), "--now")["items"][0]
+    assert item["tier"] == 0
+    assert item["stages"]["fetch"] == {"state": "done"}
+    library = f"library/{item['id']}"
+    assert item["files"] == {
+        "pdf": f"{library}/paper.pdf",
+        "review": None,
+        "script": None,
+        "audio": None,
+    }
+    assert (home / item["files"]["pdf"]).read_bytes() == paper.read_bytes()
+    paper.unlink()
+    for file in ("review.md", "script.json", "episode.m4a"):
+        (home / library / file).touch()
+    data = invoke("show", item["id"])
+    assert data["runs"] == []
+    assert data["item"]["files"] == {
+        "pdf": f"{library}/paper.pdf",
+        "review": f"{library}/review.md",
+        "script": f"{library}/script.json",
+        "audio": f"{library}/episode.m4a",
+    }
+
+
+def test_add_reports_errors_and_keeps_successes(invoke):
+    data = invoke("add", "2611.00001", "missing.pdf", "2611.00002", exit_code=1)
+    assert data["error"]["code"] == "error"
+    assert data["data"]["created"] == [True, True]
+    assert [item["id"] for item in data["data"]["items"]] == [
+        "arxiv-2611.00001",
+        "arxiv-2611.00002",
+    ]
+    assert data["data"]["errors"] == [
+        {
+            "ref": "missing.pdf",
+            "code": "error",
+            "message": "Expected an arXiv ID, DOI, PDF file, or HTTP(S) URL",
+        }
+    ]
+    assert invoke("list")["total"] == 2
+
+
+def test_list_filters_limits_and_sorts(home, invoke):
+    first, second = invoke("add", "2611.00001", "2611.00002")["items"]
+    priority = invoke("add", "2611.00003", "--tier", "0", "--target", "audio")["items"][
+        0
+    ]
+    write_stages(home, first["id"], fetch={"state": "needs_pdf"})
+    assert [item["id"] for item in invoke("list")["items"]] == [
+        priority["id"],
+        first["id"],
+        second["id"],
+    ]
+    data = invoke("list", "--status", "queued", "--limit", "1")
+    assert data["total"] == 2
+    assert data["items"] == [priority]
+    assert invoke("list", "--status", "queued", "--target", "review") == {
+        "items": [second],
+        "total": 1,
+    }
+    assert invoke("list", "--limit", "0") == {"items": [], "total": 3}
+
+
+def test_move_top_after_and_tier(invoke):
+    first, second = [
+        item["id"]
+        for item in invoke("add", "2611.00001", "2611.00002", "--now")["items"]
+    ]
+    third = invoke("add", "2611.00003")["items"][0]["id"]
+
+    assert invoke("move", third, "--top")["item"]["tier"] == 0
+    assert [item["id"] for item in invoke("list")["items"]] == [third, first, second]
+
+    invoke("move", third, "--after", first)
+    items = invoke("list")["items"]
+    assert [item["id"] for item in items] == [first, third, second]
+    assert items[0]["position"] < items[1]["position"] < items[2]["position"]
+
+    assert invoke("move", third, "--tier", "2")["item"]["tier"] == 2
+    assert [item["id"] for item in invoke("list")["items"]] == [first, second, third]
+    assert invoke("move", third, "--after", first)["item"]["tier"] == 0
+
+
+def test_target_keeps_completed_stages_and_requeues_newly_required_stage(home, invoke):
+    item_id = invoke("add", "2611.00001", "--target", "audio")["items"][0]["id"]
+    done = {"state": "done"}
+    write_stages(
+        home, item_id, fetch=done, review=done, script=done, audio={"state": "failed"}
+    )
+    directory = paths.library_dir(home) / item_id
+    directory.mkdir(parents=True)
+    (directory / "script.md").touch()
+
+    lowered = invoke("target", item_id, "review")["item"]
+    assert lowered["status"] == "ready"
+    assert lowered["stages"]["audio"] == {"state": "failed"}
+    assert lowered["files"]["script"] == f"library/{item_id}/script.md"
+    raised = invoke("target", item_id, "audio")["item"]
+    assert raised["status"] == "in_progress"
+    assert raised["stages"] == {
+        "fetch": done,
+        "review": done,
+        "script": done,
+        "audio": {"state": "pending", "attempts": 0},
+    }
+
+
+def test_retry_targets_named_or_first_blocked_stage(home, invoke):
+    item_id = invoke("add", "2611.00001", "--target", "audio")["items"][0]["id"]
+    write_stages(
+        home,
+        item_id,
+        fetch={"state": "needs_pdf", "attempts": 1, "error": "Missing PDF"},
+        review={
+            "state": "waiting_quota",
+            "attempts": 2,
+            "error": "Quota",
+            "resets_at": "later",
+        },
+        script={"state": "failed", "attempts": 3, "error": "Script failed"},
+    )
+    pending = {"state": "pending", "attempts": 0}
+    item = invoke("retry", item_id)["item"]
+    assert item["stages"]["fetch"] == pending
+    assert item["stages"]["review"]["state"] == "waiting_quota"
+    assert (
+        invoke("retry", item_id, "--stage", "script")["item"]["stages"]["script"]
+        == pending
+    )
+    item = invoke("retry", item_id)["item"]
+    assert item["stages"]["review"] == pending
+    assert item["status"] == "queued"
+    assert invoke("retry", item_id)["item"] == item
+    assert invoke("retry", item_id, "--stage", "audio")["item"] == item
+
+
+def test_remove_rejects_worker_lock_and_preserves_or_deletes_files(
+    home, tmp_path, invoke
+):
+    paper = tmp_path / "example.pdf"
+    paper.write_bytes(b"%PDF-example")
+    item = invoke("add", str(paper))["items"][0]
+    item_id = item["id"]
+    copy = home / item["files"]["pdf"]
+    holder = {"pid": 121, "run_id": "test", "trigger": "manual", "started_at": "now"}
+    with lock.acquire(paths.lock_path(home), holder):
+        assert (
+            invoke("remove", item_id, "--delete-files", exit_code=4)["error"]["code"]
+            == "busy"
+        )
+    assert copy.is_file()
+    assert invoke("show", item_id)["item"] == item
+    assert invoke("remove", item_id) == {"removed": item_id, "files_deleted": False}
+    assert copy.is_file()
+    assert invoke("add", str(paper))["created"] == [True]
+    assert invoke("remove", item_id, "--delete-files") == {
+        "removed": item_id,
+        "files_deleted": True,
+    }
+    assert not copy.parent.exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("show", "missing"),
+        ("move", "missing", "--top"),
+        ("move", "arxiv-2611.00001", "--after", "missing"),
+        ("target", "missing", "review"),
+        ("retry", "missing"),
+        ("remove", "missing"),
+    ],
+)
+def test_missing_item_returns_not_found(invoke, args):
+    invoke("add", "2611.00001")
+    assert invoke(*args, exit_code=3)["error"] == {
+        "code": "not_found",
+        "message": "item missing does not exist",
+    }
+
+
+def test_status_counts_actual_item_states(home, invoke):
+    refs = ("2611.00001", "2611.00002", "2611.00003", "2611.00004", "2611.00005")
+    _, running, ready, blocked, failed = [
+        item["id"] for item in invoke("add", *refs)["items"]
+    ]
+    done = {"state": "done"}
+    write_stages(home, running, fetch=done, review={"state": "running"})
+    write_stages(home, ready, fetch=done, review=done)
+    write_stages(home, blocked, fetch={"state": "needs_pdf"})
+    write_stages(home, failed, fetch=done, review={"state": "failed"})
+    assert invoke("status")["queue"] == {
+        "queued": 1,
+        "in_progress": 1,
+        "ready": 1,
+        "blocked": 1,
+        "failed": 1,
+    }
