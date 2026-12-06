@@ -39,6 +39,17 @@ macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../do
 - 상태색(running·done·wait·fail)은 항상 아이콘+글자와 함께 써요.
 - 노선도(line) 구조 테마는 이번 범위가 아니에요.
 
+## 앱 상태
+
+모든 화면이 같은 `AppState`(GPUI 엔티티, `app/src/state.rs`)를 읽고 써요. `Shell`이 들고 있고, 바뀌면 화면이 다시 그려져요.
+
+- 필드: `items`(큐), `status`(일꾼·엔진 사용량), `events`(최근 200개), `error`(마지막 새로고침 실패 문구), `settings`, `source`(`Real` 또는 `Sample`).
+- 5초마다 `papercast-cli list`와 `status`를 백그라운드에서 읽어요. 바로 읽으려면 `refresh(cx)`.
+- 데이터를 바꾸는 화면은 `with_cli(cx, job, done)`을 써요. `job`은 UI 스레드 밖에서 CLI로 실행되고(호출은 한 번에 하나씩), `done`이 UI 스레드에서 결과를 받아요. 실패 문구는 `done`에서 `error`에 넣어요.
+- 설정은 `update_settings(settings, cx)`: 테마까지 바로 바꾸고 `config set ui.palette`/`ui.mode`로 저장해요. 시작할 때 `config get`으로 불러와요.
+- `push_event(event)`: 상단바가 일꾼 이벤트를 이어 붙일 자리예요(`Service`는 아직 시작하지 않아요).
+- 환경변수: `PAPERCAST_CLI`(바이너리 경로, 기본은 PATH의 `papercast-cli`), `PAPERCAST_HOME`, `PAPERCAST_DATA=sample`(가짜 데이터 6개로 시작, `app/src/sample.rs`). CLI를 실행할 수 없으면(없음 등) 자동으로 샘플로 바꾸고 `source = Sample`이에요. CLI가 오류를 돌려주기만 하면 계속 `Real`이고 `error`에 담아요.
+
 ## gpui-component 시험 결과 (2026-12-06, pc-xmi.3): 쓰지 않음
 
 [longbridge/gpui-component](https://github.com/longbridge/gpui-component)를 임시 크레이트(저장소 밖)에서 시험했어요. 이 저장소의 `Cargo.toml`은 바꾸지 않았어요.
