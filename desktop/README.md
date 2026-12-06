@@ -40,3 +40,27 @@ cargo fmt --check && cargo clippy -- -D warnings && cargo test && cargo build -p
 ```sh
 cargo fmt --check && cargo clippy --locked -p papercast-service -- -D warnings && cargo test --locked -p papercast-service
 ```
+
+## 오디오 재생
+
+[`papercast-audio`](audio/)는 Rodio 0.23의 출력 장치와 Symphonia 0.5의 AAC/MP4 디코더를 사용해요. 실제 Qwen3 POC 에피소드(12분 4.52초, 24 kHz 모노 AAC)에서 기본 출력 장치를 열고 재생, 일시정지, 1.5배속, 앞뒤 이동, 끝으로 이동한 뒤 다시 재생을 확인했어요.
+
+`Player::open(path)`는 기본 출력 장치를 열고 일시정지 상태로 시작해요. `play()`, `pause()`, `seek(Duration)`, `set_speed(f32)`, `position()`, `duration()`을 제공해요. 위치는 배속과 관계없이 원본 파일의 시간으로 표시해요. 길이는 메타데이터에서 얻을 수 있으면 `Some(Duration)`을 반환해요. 배속 범위는 0.5~2.0이고, 배속을 바꾸면 음높이도 바뀌어요.
+
+### 30분 파일에서 위치 이동
+
+macOS 27.2.1 arm64와 Rust 1.100.1에서 일꾼과 같은 `afconvert -f m4af -d aac -b 64000` 설정으로 만든 30분 0.11초 AAC 파일(11.4 MB)을 썼어요. 일시정지 상태에서 27분으로 이동한 뒤 3분으로 돌아올 때의 호출 시간을 한 번씩 측정했어요. 출력 장치 버퍼와 Bluetooth를 거쳐 들리기까지의 시간은 별도로 측정하지 않았어요.
+
+| 방법 | 결과 | 27분 / 3분 이동 | 의존성·빌드 |
+|---|---|---:|---|
+| Rodio `Player::try_seek` (0.23의 재생 제어 API) | 앞뒤 이동 성공. 재생 제어 API의 위치는 배속이 반영된 시간이고, 재생 큐가 비면 이동 요청이 적용되지 않아요. | 37.6 / 39.8 ms | 두 방법이 같은 의존성을 사용해요. 직접 의존성은 Rodio 1개이고, arm64 macOS 런타임 의존성은 전이 의존성을 포함해 42개예요. 캐시된 소스로 빈 빌드 디렉터리에서 스모크 바이너리까지 빌드하는 데 8.55초가 걸렸어요. |
+| 파일 디코더를 이동한 뒤 같은 출력 장치에 재등록 | 채택. 일시정지와 배속을 유지하고, 재생이 끝난 뒤에도 탐색할 수 있어요. | 2.8 / 2.6 ms | 위와 같아요. |
+
+이동할 때 파일을 다시 열어 헤더를 읽으므로 파일이 이동하거나 지워지면 오류가 나요. 출력 장치가 바뀌었을 때 자동으로 다시 연결하는 동작은 후속 앱 연결에서 검증해야 해요.
+
+장치 없이 WAV 디코딩과 위치 계산을 확인하려면 `desktop/`에서 `cargo test -p papercast-audio`를 실행해요. 로컬 AAC m4a의 길이·앞뒤 이동·이동 뒤 샘플 디코딩은 아래 명령으로 확인해요.
+
+```sh
+PAPERCAST_TEST_M4A=/absolute/path/to/episode.m4a \
+  cargo test -p papercast-audio --test decoding m4a_duration_and_seek -- --ignored --nocapture
+```
