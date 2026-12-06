@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
+use std::{fs, io};
 
 use gpui::{Context, Task};
 use papercast_service::{
@@ -53,7 +54,7 @@ pub struct AppState {
     pub finding_cli: bool,
     pub run: RunState,
     pub run_notice: Option<&'static str>,
-    cli_path: Option<PathBuf>,
+    pub has_custom_data_home: bool,
     service: Option<Service>,
     run_messages: Option<Task<()>>,
     run_requested: bool,
@@ -68,10 +69,25 @@ fn app_config_path(home: Option<&Path>) -> Option<PathBuf> {
     Some(home?.join("Library/Application Support/PapercastApp/app.json"))
 }
 
+fn effective_data_home(config: &AppConfig, environment: Option<PathBuf>) -> Option<PathBuf> {
+    config.data_home.clone().or(environment)
+}
+
+fn prepare_data_home(path: &Path) -> io::Result<()> {
+    if !path.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "절대 경로로 저장 폴더를 선택해 주세요.",
+        ));
+    }
+    fs::create_dir_all(path)
+}
+
 fn choose_cli(
     source: DataSource,
+    home: Option<PathBuf>,
     locate: impl FnOnce() -> Discovery,
-) -> std::result::Result<(Box<dyn Cli + Send>, Option<PathBuf>), CliMissing> {
+) -> std::result::Result<(Box<dyn Cli + Send>, Option<WorkerConfig>), CliMissing> {
     if source == DataSource::Sample {
         return Ok((Box::new(sample_cli()), None));
     }
@@ -79,9 +95,13 @@ fn choose_cli(
         Discovery::Located { path } => Ok((
             Box::new(ProcessCli {
                 binary: path.clone(),
-                home: std::env::var_os("PAPERCAST_HOME").map(PathBuf::from),
+                home: home.clone(),
             }),
-            Some(path),
+            Some(WorkerConfig {
+                program: path,
+                home,
+                ..WorkerConfig::default()
+            }),
         )),
         Discovery::NotFound { tried } => Err(CliMissing {
             tried,
@@ -111,7 +131,7 @@ impl AppState {
             finding_cli: false,
             run: RunState::Idle,
             run_notice: None,
-            cli_path: None,
+            has_custom_data_home: false,
             service: None,
             run_messages: None,
             run_requested: false,
@@ -149,6 +169,10 @@ impl AppState {
             move |slot| {
                 let paths = SearchPaths::from_env();
                 let config_path = app_config_path(paths.home.as_deref());
+                let mut config = config_path
+                    .as_deref()
+                    .map(AppConfig::read)
+                    .unwrap_or_default();
                 if let Some(path) = selected {
                     if !is_usable(&path) {
                         return Err(format!(
@@ -159,36 +183,37 @@ impl AppState {
                     let Some(file) = &config_path else {
                         return Err("CLI 위치를 저장할 폴더를 찾을 수 없어요.".to_owned());
                     };
-                    AppConfig {
-                        cli_path: Some(path),
-                    }
-                    .write(file)
-                    .map_err(|error| format!("CLI 위치를 저장하지 못했어요. {error}"))?;
+                    config.cli_path = Some(path);
+                    config
+                        .write(file)
+                        .map_err(|error| format!("CLI 위치를 저장하지 못했어요. {error}"))?;
                 }
-                Ok(
-                    match choose_cli(source, || {
-                        let config = config_path
-                            .as_deref()
-                            .map(AppConfig::read)
-                            .unwrap_or_default();
-                        paths.locate(&config)
-                    }) {
-                        Ok((mut cli, path)) => {
-                            let loaded = Settings::load(&mut *cli);
-                            *slot = Some(cli);
-                            Ok((loaded, path))
-                        }
-                        Err(missing) => {
-                            *slot = None;
-                            Err(missing)
-                        }
-                    },
-                )
+                let home = effective_data_home(
+                    &config,
+                    std::env::var_os("PAPERCAST_HOME")
+                        .filter(|value| !value.is_empty())
+                        .map(PathBuf::from),
+                );
+                let chosen = match choose_cli(source, home, || paths.locate(&config)) {
+                    Ok((mut cli, worker)) => {
+                        let loaded = Settings::load(&mut *cli);
+                        *slot = Some(cli);
+                        Ok((loaded, worker))
+                    }
+                    Err(missing) => {
+                        *slot = None;
+                        Err(missing)
+                    }
+                };
+                Ok((chosen, config.data_home.is_some()))
             },
             |this, result, cx| {
                 this.finding_cli = false;
                 match result {
-                    Ok(chosen) => this.apply_cli(chosen, cx),
+                    Ok((chosen, has_custom_data_home)) => {
+                        this.has_custom_data_home = has_custom_data_home;
+                        this.apply_cli(chosen, cx);
+                    }
                     Err(message) => this.cli_selection_failed(message),
                 }
                 cx.notify();
@@ -198,13 +223,12 @@ impl AppState {
 
     fn apply_cli(
         &mut self,
-        chosen: std::result::Result<(Settings, Option<PathBuf>), CliMissing>,
+        chosen: std::result::Result<(Settings, Option<WorkerConfig>), CliMissing>,
         cx: &mut Context<Self>,
     ) {
         match chosen {
-            Ok((loaded, path)) => {
-                self.cli_path = path;
-                if let Some(rx) = self.replace_service() {
+            Ok((loaded, worker)) => {
+                if let Some(rx) = self.replace_service(worker) {
                     self.run_messages = Some(cx.spawn(async move |this, cx| {
                         loop {
                             cx.background_executor().timer(RUN_POLL_EVERY).await;
@@ -239,8 +263,7 @@ impl AppState {
     }
 
     fn mark_cli_missing(&mut self, missing: CliMissing) {
-        self.cli_path = None;
-        self.replace_service();
+        self.replace_service(None);
         self.items.clear();
         self.status = None;
         self.error = Some(CLI_MISSING_MESSAGE.into());
@@ -253,7 +276,10 @@ impl AppState {
         }
     }
 
-    fn replace_service(&mut self) -> Option<mpsc::Receiver<ServiceMessage>> {
+    fn replace_service(
+        &mut self,
+        config: Option<WorkerConfig>,
+    ) -> Option<mpsc::Receiver<ServiceMessage>> {
         self.shutdown_service();
         self.run = RunState::Idle;
         self.run_notice = None;
@@ -261,15 +287,69 @@ impl AppState {
         if self.source == DataSource::Sample {
             return None;
         }
-        let program = self.cli_path.clone()?;
+        let config = config?;
         let (tx, rx) = mpsc::channel();
-        let config = WorkerConfig {
-            program,
-            home: std::env::var_os("PAPERCAST_HOME").map(PathBuf::from),
-            ..WorkerConfig::default()
-        };
         self.service = Some(Service::start_paused(config, DEFAULT_INTERVAL, tx));
         Some(rx)
+    }
+
+    pub fn data_home(&self) -> Option<PathBuf> {
+        self.status.as_ref().map(|status| status.home.clone())
+    }
+
+    pub fn can_change_data_home(&self) -> bool {
+        self.source == DataSource::Real
+            && !self.finding_cli
+            && !self.run_requested
+            && self.run == RunState::Idle
+            && self
+                .status
+                .as_ref()
+                .is_none_or(|status| status.running.is_none())
+    }
+
+    pub fn set_data_home(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) {
+        if !self.can_change_data_home() {
+            return;
+        }
+        let result = (|| {
+            let home = std::env::var_os("HOME").filter(|value| !value.is_empty());
+            let file = app_config_path(home.as_deref().map(Path::new))
+                .ok_or_else(|| "설정을 저장할 폴더를 찾을 수 없어요.".to_owned())?;
+            if let Some(path) = &path {
+                prepare_data_home(path).map_err(|error| {
+                    format!("저장 폴더를 사용할 수 없어요. {} ({error})", path.display())
+                })?;
+            }
+            let mut config = AppConfig::read(&file);
+            config.data_home = path;
+            config
+                .write(&file)
+                .map_err(|error| format!("저장 폴더 설정을 저장하지 못했어요. {error}"))
+        })();
+        if let Err(message) = result {
+            self.error = Some(message);
+            cx.notify();
+            return;
+        }
+        self.shutdown_service();
+        self.items.clear();
+        self.status = None;
+        self.events.clear();
+        self.find_cli(None, cx);
+    }
+
+    pub fn open_data_home(&self) -> io::Result<()> {
+        if self.source == DataSource::Real
+            && !self.finding_cli
+            && let Some(path) = self.data_home()
+        {
+            prepare_data_home(&path)?;
+            std::process::Command::new("/usr/bin/open")
+                .arg(path)
+                .spawn()?;
+        }
+        Ok(())
     }
 
     pub fn shutdown_service(&mut self) {
@@ -568,9 +648,13 @@ mod tests {
         );
         let mut state = state();
         state.source = DataSource::Real;
-        state.cli_path = Some(fixture.program());
         assert!(!state.settings.auto_run);
-        let rx = state.replace_service().unwrap();
+        let rx = state
+            .replace_service(Some(WorkerConfig {
+                program: fixture.program(),
+                ..WorkerConfig::default()
+            }))
+            .unwrap();
         assert!(matches!(
             rx.recv_timeout(Duration::from_millis(200)),
             Err(mpsc::RecvTimeoutError::Timeout)
@@ -659,7 +743,7 @@ mod tests {
             finding_cli: false,
             run: RunState::Idle,
             run_notice: None,
-            cli_path: None,
+            has_custom_data_home: false,
             service: None,
             run_messages: None,
             run_requested: false,
@@ -698,7 +782,7 @@ mod tests {
         state.source = DataSource::Real;
         state.apply_snapshot(snapshot(&mut sample_cli()));
         let tried = vec![PathBuf::from("/nonexistent/papercast-cli")];
-        let chosen = choose_cli(state.source, || Discovery::NotFound {
+        let chosen = choose_cli(state.source, None, || Discovery::NotFound {
             tried: tried.clone(),
         });
         let Err(missing) = chosen else {
@@ -715,16 +799,77 @@ mod tests {
 
     #[test]
     fn explicit_sample_mode_skips_discovery() {
-        let (mut cli, path) = choose_cli(DataSource::Sample, || panic!("Unexpected discovery"))
-            .ok()
-            .unwrap();
+        let (mut cli, worker) =
+            choose_cli(DataSource::Sample, None, || panic!("Unexpected discovery"))
+                .ok()
+                .unwrap();
         assert_eq!(cli.list(&ListOptions::default()).unwrap().len(), 6);
-        assert!(path.is_none());
+        assert!(worker.is_none());
         let mut state = state();
-        state.cli_path = Some("/unused/papercast-cli".into());
-        assert!(state.replace_service().is_none());
+        assert!(
+            state
+                .replace_service(Some(WorkerConfig::default()))
+                .is_none()
+        );
         assert!(state.service.is_none() && !state.can_run());
         assert!(!state.can_set_auto_run());
+    }
+
+    #[test]
+    fn prefers_the_app_override_then_the_environment_then_the_worker_default() {
+        let mut config = AppConfig {
+            data_home: Some("/configured".into()),
+            ..AppConfig::default()
+        };
+        let environment = Some(PathBuf::from("/environment"));
+        assert_eq!(
+            effective_data_home(&config, environment.clone()),
+            config.data_home
+        );
+        config.data_home = None;
+        assert_eq!(
+            effective_data_home(&config, environment.clone()),
+            environment
+        );
+        assert_eq!(effective_data_home(&config, None), None);
+    }
+
+    #[test]
+    fn requires_an_absolute_directory_for_the_data_home() {
+        assert_eq!(
+            prepare_data_home(Path::new("relative")).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let file = std::env::current_exe().unwrap();
+        assert!(prepare_data_home(&file).is_err());
+        assert!(prepare_data_home(file.parent().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn locks_data_home_changes_unless_the_real_worker_is_idle() {
+        let mut state = state();
+        assert!(!state.can_change_data_home());
+        state.source = DataSource::Real;
+        assert!(state.can_change_data_home());
+        state.finding_cli = true;
+        assert!(!state.can_change_data_home());
+        state.finding_cli = false;
+        state.run_requested = true;
+        assert!(!state.can_change_data_home());
+        state.run_requested = false;
+        state.run = RunState::Finished;
+        assert!(!state.can_change_data_home());
+        state.run = RunState::Idle;
+        state.status = Some(Status {
+            running: Some(
+                serde_json::from_str(
+                    r#"{"run_id":"test","pid":1,"trigger":"cli","started_at":"now"}"#,
+                )
+                .unwrap(),
+            ),
+            ..Status::default()
+        });
+        assert!(!state.can_change_data_home());
     }
 
     #[test]
