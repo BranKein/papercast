@@ -1,0 +1,153 @@
+pub mod event;
+pub mod scheduler;
+pub mod worker;
+
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, SystemTime};
+
+use event::EventLine;
+use scheduler::Scheduler;
+use worker::{Job, RunOutcome, RunningWorker, WorkerConfig};
+
+#[derive(Debug)]
+pub enum ServiceMessage {
+    Event(EventLine),
+    RunFinished(RunOutcome),
+    Busy,
+    SpawnFailed(String),
+}
+
+enum Command {
+    Run(Job),
+    Pause,
+    Resume,
+    Stop,
+    Shutdown,
+}
+
+pub struct Service {
+    commands: Sender<Command>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Service {
+    pub fn start(config: WorkerConfig, interval: Duration, tx: Sender<ServiceMessage>) -> Self {
+        let (commands, rx) = mpsc::channel();
+        let thread = thread::spawn(move || run_service(config, interval, rx, tx));
+        Self {
+            commands,
+            thread: Some(thread),
+        }
+    }
+
+    pub fn run_now(&self) {
+        let _ = self.commands.send(Command::Run(Job::Tick));
+    }
+
+    pub fn run_item(&self, item: String, until: String) {
+        let _ = self
+            .commands
+            .send(Command::Run(Job::RunItem { item, until }));
+    }
+
+    pub fn pause(&self) {
+        let _ = self.commands.send(Command::Pause);
+    }
+
+    pub fn resume(&self) {
+        let _ = self.commands.send(Command::Resume);
+    }
+
+    pub fn stop_current(&self) {
+        let _ = self.commands.send(Command::Stop);
+    }
+
+    pub fn shutdown(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            let _ = self.commands.send(Command::Shutdown);
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn run_service(
+    config: WorkerConfig,
+    interval: Duration,
+    commands: Receiver<Command>,
+    messages: Sender<ServiceMessage>,
+) {
+    let mut scheduler = Scheduler::new(interval);
+    let mut running: Option<RunningWorker> = None;
+
+    loop {
+        if let Some(outcome) = running.as_mut().and_then(RunningWorker::try_wait) {
+            running = None;
+            scheduler.mark_finished();
+            send_outcome(&messages, outcome);
+        }
+
+        let now = SystemTime::now();
+        let command = if running.is_some() {
+            // shortcut: poll the active worker result, multiplex messages if more sources are added.
+            commands.recv_timeout(Duration::from_millis(100))
+        } else if let Some(next) = scheduler.next_due(now) {
+            commands.recv_timeout(next.duration_since(now).unwrap_or_default())
+        } else {
+            commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+
+        let job = match command {
+            Ok(Command::Run(job)) if scheduler.run_now() => job,
+            Err(RecvTimeoutError::Timeout) if scheduler.due(SystemTime::now()) => Job::Tick,
+            Ok(Command::Pause) => {
+                scheduler.pause();
+                continue;
+            }
+            Ok(Command::Resume) => {
+                scheduler.resume();
+                continue;
+            }
+            Ok(Command::Stop) => {
+                if let Some(worker) = &running {
+                    worker.request_stop();
+                }
+                continue;
+            }
+            Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
+            Ok(Command::Run(_)) | Err(RecvTimeoutError::Timeout) => continue,
+        };
+
+        scheduler.mark_started(SystemTime::now());
+        let events = messages.clone();
+        match worker::spawn(&config, job, move |event| {
+            let _ = events.send(ServiceMessage::Event(event));
+        }) {
+            Ok(worker) => running = Some(worker),
+            Err(error) => {
+                scheduler.mark_finished();
+                let _ = messages.send(ServiceMessage::SpawnFailed(error.to_string()));
+            }
+        }
+    }
+
+    if let Some(mut worker) = running {
+        worker.stop();
+        send_outcome(&messages, worker.wait());
+    }
+}
+
+fn send_outcome(messages: &Sender<ServiceMessage>, outcome: RunOutcome) {
+    let message = if outcome.busy() {
+        ServiceMessage::Busy
+    } else {
+        ServiceMessage::RunFinished(outcome)
+    };
+    let _ = messages.send(message);
+}
