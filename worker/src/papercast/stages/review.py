@@ -12,6 +12,7 @@ from papercast.config import Config, EngineConfig
 from papercast.engines import registry, select
 from papercast.engines.base import Engine, EngineRequest
 from papercast.engines.usage import Usage
+from papercast.stages import job_dir
 
 REQUIRED_SECTIONS = (
     "한 줄 요약",
@@ -171,15 +172,19 @@ def run(
             )
             engine = get_engine(fallback.engine)
 
-        result = engine.run(
-            EngineRequest(
-                stage="review",
-                prompt=prompt,
-                model=outcome.model or "",
-                workdir=directory,
-                timeout_s=workdir_timeout_s,
-            )
-        )
+        try:
+            with job_dir(home, directory, ("paper.pdf", "paper.txt")) as job:
+                result = engine.run(
+                    EngineRequest(
+                        stage="review",
+                        prompt=prompt,
+                        model=outcome.model or "",
+                        workdir=job,
+                        timeout_s=workdir_timeout_s,
+                    )
+                )
+        except OSError:
+            return replace(outcome, error="job_dir_error")
         if not result.ok:
             state = "waiting_quota" if result.kind == "limit_reached" else "failed"
             return replace(outcome, state=state, error=result.kind)

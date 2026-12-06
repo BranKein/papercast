@@ -97,12 +97,9 @@ def test_run_writes_review_and_builds_prompt(home, paper):
     assert output.read_text(encoding="utf-8") == VALID
     assert {path.name for path in directory.iterdir()} == {"paper.txt", "review.md"}
     (request,) = engine.calls
-    assert (request.stage, request.model, request.workdir, request.timeout_s) == (
-        "review",
-        "opus",
-        directory,
-        30,
-    )
+    assert (request.stage, request.model, request.timeout_s) == ("review", "opus", 30)
+    assert request.workdir.parent == paths.jobs_dir(home)
+    assert not request.workdir.exists()
     assert "별도 지침 없음" in request.prompt
     assert "첫 번째 주석" not in request.prompt
     assert "연구 관심사" in request.prompt
@@ -117,7 +114,7 @@ def test_run_retries_invalid_review_once_with_same_engine(home, paper):
     result = run_review(home, item, {"claude": engine})
     assert result.state == "done"
     assert result.error is None
-    assert engine.calls == [engine.calls[0]] * 2
+    assert [call.prompt for call in engine.calls] == [engine.calls[0].prompt] * 2
     assert (directory / "review.md").read_text(encoding="utf-8") == VALID
 
 
@@ -285,3 +282,18 @@ def test_apply_updates_review_stage_and_files(home, paper):
     }
     assert done["stages"]["fetch"] == item["stages"]["fetch"]
     assert done["files"]["review"] == f"library/{item_id}/review.md"
+
+
+def test_engine_sees_only_copied_paper_files(home, paper):
+    item, directory = paper
+    (directory / "paper.pdf").write_bytes(b"%PDF-")
+    (directory / "review.md").write_text("이전 리뷰", encoding="utf-8")
+    seen = []
+
+    class Spy(FakeEngine):
+        def run(self, request):
+            seen.append(sorted(path.name for path in request.workdir.iterdir()))
+            return super().run(request)
+
+    assert run_review(home, item, {"claude": Spy({"review": VALID})}).state == "done"
+    assert seen == [["paper.pdf", "paper.txt"]]
