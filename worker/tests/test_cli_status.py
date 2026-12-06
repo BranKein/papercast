@@ -1,13 +1,26 @@
 import json
 from contextlib import closing
+from threading import Barrier
 
 import pytest
 
 from papercast import __version__, db, lock, paths
 from papercast.cli import main
+from papercast.engines import usage
+
+
+@pytest.fixture
+def installed_engines(monkeypatch):
+    installed = {}
+    monkeypatch.setattr("papercast.cli.shutil.which", installed.get)
+    return installed
 
 
 def test_status_on_fresh_home(home, tmp_path, monkeypatch, capsys):
+    def fake_read(engine):
+        pytest.fail(f"Unexpected usage read for {engine}")
+
+    monkeypatch.setattr(usage, "read", fake_read)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setenv("PATH", str(tmp_path))
     executable = tmp_path / "codex"
@@ -54,6 +67,95 @@ def test_status_on_fresh_home(home, tmp_path, monkeypatch, capsys):
         },
     }
     assert paths.db_path(home).is_file()
+
+
+@pytest.mark.parametrize(
+    ("claude_windows", "limit_reached", "claude_remaining", "available"),
+    [
+        ((93, 75), False, {"five_hour_pct": 93, "weekly_pct": 75}, True),
+        ((15, None), False, {"five_hour_pct": 15, "weekly_pct": None}, True),
+        ((93, 14), False, {"five_hour_pct": 93, "weekly_pct": 14}, False),
+        ((93, 75), True, {"five_hour_pct": 93, "weekly_pct": 75}, False),
+        (None, False, None, True),
+    ],
+)
+def test_status_with_usage(
+    home,
+    monkeypatch,
+    capsys,
+    installed_engines,
+    claude_windows,
+    limit_reached,
+    claude_remaining,
+    available,
+):
+    installed_engines.update(claude="/bin/claude", codex="/bin/codex")
+    started = Barrier(2, timeout=5)
+
+    def fake_read(engine):
+        started.wait()
+        if engine == "codex":
+            return usage.Usage((usage.Window("7d", 84, None),), False)
+        if claude_windows is None:
+            return None
+        windows = tuple(
+            usage.Window(name, pct, None)
+            for name, pct in zip(("5h", "7d"), claude_windows, strict=True)
+            if pct is not None
+        )
+        return usage.Usage(windows, limit_reached)
+
+    monkeypatch.setattr(usage, "read", fake_read)
+    assert main(["status", "--usage", "--json"]) == 0
+    out, err = capsys.readouterr()
+    assert err == ""
+    assert json.loads(out)["data"]["engines"] == {
+        "claude": {
+            "installed": True,
+            "path": "/bin/claude",
+            "remaining": claude_remaining,
+            "min_remaining_pct": 15,
+            "available": available,
+        },
+        "codex": {
+            "installed": True,
+            "path": "/bin/codex",
+            "remaining": {"five_hour_pct": None, "weekly_pct": 84},
+            "min_remaining_pct": 15,
+            "available": True,
+        },
+    }
+
+
+def test_status_usage_skips_uninstalled_engine(
+    home, monkeypatch, capsys, installed_engines
+):
+    installed_engines["claude"] = "/bin/claude"
+    calls = []
+
+    def fake_read(engine):
+        calls.append(engine)
+        return usage.Usage(
+            (usage.Window("5h", 93, None), usage.Window("7d", 75, None)), False
+        )
+
+    monkeypatch.setattr(usage, "read", fake_read)
+    assert main(["status", "--usage", "--json"]) == 0
+    out, _ = capsys.readouterr()
+    assert json.loads(out)["data"]["engines"]["codex"] == {
+        "installed": False,
+        "path": None,
+        "remaining": None,
+        "min_remaining_pct": 15,
+        "available": False,
+    }
+
+    assert main(["status", "--usage"]) == 0
+    out, err = capsys.readouterr()
+    assert "claude: 5h 93% · 7d 75%" in out
+    assert "codex:" not in out
+    assert err == ""
+    assert calls == ["claude", "claude"]
 
 
 def test_status_reports_holder_items_latest_run_and_warnings(home, monkeypatch, capsys):

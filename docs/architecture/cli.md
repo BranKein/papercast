@@ -157,7 +157,7 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 ### 4.5 `status`
 
 ```
-papercast-cli status [--json]
+papercast-cli status [--usage] [--json]
 ```
 
 ```json
@@ -179,8 +179,10 @@ papercast-cli status [--json]
 }
 ```
 
-- `running`은 잠금이 잡혀 있을 때만 객체, 아니면 `null`. `remaining.*`은 **남은 양**(100 − 사용률), 못 읽으면 `null`(4.7의 "사용량 모름").
-- `status`는 **엔진을 호출하지 않아요**(사용량 읽기 + `--version`만). 빠르고 가벼워서 GUI가 자주 불러도 돼요.
+- `running`은 잠금이 잡혀 있을 때만 객체, 아니면 `null`이에요.
+- 기본 `status`는 실행 파일 경로만 확인해요. 엔진을 호출하지 않으며, `remaining`은 `null`이고 `available`은 설치 여부와 같아요.
+- `--usage`를 붙이면 설치된 엔진의 사용량을 병렬로 조회해요. 인증 상태 확인이나 엔진 프로세스 실행이 필요해 응답이 늦어질 수 있어요. 위 예시는 `--usage` 출력이에요. `remaining.*`은 남은 양(100 − 사용률)이고, 읽지 못한 창은 `null`이에요. 사용량을 읽지 못한 엔진의 `remaining` 전체는 `null`이에요. 일반 텍스트 출력에는 엔진별 남은 양을 한 줄씩 표시해요.
+- `--usage`에서 `available`은 설치되어 있고, 엔진이 한도 도달을 보고하지 않았으며, 확인한 모든 창이 `[engine_limits]`의 해당 엔진 기준 이상일 때 `true`예요. 설치된 엔진의 사용량을 읽지 못해도 `available`은 `true`예요(4.7의 "사용량 모름").
 
 ### 4.6 `stop`
 
