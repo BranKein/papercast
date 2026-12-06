@@ -154,7 +154,13 @@ printf 'progress' >&2
         "default_permissions": "papercast",
         "permissions": {
             "papercast": {
-                "filesystem": {":minimal": "read", str(workdir.resolve()): "read"},
+                "filesystem": {
+                    ":minimal": "read",
+                    str(workdir.resolve()): "read",
+                    # codex's sandbox helper re-executes the binary
+                    str(bin_dir): "read",
+                    str(bin_dir.resolve()): "read",
+                },
                 "network": {"enabled": False},
             }
         },

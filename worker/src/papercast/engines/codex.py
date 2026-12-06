@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -63,10 +65,18 @@ class CodexEngine:
 def _permission_args(workdir: Path) -> list[str]:
     # Model tools can read jobs/<job_id> and the minimal system paths.
     # The CLI host writes the final answer outside the model's tool sandbox.
-    job = json.dumps(str(workdir), ensure_ascii=False)
+    # The sandbox helper re-executes codex, so its install dirs must be readable too.
+    found = shutil.which("codex", path=scrubbed_env().get("PATH"))
+    dirs = {workdir}
+    if found:
+        dirs |= {Path(found).parent, Path(os.path.realpath(found)).parent}
+    grants = "".join(
+        f', {json.dumps(str(path), ensure_ascii=False)} = "read"'
+        for path in sorted(dirs)
+    )
     profile = (
-        'permissions={ papercast = { filesystem = { ":minimal" = "read", '
-        f'{job} = "read"'
+        'permissions={ papercast = { filesystem = { ":minimal" = "read"'
+        f"{grants}"
         " }, network = { enabled = false } } }"
     )
     return [
