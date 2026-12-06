@@ -64,7 +64,8 @@ def run_engine_stage(
             candidate = EngineConfig(outcome.engine, "", outcome.model or "")
         else:
             if (
-                outcome.fallback_used
+                settings.engine == "fake"
+                or outcome.fallback_used
                 or not settings.fallback
                 or settings.fallback == settings.engine
             ):
