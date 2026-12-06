@@ -10,7 +10,7 @@ use crate::{
     },
     areas::{
         add_paper::AddPaper,
-        mini_player,
+        mini_player::{self, MiniPlayer},
         queue::{self, QueuePanel},
         rail,
         top_bar::TopBar,
@@ -36,8 +36,7 @@ pub struct Shell {
     rail_override: Option<RailMode>,
     /// Whether the queue overlay is open while the queue is not docked.
     queue_open: bool,
-    /// slot: pc-xmi.13 turns this on once something has been played.
-    mini_player_visible: bool,
+    mini_player: Entity<MiniPlayer>,
     focus: FocusHandle,
     _appearance: Subscription,
 }
@@ -59,6 +58,9 @@ impl Shell {
         // Key bindings are scoped to the "Shell" context, so the shell holds focus by default.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let mini_player = cx.new(|_| MiniPlayer::new());
+        cx.observe(&mini_player, |_, _, cx| cx.notify()).detach();
+        cx.set_global(mini_player::Handle(mini_player.clone()));
         Self {
             _settings: settings,
             top_bar: cx.new(|cx| TopBar::new(state.clone(), cx)),
@@ -74,7 +76,7 @@ impl Shell {
             route: Route::default(),
             rail_override: None,
             queue_open: false,
-            mini_player_visible: false,
+            mini_player,
             focus,
             _appearance: appearance,
         }
@@ -130,8 +132,9 @@ impl Render for Shell {
                 this.add_paper
                     .update(cx, |dialog, cx| dialog.open(window, cx))
             }))
-            // slot: pc-xmi.13 plays or pauses the current episode.
-            .on_action(|_: &TogglePlayback, _, _| {})
+            .on_action(cx.listener(|this, _: &TogglePlayback, _, cx| {
+                this.mini_player.update(cx, |player, cx| player.toggle(cx))
+            }))
             .flex()
             .flex_col()
             .size_full()
@@ -173,8 +176,8 @@ impl Render for Shell {
                         )
                     }),
             )
-            .when(self.mini_player_visible, |el| {
-                el.child(mini_player::render(k))
+            .when(self.mini_player.read(cx).visible(), |el| {
+                el.child(self.mini_player.clone())
             })
             .when(self.add_paper.read(cx).is_open(), |el| {
                 el.child(self.add_paper.clone())
