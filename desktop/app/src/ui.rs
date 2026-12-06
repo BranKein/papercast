@@ -9,6 +9,7 @@ use crate::{
         ToggleQueue, ToggleRail,
     },
     areas::{
+        add_paper::AddPaper,
         mini_player,
         queue::{self, QueuePanel},
         rail,
@@ -26,6 +27,7 @@ pub struct Shell {
     _settings: Settings,
     _state: Entity<AppState>,
     top_bar: Entity<TopBar>,
+    add_paper: Entity<AddPaper>,
     queue: Entity<QueuePanel>,
     views: Views,
     _state_observer: Subscription,
@@ -60,6 +62,11 @@ impl Shell {
         Self {
             _settings: settings,
             top_bar: cx.new(|cx| TopBar::new(state.clone(), cx)),
+            add_paper: {
+                let dialog = cx.new(|cx| AddPaper::new(state.clone(), cx));
+                cx.observe(&dialog, |_, _, cx| cx.notify()).detach();
+                dialog
+            },
             queue: cx.new(|cx| QueuePanel::new(state.clone(), cx)),
             views: Views::new(&state, cx),
             _state: state,
@@ -119,8 +126,10 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ToggleQueue, _, cx| this.toggle_queue(cx)))
             // slot: pc-xmi.9 focuses the search field.
             .on_action(|_: &FocusSearch, _, _| {})
-            // slot: pc-xmi.8 opens the add-paper dialog.
-            .on_action(|_: &NewPaper, _, _| {})
+            .on_action(cx.listener(|this, _: &NewPaper, window, cx| {
+                this.add_paper
+                    .update(cx, |dialog, cx| dialog.open(window, cx))
+            }))
             // slot: pc-xmi.13 plays or pauses the current episode.
             .on_action(|_: &TogglePlayback, _, _| {})
             .flex()
@@ -166,6 +175,9 @@ impl Render for Shell {
             )
             .when(self.mini_player_visible, |el| {
                 el.child(mini_player::render(k))
+            })
+            .when(self.add_paper.read(cx).is_open(), |el| {
+                el.child(self.add_paper.clone())
             })
     }
 }
