@@ -3,6 +3,7 @@ mod settings;
 mod state;
 mod theme;
 mod ui;
+mod widgets;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use ui::Shell;
