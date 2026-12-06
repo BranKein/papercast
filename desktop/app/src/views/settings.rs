@@ -1,23 +1,231 @@
-use gpui::{Context, Entity, IntoElement, Render, Window};
+use gpui::{
+    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::*,
+};
 
-use crate::{state::AppState, theme::Theme};
+use crate::{
+    settings::Settings,
+    state::AppState,
+    theme::{
+        Colors, FONT_UI, FS_2XL, FS_LG, FS_SM, FS_XS, Mode, Palette, R_LG, R_MD, SP_1, SP_2, SP_3,
+        SP_4, SP_5, Theme,
+    },
+};
 
-/// Settings screen. pc-xmi.11 owns this file.
+const PALETTES: [Palette; 3] = [Palette::Ink, Palette::Metro, Palette::Celadon];
+const MODES: [Mode; 3] = [Mode::Light, Mode::Dark, Mode::System];
+
+fn palette_label(palette: Palette) -> &'static str {
+    match palette {
+        Palette::Ink => "먹",
+        Palette::Metro => "지하철",
+        Palette::Celadon => "청자",
+    }
+}
+
+fn mode_label(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Light => "라이트",
+        Mode::Dark => "다크",
+        Mode::System => "시스템",
+    }
+}
+
+/// Settings screen: appearance (palette and light/dark mode).
 pub struct SettingsView {
-    // slot: pc-xmi.11 reads `state.read(cx).settings` and calls `update_settings`.
-    #[allow(dead_code)]
     state: Entity<AppState>,
+    _observer: Subscription,
 }
 
 impl SettingsView {
-    pub fn new(state: Entity<AppState>, _cx: &mut Context<Self>) -> Self {
-        Self { state }
+    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+        let observer = cx.observe(&state, |_, _, cx| cx.notify());
+        Self {
+            state,
+            _observer: observer,
+        }
+    }
+
+    fn apply(&self, settings: Settings, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |state, cx| state.update_settings(settings, cx));
+    }
+
+    fn palette_card(
+        &self,
+        palette: Palette,
+        current: Settings,
+        shown: &Colors,
+        ui: &Colors,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let selected = current.palette == palette;
+        let label = palette_label(palette);
+        let swatch = |color| {
+            div()
+                .size(SP_5)
+                .rounded(R_MD)
+                .border_1()
+                .border_color(shown.line)
+                .bg(color)
+        };
+        div()
+            .id(("palette", palette as usize))
+            .role(Role::RadioButton)
+            .aria_label(label)
+            .aria_selected(selected)
+            .tab_index(0)
+            .cursor_pointer()
+            .flex()
+            .flex_col()
+            .gap(SP_3)
+            .w(gpui::px(150.0))
+            .p(SP_3)
+            .rounded(R_LG)
+            .border_2()
+            .border_color(if selected { ui.accent } else { ui.line })
+            .bg(shown.bg)
+            .text_color(shown.text)
+            .focus_visible(|style| style.border_color(ui.running))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.apply(Settings { palette, ..current }, cx);
+            }))
+            .child(
+                div()
+                    .flex()
+                    .gap(SP_2)
+                    .child(swatch(shown.bg))
+                    .child(swatch(shown.accent))
+                    .child(swatch(shown.text)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(FS_LG)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(label),
+                    )
+                    .when(selected, |el| {
+                        el.child(div().text_size(FS_XS).child("선택됨"))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn mode_button(
+        &self,
+        mode: Mode,
+        current: Settings,
+        ui: &Colors,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let selected = current.mode == mode;
+        let label = mode_label(mode);
+        div()
+            .id(("mode", mode as usize))
+            .role(Role::RadioButton)
+            .aria_label(label)
+            .aria_selected(selected)
+            .tab_index(0)
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(SP_1)
+            .h(SP_5 + R_MD)
+            .px(SP_3)
+            .rounded(R_MD)
+            .border_1()
+            .border_color(if selected { ui.accent } else { ui.off })
+            .bg(if selected { ui.accent } else { ui.bg })
+            .text_color(if selected { ui.accent_ink } else { ui.text })
+            .text_size(FS_SM)
+            .font_weight(FontWeight::MEDIUM)
+            .focus_visible(|style| style.border_color(ui.running))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.apply(Settings { mode, ..current }, cx);
+            }))
+            .child(if selected {
+                format!("✓ {label}")
+            } else {
+                label.to_owned()
+            })
+            .into_any_element()
     }
 }
 
 impl Render for SettingsView {
-    // slot: pc-xmi.11 replaces this placeholder.
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        super::placeholder("설정", cx.global::<Theme>().colors())
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = cx.global::<Theme>().colors();
+        let (current, error) = {
+            let state = self.state.read(cx);
+            (state.settings, state.error.clone())
+        };
+        // Swatches show each palette in the scheme the app is using right now.
+        let scheme = current.mode.resolve(window.appearance());
+        let cards = PALETTES.map(|palette| {
+            self.palette_card(palette, current, Colors::of(palette, scheme), ui, cx)
+        });
+        let modes = MODES.map(|mode| self.mode_button(mode, current, ui, cx));
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .gap(SP_4)
+            .p(SP_5)
+            .font_family(FONT_UI)
+            .text_color(ui.text)
+            .child(div().text_size(FS_2XL).child("설정"))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(SP_3)
+                    .child(
+                        div()
+                            .text_size(FS_LG)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("화면 모양"),
+                    )
+                    .child(
+                        div()
+                            .text_size(FS_SM)
+                            .text_color(ui.text_2)
+                            .child("색 세트"),
+                    )
+                    .child(div().flex().flex_wrap().gap(SP_3).children(cards))
+                    .child(div().text_size(FS_SM).text_color(ui.text_2).child("밝기"))
+                    .child(div().flex().gap(SP_2).children(modes))
+                    .children(error.map(|message| {
+                        div()
+                            .text_size(FS_SM)
+                            .text_color(ui.fail_text)
+                            .child(format!("저장하지 못했어요: {message}"))
+                    })),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_cover_every_choice_in_order() {
+        assert_eq!(PALETTES.map(palette_label), ["먹", "지하철", "청자"]);
+        assert_eq!(MODES.map(mode_label), ["라이트", "다크", "시스템"]);
+    }
+
+    #[test]
+    fn element_ids_are_distinct() {
+        let ids: Vec<_> = PALETTES.iter().map(|p| *p as usize).collect();
+        assert_eq!(ids, [0, 1, 2]);
+        let ids: Vec<_> = MODES.iter().map(|m| *m as usize).collect();
+        assert_eq!(ids, [0, 1, 2]);
     }
 }
