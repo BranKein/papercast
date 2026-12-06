@@ -72,10 +72,11 @@ class CliResult:
         )
 
 
+# USER is needed: without it `claude` cannot find its macOS keychain login ("Not logged in").
 def scrubbed_env() -> dict[str, str]:
     return {
         name: os.environ[name]
-        for name in ("PATH", "HOME", "LANG")
+        for name in ("PATH", "HOME", "LANG", "USER")
         if name in os.environ
     }
 
