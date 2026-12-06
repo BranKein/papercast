@@ -176,6 +176,34 @@ def _extract_text(pdf_path: Path, txt_path: Path, run) -> None:
         raise _FetchError("no_text")
 
 
+def extract_text(item_id: str, home: Path, *, run=subprocess.run) -> FetchResult:
+    """Extract text from an already imported PDF without updating its queue state."""
+    try:
+        directory = queue._writable_item_dir(home, item_id)
+        pdf_path = directory / "paper.pdf"
+        txt_path = directory / "paper.txt"
+        if not pdf_path.is_file():
+            return FetchResult("needs_pdf", error="pdf_required")
+        if pdf_path.stat().st_size > MAX_PDF_BYTES:
+            return FetchResult("failed", error="pdf_too_large")
+        with pdf_path.open("rb") as pdf:
+            if pdf.read(len(_PDF_MAGIC)) != _PDF_MAGIC:
+                return FetchResult("failed", error="not_pdf")
+        with TemporaryDirectory(dir=directory) as temporary:
+            extracted = Path(temporary) / "paper.txt"
+            _extract_text(pdf_path, extracted, run)
+            os.replace(extracted, txt_path)
+        return FetchResult("done", pdf_path=pdf_path, txt_path=txt_path)
+    except _FetchError as error:
+        return FetchResult("failed", error=str(error))
+    except (TimeoutError, subprocess.TimeoutExpired):
+        return FetchResult("failed", error="timeout")
+    except subprocess.CalledProcessError:
+        return FetchResult("failed", error="pdf_tool_failed")
+    except (OSError, ValueError):
+        return FetchResult("failed", error="fetch_error")
+
+
 def fetch(
     item: dict,
     home: Path,
