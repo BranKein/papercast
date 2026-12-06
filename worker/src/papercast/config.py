@@ -28,6 +28,7 @@ class AudioConfig:
 class UiConfig:
     palette: str = "ink"
     mode: str = "system"
+    auto_run: str = "false"
 
 
 def _default_engines() -> dict[str, EngineConfig]:
@@ -149,6 +150,8 @@ def set_value(path: Path, key: str, value: str) -> dict:
         choices = ("ink", "metro", "celadon")
     elif key == "ui.mode":
         choices = ("light", "dark", "system")
+    elif key == "ui.auto_run":
+        choices = ("true", "false")
     elif key.startswith("engines."):
         if key.endswith(".engine"):
             choices = ("claude", "codex", "fake")
