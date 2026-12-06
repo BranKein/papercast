@@ -1,6 +1,6 @@
 use gpui::{
-    Context, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
-    Styled, Subscription, Window, div, prelude::*,
+    Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement,
+    Render, Styled, Subscription, Window, div, prelude::*,
 };
 
 use crate::{
@@ -19,7 +19,8 @@ use crate::{
 
 pub struct Shell {
     _settings: Settings,
-    _state: AppState,
+    _state: Entity<AppState>,
+    _state_observer: Subscription,
     route: Route,
     /// The user's manual rail choice; `None` follows the width rule.
     rail_override: Option<RailMode>,
@@ -34,7 +35,7 @@ pub struct Shell {
 impl Shell {
     pub fn new(
         settings: Settings,
-        state: AppState,
+        state: Entity<AppState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -43,12 +44,15 @@ impl Shell {
             Theme::refresh_system(cx);
             cx.notify();
         });
+        // Repaint when the shared state (data, settings) changes.
+        let state_observer = cx.observe(&state, |_, _, cx| cx.notify());
         // Key bindings are scoped to the "Shell" context, so the shell holds focus by default.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self {
             _settings: settings,
             _state: state,
+            _state_observer: state_observer,
             route: Route::default(),
             rail_override: None,
             queue_open: false,
