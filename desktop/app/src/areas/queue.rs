@@ -1,9 +1,12 @@
 //! D: queue sidebar (docked or opened from the edge tab).
+use std::{path::PathBuf, rc::Rc};
+
 use gpui::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::*,
+    Context, Entity, ExternalPaths, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Render, Role, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    prelude::*,
 };
-use papercast_service::cli::{Cli, Item, Move, Result, Target};
+use papercast_service::cli::{AddOptions, Cli, Item, Move, Result, Target};
 
 use crate::{
     actions::ToggleQueue,
@@ -68,9 +71,10 @@ fn target_label(target: Target) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum QueueAction {
     MoveTop,
+    MoveAfter(String),
     SetTarget(Target),
     Retry,
     Remove,
@@ -80,9 +84,63 @@ impl QueueAction {
     fn run(self, cli: &mut dyn Cli, id: &str) -> Result<()> {
         match self {
             Self::MoveTop => cli.move_item(id, Move::Top).map(drop),
+            Self::MoveAfter(target) => cli.move_item(id, Move::After(target)).map(drop),
             Self::SetTarget(target) => cli.set_target(id, target).map(drop),
             Self::Retry => cli.retry(id, None).map(drop),
             Self::Remove => cli.remove(id, false).map(drop),
+        }
+    }
+}
+
+/// Payload of a row drag; also the small preview that follows the pointer.
+#[derive(Clone)]
+struct DragItem {
+    id: String,
+    title: SharedString,
+}
+
+impl Render for DragItem {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = cx.global::<Theme>().colors();
+        div()
+            .max_w(QUEUE_W)
+            .px(SP_3)
+            .py(SP_1)
+            .truncate()
+            .rounded(R_MD)
+            .bg(c.accent)
+            .text_color(c.accent_ink)
+            .text_size(FS_SM)
+            .child(self.title.clone())
+    }
+}
+
+/// Only rows in the waiting section move, and never onto themselves.
+fn can_drop(waiting: &[String], dragged: &str, target: &str) -> bool {
+    dragged != target
+        && [dragged, target]
+            .iter()
+            .all(|id| waiting.iter().any(|w| w == id))
+}
+
+/// Finder drops reach the CLI as plain path strings; anything but a PDF is skipped.
+fn pdf_refs(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        })
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn finish(state: &mut AppState, result: Result<()>, cx: &mut Context<AppState>) {
+    match result {
+        Ok(()) => state.refresh(cx),
+        Err(error) => {
+            state.error = Some(error.to_string());
+            cx.notify();
         }
     }
 }
@@ -111,17 +169,20 @@ impl QueuePanel {
     fn run_action(&mut self, id: String, action: QueueAction, cx: &mut Context<Self>) {
         self.close_menu(cx);
         self.state.update(cx, |state, cx| {
-            state.with_cli(
-                cx,
-                move |cli| action.run(cli, &id),
-                |state, result, cx| match result {
-                    Ok(()) => state.refresh(cx),
-                    Err(error) => {
-                        state.error = Some(error.to_string());
-                        cx.notify();
-                    }
-                },
-            );
+            state.with_cli(cx, move |cli| action.run(cli, &id), finish);
+        });
+    }
+
+    fn add_pdfs(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let refs = pdf_refs(paths);
+        self.state.update(cx, |state, cx| {
+            if refs.is_empty() {
+                state.error = Some("PDF만 넣을 수 있어요".into());
+                cx.notify();
+                return;
+            }
+            let job = move |cli: &mut dyn Cli| cli.add(&refs, &AddOptions::default()).map(drop);
+            state.with_cli(cx, job, finish);
         });
     }
 
@@ -129,10 +190,12 @@ impl QueuePanel {
         &self,
         item: &Item,
         order: u32,
+        waiting: Option<&Rc<Vec<String>>>,
         c: &'static Colors,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let id = item.id.clone();
+        let target = item.id.clone();
         let open = self.open_menu.as_deref() == Some(id.as_str());
         let title = item.title.as_ref().unwrap_or(&item.source.reference);
         let stages = STAGES.map(|(key, label)| {
@@ -161,18 +224,41 @@ impl QueuePanel {
             .py(SP_2)
             .border_b_1()
             .border_color(c.line)
+            .when_some(waiting, |el, waiting| {
+                let allowed = waiting.clone();
+                let dragged = target.clone();
+                el.can_drop(move |value, _, _| {
+                    value
+                        .downcast_ref::<DragItem>()
+                        .is_none_or(|drag| can_drop(&allowed, &drag.id, &dragged))
+                })
+                .drag_over::<DragItem>(|s, _, _, _| s.border_b_2().border_color(c.accent))
+                .on_drop(cx.listener(move |this, drag: &DragItem, _, cx| {
+                    let action = QueueAction::MoveAfter(target.clone());
+                    this.run_action(drag.id.clone(), action, cx);
+                }))
+            })
             .child(
                 div()
                     .flex()
                     .items_center()
                     .child(
                         div()
+                            .id(SharedString::from(format!("grip-{}", item.id)))
                             .flex()
                             .flex_1()
                             .min_w_0()
                             .items_center()
                             .gap(SP_2)
                             .pr(SP_2)
+                            .when(waiting.is_some(), |el| {
+                                let drag = DragItem {
+                                    id: item.id.clone(),
+                                    title: title.clone().into(),
+                                };
+                                el.cursor_move()
+                                    .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+                            })
                             .when(open, |el| {
                                 el.on_any_mouse_down(
                                     cx.listener(|this, _, _, cx| this.close_menu(cx)),
@@ -217,15 +303,46 @@ impl QueuePanel {
             })
     }
 
+    /// A thin drop spot above the first waiting row: "move to the very front".
+    fn top_slot(
+        &self,
+        waiting: &Rc<Vec<String>>,
+        c: &'static Colors,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let allowed = waiting.clone();
+        div()
+            .id("queue-drop-top")
+            .group("queue-drop-top")
+            .h(SP_3)
+            .text_size(FS_XS)
+            .text_color(c.accent_ink)
+            .can_drop(move |value, _, _| {
+                value
+                    .downcast_ref::<DragItem>()
+                    .is_some_and(|drag| allowed.contains(&drag.id))
+            })
+            .drag_over::<DragItem>(|s, _, _, _| s.bg(c.accent))
+            .on_drop(cx.listener(|this, drag: &DragItem, _, cx| {
+                this.run_action(drag.id.clone(), QueueAction::MoveTop, cx);
+            }))
+            .child(
+                div()
+                    .hidden()
+                    .group_drag_over::<DragItem>("queue-drop-top", |s| s.block())
+                    .child("맨 앞으로"),
+            )
+    }
+
     fn menu(&self, item: &Item, c: &'static Colors, cx: &Context<Self>) -> impl IntoElement {
-        let action_button = |name, label, action, kind| {
+        let action_button = |name, label, action: QueueAction, kind| {
             let id = item.id.clone();
             button(name, label, kind, false, c)
                 .justify_start()
                 .hover(|s| s.bg(c.selection))
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.run_action(id.clone(), action, cx)),
-                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.run_action(id.clone(), action.clone(), cx)
+                }))
         };
         let secondary = ButtonKind::Secondary;
         div()
@@ -284,8 +401,16 @@ impl Render for QueuePanel {
         let c = cx.global::<Theme>().colors();
         let state = self.state.read(cx);
         let groups = sections(&state.items);
+        let waiting = Rc::new(
+            groups[1]
+                .iter()
+                .map(|item| item.id.clone())
+                .collect::<Vec<_>>(),
+        );
         let mut order = 0;
         div()
+            .group("queue-panel")
+            .relative()
             .flex()
             .flex_col()
             .flex_none()
@@ -295,6 +420,26 @@ impl Render for QueuePanel {
             .bg(c.side)
             .border_l_1()
             .border_color(c.line)
+            .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_color(c.accent))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.add_pdfs(paths.paths(), cx);
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .bottom(SP_4)
+                    .left(SP_4)
+                    .right(SP_4)
+                    .hidden()
+                    .group_drag_over::<ExternalPaths>("queue-panel", |s| s.flex())
+                    .justify_center()
+                    .p(SP_2)
+                    .rounded(R_MD)
+                    .bg(c.accent)
+                    .text_color(c.accent_ink)
+                    .text_size(FS_SM)
+                    .child("PDF를 놓으면 큐에 넣어요"),
+            )
             .when_some(state.error.as_ref(), |el, error| {
                 el.child(
                     div()
@@ -336,24 +481,33 @@ impl Render for QueuePanel {
                     .when(state.items.is_empty(), |el| {
                         el.child(div().text_color(c.text_2).child("큐가 비었어요"))
                     })
-                    .children(SECTION_TITLES.into_iter().zip(groups).filter_map(
-                        |(title, items)| {
-                            (!items.is_empty()).then(|| {
-                                div()
-                                    .pb(SP_3)
-                                    .child(
-                                        div()
-                                            .text_size(FS_SM)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(title),
-                                    )
-                                    .children(items.into_iter().map(|item| {
-                                        order += 1;
-                                        self.row(item, order, c, cx)
-                                    }))
-                            })
-                        },
-                    )),
+                    .children(
+                        SECTION_TITLES
+                            .into_iter()
+                            .zip(groups)
+                            .enumerate()
+                            .filter_map(|(index, (title, items))| {
+                                // Only the waiting section ("다음") reorders.
+                                let waiting = (index == 1).then_some(&waiting);
+                                (!items.is_empty()).then(|| {
+                                    div()
+                                        .pb(SP_3)
+                                        .child(
+                                            div()
+                                                .text_size(FS_SM)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(title),
+                                        )
+                                        .when_some(waiting, |el, waiting| {
+                                            el.child(self.top_slot(waiting, c, cx))
+                                        })
+                                        .children(items.into_iter().map(|item| {
+                                            order += 1;
+                                            self.row(item, order, waiting, c, cx)
+                                        }))
+                                })
+                            }),
+                    ),
             )
             .when_some(
                 state
@@ -493,5 +647,38 @@ mod tests {
                 Call::Remove(id, false),
             ]
         );
+    }
+
+    #[test]
+    fn move_after_sends_the_target_and_only_waiting_rows_can_drop() {
+        let mut cli = sample_cli();
+        let items = cli.list(&ListOptions::default()).unwrap();
+        let waiting: Vec<String> = sections(&items)[1].iter().map(|i| i.id.clone()).collect();
+        let running = sections(&items)[0][0].id.clone();
+        let [first, second] = [&waiting[0], &waiting[1]];
+
+        assert!(can_drop(&waiting, first, second));
+        assert!(!can_drop(&waiting, first, first));
+        assert!(!can_drop(&waiting, &running, second));
+        assert!(!can_drop(&waiting, first, &running));
+
+        cli.calls.clear();
+        QueueAction::MoveAfter(second.clone())
+            .run(&mut cli, first)
+            .unwrap();
+        assert_eq!(
+            cli.calls,
+            [Call::Move(first.clone(), Move::After(second.clone()))]
+        );
+    }
+
+    #[test]
+    fn dropped_files_keep_only_pdfs() {
+        let paths: Vec<PathBuf> = ["/a/one.pdf", "/a/two.PDF", "/a/note.txt", "/a/pdf"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        assert_eq!(pdf_refs(&paths), ["/a/one.pdf", "/a/two.PDF"]);
+        assert!(pdf_refs(&paths[2..]).is_empty());
     }
 }
