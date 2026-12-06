@@ -12,7 +12,17 @@ from contextlib import ExitStack, closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from papercast import __version__, config, db, events, lock, paths, queue, runner
+from papercast import (
+    __version__,
+    config,
+    db,
+    events,
+    lock,
+    paths,
+    queue,
+    runner,
+    service,
+)
 from papercast.engines import base as engine_base
 from papercast.engines import usage
 
@@ -594,7 +604,92 @@ class Stop:
         )
 
 
-COMMANDS = [Status, Add, List, Show, Move, Target, Retry, Remove, Tick, Run, Stop]
+class Service:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "service", help="Manage the launchd schedule", allow_abbrev=False
+        )
+        parser.add_argument("action", choices=["install", "uninstall", "status"])
+        parser.add_argument("--dry-run", action="store_true")
+        parser.add_argument("--interval-hours", type=_nonnegative_int)
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        json_output = args.json
+        path = service.plist_path()
+        if args.action == "status":
+            if args.dry_run:
+                raise UsageError("status has no --dry-run")
+            installed, loaded = path.exists(), service.loaded()
+            return ok(
+                {"installed": installed, "loaded": loaded, "plist_path": str(path)},
+                json_output=json_output,
+                summary=f"Installed: {installed}, loaded: {loaded} ({path})",
+            )
+
+        installing = args.action == "install"
+        commands = (
+            service.install_commands() if installing else service.uninstall_commands()
+        )
+        data: dict = {"plist_path": str(path), "commands": commands}
+        lines = [" ".join(command) for command in commands]
+        if installing:
+            root = paths.home(args.home)
+            try:
+                content = service.plist(root, service.program())
+            except service.ProgramNotFound as error:
+                return fail(ERROR, str(error), json_output=json_output)
+            data["plist"] = content.decode()
+            lines.insert(0, content.decode())
+            if args.interval_hours is not None:
+                # The plist only wakes the worker; `tick --if-due` reads the interval from config.toml.
+                note = "--interval-hours is not stored in the plist; set tick_interval_hours in config.toml"
+                data["warnings"] = [note]
+                lines.append(note)
+        if args.dry_run:
+            return ok(data, json_output=json_output, summary="\n".join(lines))
+
+        if installing:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            paths.logs_dir(root).mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            service.run(
+                commands[0]
+            )  # Not loaded yet is fine; makes install idempotent.
+            result = service.run(commands[1])
+            if result.returncode != 0:
+                return fail(
+                    ERROR,
+                    f"launchctl bootstrap failed: {result.stderr.strip()}",
+                    json_output=json_output,
+                )
+        else:
+            service.run(commands[0])  # Not loaded is fine.
+            path.unlink(missing_ok=True)
+        data.pop("plist", None)
+        return ok(
+            {**data, "installed": installing},
+            json_output=json_output,
+            summary=f"{'Installed' if installing else 'Uninstalled'} {path}",
+        )
+
+
+COMMANDS = [
+    Status,
+    Add,
+    List,
+    Show,
+    Move,
+    Target,
+    Retry,
+    Remove,
+    Tick,
+    Run,
+    Stop,
+    Service,
+]
 
 
 def _add_global_options(parser: argparse.ArgumentParser) -> None:
