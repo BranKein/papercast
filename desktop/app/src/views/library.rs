@@ -14,6 +14,7 @@ use crate::{
 
 mod episode;
 mod review;
+use episode::DetailTab;
 use review::{Document, Reader};
 
 const STAGES: [(&str, &str); 4] = [
@@ -150,23 +151,6 @@ impl Library {
 
     fn detail(&self, item: &Item, c: &Colors, cx: &Context<Self>) -> Div {
         let mut results = div().flex().flex_wrap().items_center().gap(SP_2);
-        for kind in [Document::Review, Document::Script] {
-            if let Some(path) = item.files.get(kind.key()).and_then(Option::as_ref) {
-                let path = self
-                    .state
-                    .read(cx)
-                    .status
-                    .as_ref()
-                    .map_or_else(|| path.clone(), |status| status.home.join(path));
-                results = results.child(
-                    button(kind.key(), kind.action(), ButtonKind::Primary, false, c).on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.open_document(kind, path.clone(), cx);
-                        }),
-                    ),
-                );
-            }
-        }
         let audio = item
             .files
             .get("audio")
@@ -211,6 +195,7 @@ impl Library {
                     cx.notify();
                 })),
             )
+            .child(self.tab_strip(item, DetailTab::Info, c, cx))
             .child(
                 div()
                     .flex()
