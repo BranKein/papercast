@@ -5,11 +5,12 @@ use gpui::{
     Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
     StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::*,
 };
+use papercast_service::time::{format_local, parse_utc};
 
 use crate::{
     areas::cli_guide,
     settings::Settings,
-    state::AppState,
+    state::{AppState, DataSource},
     theme::{
         Colors, FONT_UI, FS_2XL, FS_LG, FS_SM, FS_XS, Mode, Palette, R_LG, R_MD, SP_1, SP_2, SP_3,
         SP_4, SP_5, Theme,
@@ -26,6 +27,7 @@ use super::{
 const SCROLL_ID: &str = "settings-scroll";
 const WELCOME_OPEN_ID: &str = "settings-welcome-open";
 const WELCOME_CLOSE_ID: &str = "settings-welcome-close";
+const AUTO_RUN_ID: &str = "settings-auto-run";
 
 const PALETTES: [Palette; 3] = [Palette::Ink, Palette::Metro, Palette::Celadon];
 const MODES: [Mode; 3] = [Mode::Light, Mode::Dark, Mode::System];
@@ -66,6 +68,84 @@ impl SettingsView {
     fn apply(&self, settings: Settings, cx: &mut Context<Self>) {
         self.state
             .update(cx, |state, cx| state.update_settings(settings, cx));
+    }
+
+    fn auto_run_card(&self, ui: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let on = state.settings.auto_run;
+        let disabled_reason = if state.source == DataSource::Sample {
+            Some("샘플 모드에서는 자동 실행을 사용할 수 없어요.")
+        } else if state.finding_cli {
+            Some("papercast-cli를 확인하는 중이에요.")
+        } else if !state.can_set_auto_run() {
+            Some("papercast-cli를 연결하면 자동 실행을 사용할 수 있어요.")
+        } else {
+            None
+        };
+        let next_run = if on && disabled_reason.is_none() {
+            state
+                .status
+                .as_ref()
+                .and_then(|status| status.next_run_due_at.as_deref())
+                .and_then(parse_utc)
+                .and_then(format_local)
+        } else {
+            None
+        };
+        let toggle = button(
+            AUTO_RUN_ID,
+            if on { "켜짐" } else { "꺼짐" },
+            if on {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Secondary
+            },
+            disabled_reason.is_some(),
+            ui,
+        )
+        .aria_label(if on {
+            "자동 실행 켜짐"
+        } else {
+            "자동 실행 꺼짐"
+        })
+        .when(disabled_reason.is_none(), |el| {
+            el.on_click(cx.listener(move |this, _, _, cx| {
+                this.state
+                    .update(cx, |state, cx| state.set_auto_run(!on, cx));
+            }))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(SP_2)
+            .p(SP_3)
+            .rounded(R_LG)
+            .border_1()
+            .border_color(ui.line)
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .gap(SP_2)
+                    .child(
+                        div()
+                            .text_size(FS_LG)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("자동 실행"),
+                    )
+                    .child(toggle),
+            )
+            .child(div().text_size(FS_SM).text_color(ui.text_2).child(
+                "켜 두면 앱이 켜져 있는 동안 6시간마다 논문 1편을 처리해요. 앱을 끄면 멈춰요.",
+            ))
+            .children(
+                disabled_reason
+                    .map(|reason| div().text_size(FS_SM).text_color(ui.text_2).child(reason)),
+            )
+            .children(
+                next_run.map(|time| div().text_size(FS_SM).child(format!("다음 실행: {time}"))),
+            )
     }
 
     fn palette_card(
@@ -265,14 +345,15 @@ impl Render for SettingsView {
                         )
                         .child(div().flex().flex_wrap().gap(SP_3).children(cards))
                         .child(div().text_size(FS_SM).text_color(ui.text_2).child("밝기"))
-                        .child(div().flex().gap(SP_2).children(modes))
-                        .children(error.map(|message| {
-                            div()
-                                .text_size(FS_SM)
-                                .text_color(ui.fail_text)
-                                .child(format!("저장하지 못했어요: {message}"))
-                        })),
+                        .child(div().flex().gap(SP_2).children(modes)),
                 )
+                .child(self.auto_run_card(ui, cx))
+                .children(error.map(|message| {
+                    div()
+                        .text_size(FS_SM)
+                        .text_color(ui.fail_text)
+                        .child(format!("저장하지 못했어요: {message}"))
+                }))
                 .child(security::render(ui, &SampleSource))
                 .child(account::render(ui, &SampleSource)),
         )
@@ -296,6 +377,7 @@ mod tests {
             SCROLL_ID.into(),
             WELCOME_OPEN_ID.into(),
             WELCOME_CLOSE_ID.into(),
+            AUTO_RUN_ID.into(),
             account::LOGOUT_ID.into(),
             account::STORAGE_ID.into(),
         ];

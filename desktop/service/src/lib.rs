@@ -2,6 +2,7 @@ pub mod cli;
 pub mod event;
 pub mod locate;
 pub mod scheduler;
+pub mod time;
 pub mod worker;
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -23,7 +24,7 @@ pub enum ServiceMessage {
 enum Command {
     Run(Job),
     Pause,
-    Resume,
+    Resume(Option<SystemTime>),
     Stop,
     Shutdown,
 }
@@ -80,7 +81,11 @@ impl Service {
     }
 
     pub fn resume(&self) {
-        let _ = self.commands.send(Command::Resume);
+        self.resume_after(None);
+    }
+
+    pub fn resume_after(&self, last_started: Option<SystemTime>) {
+        let _ = self.commands.send(Command::Resume(last_started));
     }
 
     pub fn stop_current(&self) {
@@ -134,7 +139,10 @@ fn run_service(
                 scheduler.pause();
                 continue;
             }
-            Ok(Command::Resume) => {
+            Ok(Command::Resume(last_started)) => {
+                if let Some(last_started) = last_started {
+                    scheduler.set_last_started(last_started);
+                }
                 scheduler.resume();
                 continue;
             }

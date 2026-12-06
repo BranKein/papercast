@@ -15,6 +15,7 @@ use papercast_service::{
     event::{EventLine, WorkerEvent},
     locate::{AppConfig, Discovery, SearchPaths, is_usable},
     scheduler::DEFAULT_INTERVAL,
+    time::parse_utc,
     worker::WorkerConfig,
 };
 
@@ -58,6 +59,8 @@ pub struct AppState {
     run_requested: bool,
     refreshing: bool,
     refresh_pending: bool,
+    auto_run_pending: bool,
+    saving_settings: bool,
     cli: Arc<Mutex<CliSlot>>,
 }
 
@@ -114,6 +117,8 @@ impl AppState {
             run_requested: false,
             refreshing: false,
             refresh_pending: false,
+            auto_run_pending: false,
+            saving_settings: false,
             cli: Arc::new(Mutex::new(None)),
         };
         state.find_cli(None, cx);
@@ -221,10 +226,12 @@ impl AppState {
                 }
                 self.cli_missing = None;
                 self.error = None;
+                self.status = None;
                 if loaded != self.settings {
                     self.settings = loaded;
                     Theme::set(cx, loaded.palette, loaded.mode);
                 }
+                self.auto_run_pending = loaded.auto_run && self.service.is_some();
                 self.refresh(cx);
             }
             Err(missing) => self.mark_cli_missing(missing),
@@ -266,9 +273,45 @@ impl AppState {
     }
 
     pub fn shutdown_service(&mut self) {
+        self.auto_run_pending = false;
         self.run_messages.take();
         if let Some(mut service) = self.service.take() {
             service.shutdown();
+        }
+    }
+
+    pub fn can_set_auto_run(&self) -> bool {
+        self.service.is_some() && !self.finding_cli
+    }
+
+    pub fn set_auto_run(&mut self, on: bool, cx: &mut Context<Self>) {
+        if !self.can_set_auto_run() || on == self.settings.auto_run {
+            return;
+        }
+        self.auto_run_pending = false;
+        self.apply_auto_run(on);
+        self.update_settings(
+            Settings {
+                auto_run: on,
+                ..self.settings
+            },
+            cx,
+        );
+    }
+
+    fn apply_auto_run(&self, on: bool) {
+        if let Some(service) = &self.service {
+            if on {
+                let last_started = self
+                    .status
+                    .as_ref()
+                    .and_then(|status| status.next_run_due_at.as_deref())
+                    .and_then(parse_utc)
+                    .and_then(|due| due.checked_sub(DEFAULT_INTERVAL));
+                service.resume_after(last_started);
+            } else {
+                service.pause();
+            }
         }
     }
 
@@ -357,12 +400,18 @@ impl AppState {
         }
         self.refresh_pending = false;
         self.refreshing = true;
+        let resume_auto_run = self.auto_run_pending;
         self.with_cli(
             cx,
             |cli| snapshot(cli),
-            |this, result, cx| {
+            move |this, result, cx| {
                 this.refreshing = false;
-                this.apply_snapshot(result);
+                if !this.finding_cli && this.cli_missing.is_none() {
+                    this.apply_snapshot(result);
+                    if resume_auto_run && std::mem::take(&mut this.auto_run_pending) {
+                        this.apply_auto_run(true);
+                    }
+                }
                 if this.refresh_pending {
                     this.refresh(cx);
                 }
@@ -431,11 +480,22 @@ impl AppState {
         self.settings = settings;
         Theme::set(cx, settings.palette, settings.mode);
         cx.notify();
+        if !self.saving_settings {
+            self.save_settings(cx);
+        }
+    }
+
+    fn save_settings(&mut self, cx: &mut Context<Self>) {
+        let settings = self.settings;
+        self.saving_settings = true;
         self.with_cli(
             cx,
             move |cli| settings.save(cli),
-            |this, saved, cx| {
-                if let Err(error) = saved {
+            move |this, saved, cx| {
+                this.saving_settings = false;
+                if this.settings != settings {
+                    this.save_settings(cx);
+                } else if let Err(error) = saved {
                     this.error = Some(error.to_string());
                     cx.notify();
                 }
@@ -509,6 +569,7 @@ mod tests {
         let mut state = state();
         state.source = DataSource::Real;
         state.cli_path = Some(fixture.program());
+        assert!(!state.settings.auto_run);
         let rx = state.replace_service().unwrap();
         assert!(matches!(
             rx.recv_timeout(Duration::from_millis(200)),
@@ -604,6 +665,8 @@ mod tests {
             run_requested: false,
             refreshing: false,
             refresh_pending: false,
+            auto_run_pending: false,
+            saving_settings: false,
             cli: Arc::new(Mutex::new(Some(Box::new(FakeCli::default())))),
         }
     }
@@ -647,6 +710,7 @@ mod tests {
         assert_eq!(state.error.as_deref(), Some(CLI_MISSING_MESSAGE));
         assert!(state.items.is_empty() && state.status.is_none());
         assert!(state.service.is_none() && !state.can_run());
+        assert!(!state.can_set_auto_run());
     }
 
     #[test]
@@ -660,6 +724,7 @@ mod tests {
         state.cli_path = Some("/unused/papercast-cli".into());
         assert!(state.replace_service().is_none());
         assert!(state.service.is_none() && !state.can_run());
+        assert!(!state.can_set_auto_run());
     }
 
     #[test]
