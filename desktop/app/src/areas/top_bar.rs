@@ -7,6 +7,7 @@ use gpui::{
 use papercast_service::{
     cli::{EngineStatus, Status},
     event::WorkerEvent,
+    time::{local_clock, local_label},
 };
 
 use crate::{
@@ -144,7 +145,7 @@ impl TopBar {
                     _ => format!("실행이 멈췄어요 · {reason}"),
                 };
                 let text = match resets_at {
-                    Some(reset) => format!("{text} — {reset} 이후 다시"),
+                    Some(reset) => format!("{text} — {} 이후 다시", local_label(reset)),
                     None => text,
                 };
                 controls.child(div().text_color(StageStatus::Blocked.color(c)).child(text))
@@ -351,22 +352,9 @@ fn chip_state(status: Option<&Status>, error: Option<&str>) -> (String, StageSta
     let next = status
         .next_run_due_at
         .as_deref()
-        .map(|time| format!(" · 다음 실행 {}", short_time(time)))
+        .map(|time| format!(" · 다음 실행 {}", local_clock(time)))
         .unwrap_or_default();
     (format!("쉬는 중{next}"), StageStatus::Todo)
-}
-
-fn short_time(time: &str) -> &str {
-    time.split_once('T')
-        .and_then(|(_, time)| time.get(..5))
-        .filter(|time| {
-            time.as_bytes()[2] == b':'
-                && time
-                    .bytes()
-                    .enumerate()
-                    .all(|(i, ch)| i == 2 || ch.is_ascii_digit())
-        })
-        .unwrap_or("–")
 }
 
 fn usage_state(remaining: Option<f64>, minimum: f64) -> StageStatus {
@@ -506,7 +494,7 @@ fn activity_popover(
                                 "{} · {}\n시작 {}",
                                 stage_name(running.stage.as_deref()),
                                 running.item.as_deref().unwrap_or("항목 확인 중"),
-                                running.started_at
+                                local_label(&running.started_at)
                             ),
                             c,
                         ),
@@ -516,7 +504,10 @@ fn activity_popover(
             )
             .child(detail(
                 "다음 실행",
-                status.next_run_due_at.as_deref().unwrap_or("예약 없음"),
+                status
+                    .next_run_due_at
+                    .as_deref()
+                    .map_or_else(|| "예약 없음".into(), local_label),
                 c,
             ));
         for name in ["claude", "codex"] {
@@ -546,7 +537,9 @@ fn activity_popover(
                 .map(|run| match run.exit_code {
                     Some(code) => format!(
                         "{} · 종료 코드 {code}",
-                        run.finished_at.as_deref().unwrap_or("시각 없음")
+                        run.finished_at
+                            .as_deref()
+                            .map_or_else(|| "시각 없음".into(), local_label)
                     ),
                     None => "실행 중".into(),
                 })
@@ -627,19 +620,16 @@ mod tests {
         status.engines.clear();
         assert_eq!(
             chip_state(Some(&status), None),
-            ("쉬는 중 · 다음 실행 15:00".into(), StageStatus::Todo)
+            (
+                format!(
+                    "쉬는 중 · 다음 실행 {}",
+                    local_clock("2026-12-06T15:00:00Z")
+                ),
+                StageStatus::Todo
+            )
         );
         status.next_run_due_at = None;
         assert_eq!(chip_state(Some(&status), None).0, "쉬는 중");
-    }
-
-    #[test]
-    fn time_slice_is_safe_for_missing_and_unicode_input() {
-        assert_eq!(short_time("2026-12-06T09:03:00Z"), "09:03");
-        assert_eq!(short_time("2026-12-06T23:59:00+09:00"), "23:59");
-        for time in ["", "09:03", "dateT1", "dateT가나다", "dateT99x99"] {
-            assert_eq!(short_time(time), "–");
-        }
     }
 
     #[test]

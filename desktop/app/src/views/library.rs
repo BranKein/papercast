@@ -4,7 +4,10 @@ use gpui::{
     Context, Div, Entity, FontWeight, IntoElement, Render, Role, Subscription, Window, div,
     prelude::*,
 };
-use papercast_service::cli::{Item, Stage, Target};
+use papercast_service::{
+    cli::{Item, Stage, Target},
+    time::local_label,
+};
 
 use crate::{
     areas::{
@@ -210,11 +213,34 @@ impl Library {
                     .w_full()
                     .child(section_heading("단계 타임라인"))
                     .child(
-                        div().w_full().flex().gap(SP_3).children(
-                            STAGES
-                                .into_iter()
-                                .map(|(key, label)| timeline_step(key, label, item, c)),
-                        ),
+                        div()
+                            .w_full()
+                            .flex()
+                            .gap(SP_3)
+                            .children(STAGES.into_iter().map(|(key, label)| {
+                                let step = timeline_step(key, label, item, c);
+                                if next_stage(item) != Some(key) {
+                                    return step;
+                                }
+                                let id = item.id.clone();
+                                let until = item.target;
+                                step.child(
+                                    button(
+                                        "run-item",
+                                        "지금 실행",
+                                        ButtonKind::Primary,
+                                        !self.state.read(cx).can_run(),
+                                        c,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.state.update(cx, |state, cx| {
+                                                state.run_item(id.clone(), until, cx)
+                                            });
+                                        },
+                                    )),
+                                )
+                            })),
                     ),
             )
             .child(
@@ -387,6 +413,17 @@ fn timeline_step(key: &str, label: &'static str, item: &Item, c: &Colors) -> Div
         }))
 }
 
+/// The stage "지금 실행" would start next; only waiting items have one.
+fn next_stage(item: &Item) -> Option<&'static str> {
+    if item.status != "queued" {
+        return None;
+    }
+    STAGES
+        .into_iter()
+        .map(|(key, _)| key)
+        .find(|key| item_stage_status(key, item.stages.get(*key), item.target) == StageStatus::Todo)
+}
+
 fn stage_metadata(stage: Option<&Stage>) -> Vec<String> {
     let mut metadata = vec![format!(
         "시도 {}회",
@@ -406,7 +443,7 @@ fn stage_metadata(stage: Option<&Stage>) -> Vec<String> {
                 .started_at
                 .iter()
                 .filter(|value| !value.trim().is_empty())
-                .map(|date| format!("시작 {date}")),
+                .map(|date| format!("시작 {}", local_label(date))),
         );
     }
     metadata
@@ -483,6 +520,19 @@ fn stage_dots(item: &Item) -> [(&'static str, StageStatus); 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_waiting_item_offers_its_first_unfinished_stage() {
+        let mut item = crate::sample::sample_cli().items.remove(0);
+        item.target = Target::Audio;
+        item.status = "queued".into();
+        for (key, state) in [("fetch", "done"), ("review", "done"), ("script", "pending")] {
+            item.stages.get_mut(key).unwrap().state = state.into();
+        }
+        assert_eq!(next_stage(&item), Some("script"));
+        item.status = "in_progress".into();
+        assert_eq!(next_stage(&item), None);
+    }
 
     #[test]
     fn stage_metadata_omits_empty_values() {

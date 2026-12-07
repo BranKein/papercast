@@ -110,6 +110,28 @@ fn choose_cli(
     }
 }
 
+/// The worker calls any partly done item `in_progress` (cli.md), and a stopped run leaves its
+/// stage `running`. Show an item as running only while a run is really on it.
+fn settle(items: &mut [Item], worker_alive: bool, ours: Option<&str>) {
+    for item in items {
+        // When the app knows which item its run is on, any other `running` is a leftover.
+        let live = match ours {
+            Some(id) => id == item.id,
+            None => worker_alive && item.stages.values().any(|stage| stage.state == "running"),
+        };
+        if !live {
+            for stage in item.stages.values_mut() {
+                if stage.state == "running" {
+                    stage.state = "pending".into();
+                }
+            }
+        }
+        if matches!(item.status.as_str(), "queued" | "in_progress") {
+            item.status = if live { "in_progress" } else { "queued" }.into();
+        }
+    }
+}
+
 fn snapshot(cli: &mut dyn Cli) -> Result<(Vec<Item>, Status)> {
     Ok((cli.list(&ListOptions::default())?, cli.status()?))
 }
@@ -502,7 +524,12 @@ impl AppState {
 
     fn apply_snapshot(&mut self, result: Result<(Vec<Item>, Status)>) {
         match result {
-            Ok((items, status)) => {
+            Ok((mut items, status)) => {
+                let ours = match &self.run {
+                    RunState::Running { item, .. } => item.as_deref(),
+                    _ => None,
+                };
+                settle(&mut items, status.running.is_some(), ours);
                 if self.source == DataSource::Real {
                     for notice in notify::notices(&self.items, &items) {
                         notify::send(&notice);
@@ -595,6 +622,28 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_live_run_makes_an_item_in_progress() {
+        let view = |worker_alive, ours: Option<&str>| {
+            let mut items = sample_cli().items;
+            let id = items[0].id.clone();
+            assert_eq!(items[0].status, "in_progress");
+            settle(&mut items, worker_alive, ours.map(|_| id.as_str()));
+            let running = items[0]
+                .stages
+                .values()
+                .any(|stage| stage.state == "running");
+            (items[0].status.clone(), running)
+        };
+        assert_eq!(view(false, None), ("queued".into(), false));
+        assert_eq!(view(true, None), ("in_progress".into(), true));
+        assert_eq!(view(false, Some("ours")), ("in_progress".into(), true));
+
+        let mut items = sample_cli().items;
+        settle(&mut items, true, Some("another item"));
+        assert_eq!(items[0].status, "queued");
+    }
     use std::{fs, os::unix::fs::PermissionsExt};
 
     use papercast_service::cli::FakeCli;
