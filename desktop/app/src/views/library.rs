@@ -13,7 +13,7 @@ use crate::{
     },
     state::AppState,
     theme::{Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, SP_1, SP_2, SP_3, SP_4, SP_5, Theme},
-    widgets::{ButtonKind, StageStatus, button, status_chip, step_dots},
+    widgets::{ButtonKind, StageStatus, button, stage_dot, status_chip, step_dots},
 };
 
 mod episode;
@@ -209,10 +209,12 @@ impl Library {
                 div()
                     .w_full()
                     .child(section_heading("단계 타임라인"))
-                    .children(
-                        STAGES
-                            .into_iter()
-                            .map(|(key, label)| timeline_step(key, label, item, c)),
+                    .child(
+                        div().w_full().flex().gap(SP_3).children(
+                            STAGES
+                                .into_iter()
+                                .map(|(key, label)| timeline_step(key, label, item, c)),
+                        ),
                     ),
             )
             .child(
@@ -347,15 +349,11 @@ impl Render for Library {
 fn timeline_step(key: &str, label: &'static str, item: &Item, c: &Colors) -> Div {
     let stage = item.stages.get(key);
     let status = item_stage_status(key, stage, item.target);
-    let mut metadata = vec![format!(
-        "시도 {}회",
-        stage.map_or(0, |stage| stage.attempts)
-    )];
-    if let Some(stage) = stage {
-        metadata.extend(stage.engine.iter().chain(stage.model.iter()).cloned());
-        metadata.extend(stage.started_at.iter().map(|date| format!("시작 {date}")));
-    }
+    let metadata = stage_metadata(stage);
     div()
+        .flex_1()
+        .min_w_0()
+        .whitespace_normal()
         .flex()
         .flex_col()
         .gap(SP_1)
@@ -369,22 +367,49 @@ fn timeline_step(key: &str, label: &'static str, item: &Item, c: &Colors) -> Div
                 .items_center()
                 .gap(SP_2)
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
-                .child(status_chip(status.label(), status, c)),
+                .child(stage_dot(status, c))
+                .child(status.label()),
         )
-        .child(
+        .children(metadata.into_iter().map(|line| {
             div()
+                .min_w_0()
                 .text_size(FS_SM)
                 .text_color(c.text_2)
-                .child(metadata.join(" · ")),
-        )
+                .child(line)
+        }))
         .children(stage.and_then(|stage| stage.error.as_deref()).map(|error| {
             div()
                 .min_w_0()
                 .text_size(FS_SM)
                 .text_color(c.fail_text)
-                .text_ellipsis()
-                .child(error.lines().next().unwrap_or("").to_owned())
+                .whitespace_normal()
+                .child(error.to_owned())
         }))
+}
+
+fn stage_metadata(stage: Option<&Stage>) -> Vec<String> {
+    let mut metadata = vec![format!(
+        "시도 {}회",
+        stage.map_or(0, |stage| stage.attempts)
+    )];
+    if let Some(stage) = stage {
+        metadata.extend(
+            stage
+                .engine
+                .iter()
+                .chain(stage.model.iter())
+                .filter(|value| !value.trim().is_empty())
+                .cloned(),
+        );
+        metadata.extend(
+            stage
+                .started_at
+                .iter()
+                .filter(|value| !value.trim().is_empty())
+                .map(|date| format!("시작 {date}")),
+        );
+    }
+    metadata
 }
 
 pub(super) fn section_heading(text: &'static str) -> Div {
@@ -458,6 +483,29 @@ fn stage_dots(item: &Item) -> [(&'static str, StageStatus); 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stage_metadata_omits_empty_values() {
+        let stage = Stage {
+            attempts: 2,
+            engine: Some("claude".into()),
+            model: Some(String::new()),
+            started_at: Some("   ".into()),
+            ..Stage::default()
+        };
+        assert_eq!(stage_metadata(Some(&stage)), ["시도 2회", "claude"]);
+        assert_eq!(stage_metadata(None), ["시도 0회"]);
+        let stage = Stage {
+            engine: Some(String::new()),
+            model: Some("model".into()),
+            started_at: Some("2026-12-07".into()),
+            ..stage
+        };
+        assert_eq!(
+            stage_metadata(Some(&stage)),
+            ["시도 2회", "model", "시작 2026-12-07"]
+        );
+    }
 
     #[test]
     fn lists_completed_items_first_by_recency_and_can_include_unfinished_items() {
