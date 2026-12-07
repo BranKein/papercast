@@ -76,6 +76,13 @@ fn m4a_duration_and_seek_without_audio_output() {
     }
 }
 
+#[test]
+#[ignore = "opens the default output device (stays paused); needs PAPERCAST_TEST_M4A"]
+fn opens_the_default_output_device() {
+    let path = std::env::var_os("PAPERCAST_TEST_M4A").expect("PAPERCAST_TEST_M4A is unset");
+    papercast_audio::Player::open(path).unwrap();
+}
+
 struct TempSample(PathBuf);
 
 impl Drop for TempSample {

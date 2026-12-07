@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use rodio::cpal::BufferSize;
 use rodio::decoder::DecoderError;
 use rodio::source::SeekError;
 use rodio::{Decoder, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, Source};
@@ -58,7 +59,7 @@ impl Player {
         let decoder =
             Decoder::try_from(File::open(&path).map_err(Error::Io)?).map_err(Error::Decode)?;
         let duration = decoder.total_duration();
-        let output = DeviceSinkBuilder::open_default_sink().map_err(Error::Output)?;
+        let output = open_output().map_err(Error::Output)?;
         let sink = rodio::Player::connect_new(output.mixer());
         let position_ms = Arc::new(AtomicU64::new(0));
         sink.pause();
@@ -126,6 +127,16 @@ impl Player {
     pub fn duration(&self) -> Option<Duration> {
         self.duration
     }
+}
+
+/// rodio asks for about 50 ms of buffer (2048 frames), which some Bluetooth headphones
+/// refuse (they stop at 1024). Then take the buffer size the device already has.
+fn open_output() -> Result<MixerDeviceSink, DeviceSinkError> {
+    DeviceSinkBuilder::open_default_sink().or_else(|first| {
+        DeviceSinkBuilder::from_default_device()
+            .and_then(|builder| builder.with_buffer_size(BufferSize::Default).open_stream())
+            .map_err(|_| first)
+    })
 }
 
 fn append_at(
