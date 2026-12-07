@@ -13,7 +13,7 @@ use crate::{
     },
     state::AppState,
     theme::{Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, SP_1, SP_2, SP_3, SP_4, SP_5, Theme},
-    widgets::{ButtonKind, StageStatus, button, stage_dot, step_dots},
+    widgets::{ButtonKind, StageStatus, button, stage_dot, status_chip, step_dots},
 };
 
 mod episode;
@@ -160,8 +160,7 @@ impl Library {
                             .child(step_dots(&stage_dots(item), c))
                             .child(target_label(item.target))
                             .child(date)
-                            .child(stage_dot(status, c))
-                            .child(status.label()),
+                            .child(status_chip(status.label(), status, c)),
                     )
             })))
     }
