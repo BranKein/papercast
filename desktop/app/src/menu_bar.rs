@@ -5,7 +5,7 @@
 mod native;
 
 use gpui::{App, Entity};
-use papercast_service::cli::Status;
+use papercast_service::{cli::Status, time::local_clock};
 
 use crate::state::AppState;
 
@@ -38,7 +38,7 @@ pub fn model(status: Option<&Status>, error: Option<&str>) -> Model {
     let next = status
         .next_run_due_at
         .as_deref()
-        .map(|time| format!("다음 실행 {}", short_time(time)));
+        .map(|time| format!("다음 실행 {}", local_clock(time)));
     if let Some(running) = &status.running {
         let mut lines = vec![format!(
             "{} 만드는 중 · {}",
@@ -88,20 +88,6 @@ fn stage_name(stage: Option<&str>) -> &str {
         Some(stage) => stage,
         None => "결과",
     }
-}
-
-/// "2026-12-06T19:00:00+09:00" gives "19:00", anything else "–".
-fn short_time(time: &str) -> &str {
-    time.split_once('T')
-        .and_then(|(_, time)| time.get(..5))
-        .filter(|time| {
-            time.as_bytes()[2] == b':'
-                && time
-                    .bytes()
-                    .enumerate()
-                    .all(|(i, ch)| i == 2 || ch.is_ascii_digit())
-        })
-        .unwrap_or("–")
 }
 
 /// Puts the item in the menu bar and keeps it in step with `state`.
@@ -173,11 +159,12 @@ mod tests {
         status.running = None;
         status.warnings.clear();
         status.engines.clear();
-        status.next_run_due_at = Some("2026-12-06T19:00:00+09:00".into());
+        status.next_run_due_at = Some("2026-12-06T19:00:00Z".into());
         let model = model(Some(&status), None);
         assert_eq!(model.title, "○");
         assert!(!model.can_stop);
-        assert_eq!(model.lines, ["쉬는 중 · 다음 실행 19:00"]);
+        let clock = local_clock("2026-12-06T19:00:00Z");
+        assert_eq!(model.lines, [format!("쉬는 중 · 다음 실행 {clock}")]);
     }
 
     #[test]

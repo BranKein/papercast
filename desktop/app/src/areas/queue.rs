@@ -6,7 +6,10 @@ use gpui::{
     Render, Role, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
     prelude::*,
 };
-use papercast_service::cli::{AddOptions, Cli, Item, Move, Result, Target};
+use papercast_service::{
+    cli::{AddOptions, Cli, Item, Move, Result, Target},
+    time::local_clock,
+};
 
 use crate::{
     actions::ToggleQueue,
@@ -562,7 +565,7 @@ impl Render for QueuePanel {
                             .border_color(c.line)
                             .text_size(FS_XS)
                             .text_color(c.text_2)
-                            .child(format!("다음 실행 {}", due.get(11..16).unwrap_or(due))),
+                            .child(format!("다음 실행 {}", local_clock(due))),
                     )
                 },
             )

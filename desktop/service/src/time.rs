@@ -81,9 +81,34 @@ pub fn format_local(time: SystemTime) -> Option<String> {
     ))
 }
 
+/// "YYYY-MM-DD HH:MM" in this Mac's time zone; unreadable text is kept as is.
+pub fn local_label(value: &str) -> String {
+    parse_utc(value)
+        .and_then(format_local)
+        .unwrap_or_else(|| value.to_owned())
+}
+
+/// Local "HH:MM", or "–" for unreadable text.
+pub fn local_clock(value: &str) -> String {
+    parse_utc(value)
+        .and_then(format_local)
+        .and_then(|label| label.get(11..).map(str::to_owned))
+        .unwrap_or_else(|| "–".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_utc_in_local_time_and_keeps_unreadable_text() {
+        let utc = "2026-12-06T18:50:00Z";
+        let label = format_local(parse_utc(utc).unwrap()).unwrap();
+        assert_eq!(local_label(utc), label);
+        assert_eq!(local_clock(utc), label[11..]);
+        assert_eq!(local_label("later"), "later");
+        assert_eq!(local_clock("later"), "–");
+    }
 
     #[test]
     fn parses_utc_with_or_without_fractions() {

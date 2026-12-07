@@ -1,7 +1,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{Bounds, Context, Div, MouseButton, Pixels, Role, canvas, div, prelude::*, px};
-use papercast_service::cli::Item;
+use papercast_service::{cli::Item, time::local_label};
 
 use super::{Document, Library, STAGES, item_title, section_heading};
 use crate::{
@@ -31,15 +31,19 @@ pub(super) fn made_info(item: &Item) -> Vec<(String, String)> {
         .skip(1)
         .filter_map(|(key, label)| {
             let stage = item.stages.get(*key)?;
-            let mut value = match (&stage.engine, &stage.model) {
-                (Some(engine), Some(model)) => format!("{engine} · {model}"),
-                _ => "엔진 기록 없음".to_owned(),
-            };
+            let mut value = [&stage.engine, &stage.model]
+                .into_iter()
+                .filter_map(|part| part.as_deref().filter(|part| !part.trim().is_empty()))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            if value.is_empty() {
+                value = "엔진 기록 없음".to_owned();
+            }
             if stage.attempts >= 2 {
                 value.push_str(&format!(" · {}번 시도", stage.attempts));
             }
             if let Some(started_at) = &stage.started_at {
-                value.push_str(&format!(" · {started_at}"));
+                value.push_str(&format!(" · {}", local_label(started_at)));
             }
             Some(((*label).to_owned(), value))
         })
@@ -382,7 +386,12 @@ mod tests {
     fn describes_missing_engine_or_model() {
         let mut item = crate::sample::sample_cli().items.remove(0);
         item.stages.clear();
-        for (engine, model) in [(None, None), (Some("codex"), None), (None, Some("model"))] {
+        for (engine, model, expected) in [
+            (None, None, "엔진 기록 없음"),
+            (Some("codex"), None, "codex"),
+            (Some("claude"), Some(""), "claude"),
+            (None, Some("model"), "model"),
+        ] {
             item.stages.insert(
                 "review".into(),
                 Stage {
@@ -391,10 +400,7 @@ mod tests {
                     ..Stage::default()
                 },
             );
-            assert_eq!(
-                made_info(&item),
-                vec![("리뷰".into(), "엔진 기록 없음".into())]
-            );
+            assert_eq!(made_info(&item), vec![("리뷰".into(), expected.into())]);
         }
     }
 
