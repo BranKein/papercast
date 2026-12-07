@@ -73,19 +73,21 @@ pub fn step_dots(stages: &[(&'static str, StageStatus)], colors: &Colors) -> imp
             stages
                 .iter()
                 .filter(|(_, status)| *status != StageStatus::Skip)
-                .map(|(_, status)| {
-                    div()
-                        .flex_none()
-                        .size(FS_XL)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(FS_XL)
-                        .line_height(FS_XL)
-                        .text_color(status.color(colors))
-                        .child(status.glyph())
-                }),
+                .map(|(_, status)| stage_dot(*status, colors)),
         )
+}
+
+pub fn stage_dot(status: StageStatus, colors: &Colors) -> Div {
+    div()
+        .flex_none()
+        .size(FS_XL)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(FS_XL)
+        .line_height(FS_XL)
+        .text_color(status.color(colors))
+        .child(status.glyph())
 }
 
 pub fn status_chip(label: &str, status: StageStatus, colors: &Colors) -> impl IntoElement {
