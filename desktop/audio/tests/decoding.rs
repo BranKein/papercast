@@ -8,7 +8,24 @@ use rodio::{Decoder, Source};
 
 #[test]
 fn wav_duration_and_seek_without_audio_output() {
-    let path = std::env::temp_dir().join(format!("papercast-audio-{}.wav", std::process::id()));
+    let sample = wav_sample("seek");
+
+    let mut decoder = Decoder::try_from(fs::File::open(&sample.0).unwrap()).unwrap();
+    assert_eq!(decoder.total_duration(), Some(Duration::from_secs(1)));
+    assert!(decoder.by_ref().take(256).all(|value| value == 0.0));
+
+    let mut source = decoder.track_position();
+    source.try_seek(Duration::from_millis(750)).unwrap();
+    let window: Vec<_> = source.by_ref().take(240).collect();
+    assert!(window.iter().any(|value| value.abs() > 0.1));
+    assert_eq!(source.get_pos(), Duration::from_millis(760));
+    assert_eq!(source.count(), 5_760);
+}
+
+/// One second of 24 kHz mono: half silence, then a 440 Hz tone.
+fn wav_sample(name: &str) -> TempSample {
+    let path =
+        std::env::temp_dir().join(format!("papercast-audio-{name}-{}.wav", std::process::id()));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -39,18 +56,7 @@ fn wav_duration_and_seek_without_audio_output() {
         })
         .collect();
     file.write_all(&samples).unwrap();
-    drop(file);
-
-    let mut decoder = Decoder::try_from(fs::File::open(&sample.0).unwrap()).unwrap();
-    assert_eq!(decoder.total_duration(), Some(Duration::from_secs(1)));
-    assert!(decoder.by_ref().take(256).all(|value| value == 0.0));
-
-    let mut source = decoder.track_position();
-    source.try_seek(Duration::from_millis(750)).unwrap();
-    let window: Vec<_> = source.by_ref().take(240).collect();
-    assert!(window.iter().any(|value| value.abs() > 0.1));
-    assert_eq!(source.get_pos(), Duration::from_millis(760));
-    assert_eq!(source.count(), 5_760);
+    sample
 }
 
 #[test]
@@ -76,11 +82,16 @@ fn m4a_duration_and_seek_without_audio_output() {
     }
 }
 
+/// Regression for devices that refuse rodio's 2048 frame buffer (Bluetooth headphones).
+/// Stays paused, so it makes no sound. Only bites when such a device is the default.
 #[test]
-#[ignore = "opens the default output device (stays paused); needs PAPERCAST_TEST_M4A"]
 fn opens_the_default_output_device() {
-    let path = std::env::var_os("PAPERCAST_TEST_M4A").expect("PAPERCAST_TEST_M4A is unset");
-    papercast_audio::Player::open(path).unwrap();
+    if rodio::DeviceSinkBuilder::from_default_device().is_err() {
+        eprintln!("no default output device, skipping");
+        return;
+    }
+    let sample = wav_sample("output");
+    papercast_audio::Player::open(&sample.0).unwrap();
 }
 
 struct TempSample(PathBuf);
