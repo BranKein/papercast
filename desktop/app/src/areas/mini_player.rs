@@ -11,7 +11,7 @@ use gpui::{
     MouseDownEvent, ParentElement, Pixels, Render, Role, StatefulInteractiveElement, Styled, Task,
     Window, canvas, div, px,
 };
-use papercast_audio::Player;
+use papercast_audio::{Error as AudioError, Player};
 
 use crate::{
     layout::MINI_PLAYER_H,
@@ -136,7 +136,8 @@ impl MiniPlayer {
             }
             Err(error) => {
                 self.player = None;
-                self.error = Some(format!("오디오를 열 수 없어요: {error}"));
+                eprintln!("audio: {error}");
+                self.error = Some(open_error(&error));
             }
         }
         cx.notify();
@@ -414,6 +415,19 @@ impl Render for MiniPlayer {
 pub fn format_time(time: Duration) -> String {
     let secs = time.as_secs();
     format!("{:02}:{:02}", secs / 60, secs % 60)
+}
+
+fn open_error(error: &AudioError) -> String {
+    match error {
+        AudioError::Output(_) => {
+            "소리 출력 장치를 열지 못했어요. 헤드폰·스피커 연결을 확인하고 다시 재생을 눌러 주세요."
+        }
+        AudioError::Io(_) => {
+            "오디오 파일을 열지 못했어요. 파일이 옮겨졌거나 지워졌는지 확인해 주세요."
+        }
+        _ => "오디오 파일을 읽지 못했어요. 파일이 깨졌을 수 있으니 오디오를 다시 만들어 주세요.",
+    }
+    .to_owned()
 }
 
 fn save_due(elapsed: Duration) -> bool {
