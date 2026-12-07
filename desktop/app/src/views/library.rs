@@ -17,6 +17,7 @@ use crate::{
 };
 
 mod episode;
+mod markdown;
 mod review;
 use episode::DetailTab;
 use review::{Document, Reader};
