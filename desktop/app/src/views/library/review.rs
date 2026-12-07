@@ -1,11 +1,11 @@
 use std::{fs, io, path::PathBuf};
 
-use gpui::{Context, Div, FontWeight, Task, div, prelude::*, px};
+use gpui::{Context, Div, Task, div, prelude::*, px};
 use papercast_service::cli::Item;
 
-use super::{DetailTab, Library, paper_title};
+use super::{DetailTab, Library, markdown, paper_title};
 use crate::{
-    theme::{Colors, FS_2XL, FS_LG, FS_SM, FS_XL, SP_1, SP_2, SP_4, SP_5},
+    theme::{Colors, FS_SM, SP_1, SP_2, SP_4},
     widgets::{ButtonKind, button},
 };
 
@@ -116,27 +116,7 @@ impl Library {
             Some(Ok(text)) if text.trim().is_empty() => {
                 div().text_color(c.text_2).child("본문이 비어 있어요")
             }
-            Some(Ok(text)) => div()
-                .flex()
-                .flex_col()
-                .gap(SP_1)
-                .line_height(SP_5)
-                .children(text.lines().map(|line| {
-                    match markdown_line(line) {
-                        Line::Heading(level, text) => div()
-                            .pt(SP_2)
-                            .text_size(level.size())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(text.to_owned()),
-                        Line::Bullet(text) => div()
-                            .flex()
-                            .gap(SP_2)
-                            .child("•")
-                            .child(div().min_w_0().child(text.to_owned())),
-                        Line::Blank => div().h(SP_2),
-                        Line::Text(text) => div().child(text.to_owned()),
-                    }
-                })),
+            Some(Ok(text)) => markdown::render(text, c),
         };
         div()
             .max_w(px(720.))
@@ -176,70 +156,5 @@ impl Library {
                     .child(div().text_size(FS_SM).text_color(c.text_2).child(label)),
             )
             .child(body.w_full().border_t_1().border_color(c.line).pt(SP_4))
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Heading {
-    One,
-    Two,
-    Three,
-}
-
-impl Heading {
-    fn size(&self) -> gpui::Pixels {
-        match self {
-            Self::One => FS_2XL,
-            Self::Two => FS_XL,
-            Self::Three => FS_LG,
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Line<'a> {
-    Heading(Heading, &'a str),
-    Bullet(&'a str),
-    Blank,
-    Text(&'a str),
-}
-
-fn markdown_line(line: &str) -> Line<'_> {
-    // shortcut: Inline Markdown remains literal until the reader needs richer formatting.
-    for (prefix, level) in [
-        ("# ", Heading::One),
-        ("## ", Heading::Two),
-        ("### ", Heading::Three),
-    ] {
-        if let Some(text) = line.strip_prefix(prefix) {
-            return Line::Heading(level, text);
-        }
-    }
-    if let Some(text) = line.strip_prefix("- ") {
-        Line::Bullet(text)
-    } else if line.trim().is_empty() {
-        Line::Blank
-    } else {
-        Line::Text(line)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recognizes_supported_markdown_without_reinterpreting_plain_text() {
-        for (input, expected) in [
-            ("# 제목", Line::Heading(Heading::One, "제목")),
-            ("## 요약", Line::Heading(Heading::Two, "요약")),
-            ("### 근거", Line::Heading(Heading::Three, "근거")),
-            ("- 목록", Line::Bullet("목록")),
-            ("  ", Line::Blank),
-            ("#### 그대로", Line::Text("#### 그대로")),
-            ("논문 **본문**", Line::Text("논문 **본문**")),
-        ] {
-            assert_eq!(markdown_line(input), expected);
-        }
     }
 }
