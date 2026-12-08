@@ -9,6 +9,7 @@ from papercast.stages.audio import (
     SR,
     AudioResult,
     _median_pitch,
+    _qwen3,
     ensure_voices,
     render,
 )
@@ -139,6 +140,42 @@ def test_qwen3_reports_missing_extra(audio_paths, monkeypatch):
     ) as exc:
         render(make_script("가"), backend="qwen3", **audio_paths)
     assert isinstance(exc.value.__cause__, ImportError)
+
+
+def test_qwen3_base_passes_lang_code(audio_paths, monkeypatch):
+    np = pytest.importorskip("numpy")
+    voices = audio_paths["voices_dir"]
+    voices.mkdir()
+    for speaker in REF_TEXT:
+        (voices / f"{speaker}.wav").touch()
+    calls = []
+
+    def generate(**kwargs):
+        calls.append(kwargs)
+        return [SimpleNamespace(audio=np.zeros(SR))]
+
+    tts = SimpleNamespace(load_model=lambda _: SimpleNamespace(generate=generate))
+    monkeypatch.setitem(
+        sys.modules, "mlx_audio", SimpleNamespace(tts=SimpleNamespace(utils=tts))
+    )
+    monkeypatch.setitem(sys.modules, "mlx_audio.tts", SimpleNamespace(utils=tts))
+    monkeypatch.setitem(sys.modules, "mlx_audio.tts.utils", tts)
+    monkeypatch.setitem(sys.modules, "pyloudnorm", SimpleNamespace())
+    monkeypatch.setitem(
+        sys.modules, "soundfile", SimpleNamespace(write=lambda *a, **kw: None)
+    )
+
+    write_line, _ = _qwen3(voices)
+    write_line(voices.parent / "line.wav", {"speaker": "A", "tts_text": "안녕"})
+
+    assert calls == [
+        {
+            "text": "안녕",
+            "ref_audio": str(voices / "A.wav"),
+            "ref_text": REF_TEXT["A"],
+            "lang_code": "Korean",
+        }
+    ]
 
 
 @pytest.mark.parametrize("frequency", [110, 175, 185, 250])
