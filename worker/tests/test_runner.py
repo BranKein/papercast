@@ -153,7 +153,7 @@ def test_local_pdf_runs_remaining_stages_and_emits_events(
         }
 
 
-def test_audio_cache_reuses_first_run_and_invalidates_voice_or_script_changes(
+def test_audio_cache_reuses_first_run_and_invalidates_voice_script_or_settings_changes(
     connection, home, monkeypatch
 ):
     item = local(connection, home, target="audio")
@@ -180,6 +180,14 @@ def test_audio_cache_reuses_first_run_and_invalidates_voice_or_script_changes(
     monkeypatch.setattr(audio, "render", capture_render)
     emitter = events.Emitter(StringIO(), "run")
 
+    ensure_voices(paths.voices_dir(home))
+    legacy = sha256(script_path.read_bytes() + b"qwen3")
+    for speaker in (b"A", b"B"):
+        legacy.update(speaker + sha256(b"initial voice").digest())
+    legacy_cache = script_path.parent / "audio_cache" / legacy.hexdigest()[:16]
+    legacy_cache.mkdir(parents=True)
+    (legacy_cache / "000.wav").write_bytes(b"old audio")
+
     for voice in (None, None, "A.wav", "B.wav", None):
         if voice:
             (paths.voices_dir(home) / voice).write_bytes(b"updated voice")
@@ -187,9 +195,12 @@ def test_audio_cache_reuses_first_run_and_invalidates_voice_or_script_changes(
     script["lines"][0]["tts_text"] += " 바뀐 대본."
     script_path.write_text(encode(script), encoding="utf-8")
     assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
+    monkeypatch.setattr(audio, "BASE_SETTINGS", {"lang_code": "auto"})
+    assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
+    assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
 
     count = len(script["lines"])
-    assert lines_new == [count, 0, count, count, 0, count]
+    assert lines_new == [count, 0, count, count, 0, count, count, 0]
 
 
 @pytest.mark.parametrize("duration_s", [1500.0, 1800.0, 1801.0])
