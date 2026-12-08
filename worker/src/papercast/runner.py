@@ -74,9 +74,10 @@ def _render_audio(
             return StageOutcome("failed", error="script_missing")
         parsed_script = json.loads(script_bytes)
         voices_dir = paths.voices_dir(home)
+        fingerprint = sha256(script_bytes + backend.encode())
         if backend == "qwen3":
             audio.ensure_voices(voices_dir)
-        fingerprint = sha256(script_bytes + backend.encode())
+            fingerprint.update(json.dumps(audio.BASE_SETTINGS, sort_keys=True).encode())
         for speaker in ("A", "B"):
             try:
                 voice_bytes = (voices_dir / f"{speaker}.wav").read_bytes()

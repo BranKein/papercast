@@ -15,13 +15,14 @@ SR = 24_000
 GAP_MS, CHAPTER_MS = 350, 800
 PCM16_MONO = (1, 2, SR)
 QWEN = "mlx-community/Qwen3-TTS-12Hz-1.7B-{}-bf16"
+BASE_SETTINGS = {"lang_code": "Korean"}
 REF_TEXT = {
     "A": "안녕하세요, 지윤입니다. 오늘 여러분이랑 같이 파고들 자료는 로봇과 사람이 대화하면서 서로의 표현을 어떻게 맞춰 가는지에 대한 연구예요.",
     "B": "안녕하세요, 도현입니다. 오늘은 로봇이랑 사람이 서로를 어떻게 부르게 되는지, 그 얘기를 좀 해 보려고 해요. 생각보다 재밌는 결과가 나왔거든요.",
 }
 DESIGN = {
     "A": "삼십대 한국인 여성. 서울 표준어. 또렷하고 안정적인 중음, 라디오 팟캐스트 진행자처럼 자신감 있고 편안한 대화체. 너무 빠르지 않게.",
-    "B": "삼십대 한국인 성인 남성. 낮고 묵직한 남성 저음으로 말한다. 서울 표준어. 차분하고 따뜻한 팟캐스트 진행자의 편안한 대화체. 너무 빠르지 않게.",
+    "B": "성인 남성의 낮고 굵은 목소리. 삼십대 후반 한국인 남자 아나운서. 서울 표준어. 가슴에서 울리는 저음, 차분하고 편안한 대화체. 절대 여성 목소리가 아님.",
 }
 
 
@@ -84,6 +85,16 @@ def _collect(results):
     return np.concatenate(
         [np.array(result.audio, dtype=np.float32) for result in results]
     )
+
+
+def _trim_silence(samples):
+    import numpy as np
+
+    loud = np.flatnonzero(np.abs(samples) > 0.01)
+    if len(loud):
+        keep = SR // 20
+        return samples[max(0, loud[0] - keep) : loud[-1] + keep]
+    return samples
 
 
 # VoiceDesign returned a female-range voice for the male prompt 4 times in 10.
@@ -153,14 +164,10 @@ def _qwen3(voices_dir: Path):
                 text=line["tts_text"],
                 ref_audio=str(voices_dir / f"{speaker}.wav"),
                 ref_text=REF_TEXT[speaker],
-                language="Korean",
+                **BASE_SETTINGS,
             )
         )
-        loud = np.flatnonzero(np.abs(samples) > 0.01)
-        if len(loud):
-            keep = SR // 20
-            samples = samples[max(0, loud[0] - keep) : loud[-1] + keep]
-        return samples, SR
+        return _trim_silence(samples), SR
 
     def write_line(path: Path, line: dict) -> None:
         samples, sample_rate = say(line)
@@ -240,7 +247,7 @@ def render(
         wav = Path(out_scratch) / "episode.wav"
         with _pcm_wav(wav) as episode:
             for i, line in enumerate(lines):
-                # The caller scopes this directory to one script, backend and voice set.
+                # The caller scopes this directory to one script, backend, settings and voice set.
                 cached = cache_dir / f"{i:03d}.wav"
                 if not cached.exists():
                     write_line(temp_line, line)
