@@ -151,7 +151,7 @@ def test_median_pitch_detects_fundamental(frequency):
     assert _median_pitch(np.zeros(SR), SR) == float("inf")
 
 
-@pytest.mark.parametrize("pitches", [(250, 110), (250, 250, 250)])
+@pytest.mark.parametrize("pitches", [(250, 110), (250,) * 8])
 def test_b_reference_retries_and_only_publishes_low_pitch(
     tmp_path, monkeypatch, pitches
 ):
@@ -187,7 +187,7 @@ def test_b_reference_retries_and_only_publishes_low_pitch(
         assert (tmp_path / "B.wav").read_bytes() == b"new reference"
         assert written == [pytest.approx(110, rel=0.01)]
     else:
-        with pytest.raises(RuntimeError, match="below 180 Hz in 3 attempts"):
+        with pytest.raises(RuntimeError, match="below 180 Hz in 8 attempts"):
             ensure_voices(tmp_path)
         assert not (tmp_path / "B.wav").exists()
         assert not written

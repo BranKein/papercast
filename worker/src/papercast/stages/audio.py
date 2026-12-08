@@ -86,6 +86,10 @@ def _collect(results):
     )
 
 
+# VoiceDesign returned a female-range voice for the male prompt 4 times in 10.
+B_ATTEMPTS = 8
+
+
 def ensure_voices(voices_dir: Path) -> None:
     missing = [
         speaker for speaker in REF_TEXT if not (voices_dir / f"{speaker}.wav").exists()
@@ -102,7 +106,7 @@ def ensure_voices(voices_dir: Path) -> None:
     with TemporaryDirectory(dir=voices_dir) as temp:
         design = tts.load_model(QWEN.format("VoiceDesign"))
         for speaker in missing:
-            for _ in range(3 if speaker == "B" else 1):
+            for _ in range(B_ATTEMPTS if speaker == "B" else 1):
                 samples = _collect(
                     design.generate_voice_design(
                         text=REF_TEXT[speaker],
@@ -114,7 +118,7 @@ def ensure_voices(voices_dir: Path) -> None:
                     break
             else:
                 raise RuntimeError(
-                    "VoiceDesign did not produce a B reference below 180 Hz in 3 attempts"
+                    f"no B reference below 180 Hz in {B_ATTEMPTS} attempts"
                 )
             voice = f"{speaker}.wav"
             staging = Path(temp) / voice
