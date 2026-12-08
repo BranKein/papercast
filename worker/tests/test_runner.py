@@ -8,6 +8,7 @@ import pytest
 from test_fetcher import PDF, TEXT, fake_poppler
 from test_stage_review import BAD, LOW, RESET, VALID
 from test_stage_script import EDITOR, WRITER, draft, encode, stages
+from test_stages_audio import make_script, write_marker
 
 from papercast import db, events, fetcher, paths, queue, runner
 from papercast.config import AudioConfig, Config, EngineConfig
@@ -150,6 +151,45 @@ def test_local_pdf_runs_remaining_stages_and_emits_events(
             "model": None if stage == "audio" else "test",
             "fallback_used": False,
         }
+
+
+def test_audio_cache_reuses_first_run_and_invalidates_voice_or_script_changes(
+    connection, home, monkeypatch
+):
+    item = local(connection, home, target="audio")
+    script_path = paths.library_dir(home) / item / "script.json"
+    script = make_script("안녕", "반가워")
+    script_path.write_text(encode(script), encoding="utf-8")
+    lines_new = []
+    render = audio.render
+
+    def ensure_voices(voices_dir):
+        voices_dir.mkdir(exist_ok=True)
+        for voice in ("A.wav", "B.wav"):
+            path = voices_dir / voice
+            if not path.exists():
+                path.write_bytes(b"initial voice")
+
+    def capture_render(*args, **kwargs):
+        result = render(*args, **kwargs, convert=write_marker)
+        lines_new.append(result.lines_new)
+        return result
+
+    monkeypatch.setattr(audio, "ensure_voices", ensure_voices)
+    monkeypatch.setattr(audio, "_qwen3", lambda _: (audio._write_fake_line, None))
+    monkeypatch.setattr(audio, "render", capture_render)
+    emitter = events.Emitter(StringIO(), "run")
+
+    for voice in (None, None, "A.wav", "B.wav", None):
+        if voice:
+            (paths.voices_dir(home) / voice).write_bytes(b"updated voice")
+        assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
+    script["lines"][0]["tts_text"] += " 바뀐 대본."
+    script_path.write_text(encode(script), encoding="utf-8")
+    assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
+
+    count = len(script["lines"])
+    assert lines_new == [count, 0, count, count, 0, count]
 
 
 @pytest.mark.parametrize("duration_s", [1500.0, 1800.0, 1801.0])
@@ -394,6 +434,7 @@ def test_extraction_failure_preserves_existing_text(connection, home):
     [
         (ImportError("private TTS import"), "tts_not_installed"),
         (FileNotFoundError("private voice path"), "audio_error"),
+        (RuntimeError("private pitch result"), "audio_error"),
         (subprocess.CalledProcessError(1, ["private command"]), "audio_error"),
     ],
 )

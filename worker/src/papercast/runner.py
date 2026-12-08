@@ -72,13 +72,23 @@ def _render_audio(
             script_bytes = (directory / "script.json").read_bytes()
         except FileNotFoundError:
             return StageOutcome("failed", error="script_missing")
-        fingerprint = sha256(script_bytes + backend.encode()).hexdigest()[:16]
+        parsed_script = json.loads(script_bytes)
+        voices_dir = paths.voices_dir(home)
+        if backend == "qwen3":
+            audio.ensure_voices(voices_dir)
+        fingerprint = sha256(script_bytes + backend.encode())
+        for speaker in ("A", "B"):
+            try:
+                voice_bytes = (voices_dir / f"{speaker}.wav").read_bytes()
+            except FileNotFoundError:
+                continue
+            fingerprint.update(speaker.encode() + sha256(voice_bytes).digest())
         result = audio.render(
-            json.loads(script_bytes),
+            parsed_script,
             directory / "episode.m4a",
             backend=backend,
-            cache_dir=directory / "audio_cache" / fingerprint,
-            voices_dir=paths.voices_dir(home),
+            cache_dir=directory / "audio_cache" / fingerprint.hexdigest()[:16],
+            voices_dir=voices_dir,
             progress=progress,
         )
     except ImportError:

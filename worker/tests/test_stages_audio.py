@@ -1,9 +1,17 @@
 import sys
 import wave
+from types import SimpleNamespace
 
 import pytest
 
-from papercast.stages.audio import AudioResult, render
+from papercast.stages.audio import (
+    REF_TEXT,
+    SR,
+    AudioResult,
+    _median_pitch,
+    ensure_voices,
+    render,
+)
 
 
 @pytest.fixture
@@ -131,6 +139,60 @@ def test_qwen3_reports_missing_extra(audio_paths, monkeypatch):
     ) as exc:
         render(make_script("가"), backend="qwen3", **audio_paths)
     assert isinstance(exc.value.__cause__, ImportError)
+
+
+@pytest.mark.parametrize("frequency", [110, 175, 185, 250])
+def test_median_pitch_detects_fundamental(frequency):
+    np = pytest.importorskip("numpy")
+    phase = 2 * np.pi * frequency * np.arange(SR) / SR
+    tone = 0.3 * np.sin(phase) + 0.2 * np.sin(2 * phase)
+    samples = np.r_[np.zeros(SR // 2), tone, np.zeros(SR // 2)]
+    assert _median_pitch(samples, SR) == pytest.approx(frequency, rel=0.01)
+    assert _median_pitch(np.zeros(SR), SR) == float("inf")
+
+
+@pytest.mark.parametrize("pitches", [(250, 110), (250, 250, 250)])
+def test_b_reference_retries_and_only_publishes_low_pitch(
+    tmp_path, monkeypatch, pitches
+):
+    np = pytest.importorskip("numpy")
+    existing = tmp_path / "A.wav"
+    existing.write_bytes(b"existing reference")
+    calls = []
+    written = []
+
+    def generate_voice_design(*, text, language, instruct):
+        pitch = pitches[len(calls)]
+        calls.append(text)
+        return [
+            SimpleNamespace(audio=0.2 * np.sin(2 * np.pi * pitch * np.arange(SR) / SR))
+        ]
+
+    def write(path, samples, sample_rate):
+        written.append(_median_pitch(samples, sample_rate))
+        path.write_bytes(b"new reference")
+
+    design = SimpleNamespace(generate_voice_design=generate_voice_design)
+    tts = SimpleNamespace(load_model=lambda _: design)
+    monkeypatch.setitem(
+        sys.modules, "mlx_audio", SimpleNamespace(tts=SimpleNamespace(utils=tts))
+    )
+    monkeypatch.setitem(sys.modules, "mlx_audio.tts", SimpleNamespace(utils=tts))
+    monkeypatch.setitem(sys.modules, "mlx_audio.tts.utils", tts)
+    monkeypatch.setitem(sys.modules, "soundfile", SimpleNamespace(write=write))
+
+    if pitches[-1] < 180:
+        ensure_voices(tmp_path)
+        ensure_voices(tmp_path)
+        assert (tmp_path / "B.wav").read_bytes() == b"new reference"
+        assert written == [pytest.approx(110, rel=0.01)]
+    else:
+        with pytest.raises(RuntimeError, match="below 180 Hz in 3 attempts"):
+            ensure_voices(tmp_path)
+        assert not (tmp_path / "B.wav").exists()
+        assert not written
+    assert calls == [REF_TEXT["B"]] * len(pitches)
+    assert existing.read_bytes() == b"existing reference"
 
 
 def test_fake_reports_missing_converter(audio_paths, monkeypatch):
