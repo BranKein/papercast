@@ -21,7 +21,7 @@ REF_TEXT = {
 }
 DESIGN = {
     "A": "삼십대 한국인 여성. 서울 표준어. 또렷하고 안정적인 중음, 라디오 팟캐스트 진행자처럼 자신감 있고 편안한 대화체. 너무 빠르지 않게.",
-    "B": "삼십대 한국인 남성. 서울 표준어. 차분하고 따뜻한 중저음, 팟캐스트 진행자처럼 편안한 대화체. 너무 빠르지 않게.",
+    "B": "삼십대 한국인 성인 남성. 낮고 묵직한 남성 저음으로 말한다. 서울 표준어. 차분하고 따뜻한 팟캐스트 진행자의 편안한 대화체. 너무 빠르지 않게.",
 }
 
 
@@ -50,6 +50,85 @@ def _write_fake_line(path: Path, line: dict) -> None:
         wav.writeframes(samples.tobytes())
 
 
+def _median_pitch(samples, sample_rate: int) -> float:
+    import numpy as np
+
+    frame_size = sample_rate // 25
+    min_lag, max_lag = sample_rate // 500, sample_rate // 60
+    lags = np.arange(min_lag - 1, max_lag + 2)
+    pitches = []
+    for start in range(0, len(samples) - frame_size + 1, frame_size // 2):
+        frame = np.asarray(samples[start : start + frame_size], dtype=np.float64)
+        frame = frame - frame.mean()
+        if np.max(np.abs(frame)) < 0.01:
+            continue
+        energy = np.r_[0.0, np.cumsum(frame**2)]
+        overlap = np.sqrt(energy[frame_size - lags] * (energy[-1] - energy[lags]))
+        correlation = np.correlate(frame, frame, mode="full")[frame_size - 1 + lags]
+        scores = correlation / np.maximum(overlap, 1e-12)
+        peaks = (
+            np.flatnonzero((scores[1:-1] > scores[:-2]) & (scores[1:-1] >= scores[2:]))
+            + 1
+        )
+        if peaks.size:
+            # Prefer the first strong peak to avoid counting multiples of the period.
+            strong = peaks[scores[peaks] >= max(0.65, 0.9 * scores[peaks].max())]
+            if strong.size:
+                pitches.append(sample_rate / lags[strong[0]])
+    return float(np.median(pitches)) if pitches else math.inf
+
+
+def _collect(results):
+    import numpy as np
+
+    return np.concatenate(
+        [np.array(result.audio, dtype=np.float32) for result in results]
+    )
+
+
+# VoiceDesign returned a female-range voice for the male prompt 4 times in 10.
+B_ATTEMPTS = 8
+
+
+def ensure_voices(voices_dir: Path) -> None:
+    missing = [
+        speaker for speaker in REF_TEXT if not (voices_dir / f"{speaker}.wav").exists()
+    ]
+    if not missing:
+        return
+    try:
+        import mlx_audio.tts.utils as tts
+        import soundfile as sf
+    except ImportError as exc:
+        raise RuntimeError("install the tts extra: uv sync --extra tts") from exc
+
+    voices_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=voices_dir) as temp:
+        design = tts.load_model(QWEN.format("VoiceDesign"))
+        for speaker in missing:
+            for _ in range(B_ATTEMPTS if speaker == "B" else 1):
+                samples = _collect(
+                    design.generate_voice_design(
+                        text=REF_TEXT[speaker],
+                        language="Korean",
+                        instruct=DESIGN[speaker],
+                    )
+                )
+                if speaker != "B" or _median_pitch(samples, SR) < 180:
+                    break
+            else:
+                raise RuntimeError(
+                    f"no B reference below 180 Hz in {B_ATTEMPTS} attempts"
+                )
+            voice = f"{speaker}.wav"
+            staging = Path(temp) / voice
+            sf.write(staging, samples, SR)
+            try:
+                (voices_dir / voice).hardlink_to(staging)
+            except FileExistsError:
+                pass  # Another render published this voice while it was being designed.
+
+
 def _qwen3(voices_dir: Path):
     try:
         import mlx_audio.tts.utils as tts
@@ -59,45 +138,17 @@ def _qwen3(voices_dir: Path):
     except ImportError as exc:
         raise RuntimeError("install the tts extra: uv sync --extra tts") from exc
 
-    def collect(results):
-        return np.concatenate(
-            [np.array(result.audio, dtype=np.float32) for result in results]
-        )
-
-    def load_base():
-        missing = [
-            speaker
-            for speaker in REF_TEXT
-            if not (voices_dir / f"{speaker}.wav").exists()
-        ]
-        if missing:
-            voices_dir.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(dir=voices_dir) as temp:
-                design = tts.load_model(QWEN.format("VoiceDesign"))
-                for speaker in missing:
-                    samples = collect(
-                        design.generate_voice_design(
-                            text=REF_TEXT[speaker],
-                            language="Korean",
-                            instruct=DESIGN[speaker],
-                        )
-                    )
-                    voice = f"{speaker}.wav"
-                    staging = Path(temp) / voice
-                    sf.write(staging, samples, SR)
-                    staging.replace(voices_dir / voice)
-        return tts.load_model(QWEN.format("Base"))
-
     base = None
 
     def say(line: dict):
         nonlocal base
         if base is None:
-            base = load_base()
+            ensure_voices(voices_dir)
+            base = tts.load_model(QWEN.format("Base"))
 
         speaker = line["speaker"]
         # shortcut: Base cloning ignores line style, add it when the model supports style with references.
-        samples = collect(
+        samples = _collect(
             base.generate(
                 text=line["tts_text"],
                 ref_audio=str(voices_dir / f"{speaker}.wav"),
@@ -189,7 +240,7 @@ def render(
         wav = Path(out_scratch) / "episode.wav"
         with _pcm_wav(wav) as episode:
             for i, line in enumerate(lines):
-                # shortcut: Cache by index for one script, backend and voice set. Add fingerprints when caches must survive edits.
+                # The caller scopes this directory to one script, backend and voice set.
                 cached = cache_dir / f"{i:03d}.wav"
                 if not cached.exists():
                     write_line(temp_line, line)
