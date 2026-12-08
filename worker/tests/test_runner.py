@@ -153,7 +153,7 @@ def test_local_pdf_runs_remaining_stages_and_emits_events(
         }
 
 
-def test_audio_cache_reuses_first_run_and_invalidates_voice_script_or_settings_changes(
+def test_audio_cache_reuses_first_run_and_invalidates_input_changes(
     connection, home, monkeypatch
 ):
     item = local(connection, home, target="audio")
@@ -182,6 +182,7 @@ def test_audio_cache_reuses_first_run_and_invalidates_voice_script_or_settings_c
 
     ensure_voices(paths.voices_dir(home))
     legacy = sha256(script_path.read_bytes() + b"qwen3")
+    legacy.update(json.dumps(audio.BASE_SETTINGS, sort_keys=True).encode())
     for speaker in (b"A", b"B"):
         legacy.update(speaker + sha256(b"initial voice").digest())
     legacy_cache = script_path.parent / "audio_cache" / legacy.hexdigest()[:16]
@@ -198,9 +199,12 @@ def test_audio_cache_reuses_first_run_and_invalidates_voice_script_or_settings_c
     monkeypatch.setattr(audio, "BASE_SETTINGS", {"lang_code": "auto"})
     assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
     assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
+    monkeypatch.setattr(audio, "REFERENCE_STRATEGY", "another-reference-strategy")
+    assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
+    assert runner._render_audio(home, item, "qwen3", emitter).state == "done"
 
     count = len(script["lines"])
-    assert lines_new == [count, 0, count, count, 0, count, count, 0]
+    assert lines_new == [count, 0, count, count, 0, count, count, 0, count, 0]
 
 
 @pytest.mark.parametrize("duration_s", [1500.0, 1800.0, 1801.0])

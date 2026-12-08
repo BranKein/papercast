@@ -155,6 +155,13 @@ def test_qwen3_base_passes_lang_code(audio_paths, monkeypatch):
         return [SimpleNamespace(audio=np.zeros(SR))]
 
     tts = SimpleNamespace(load_model=lambda _: SimpleNamespace(generate=generate))
+    monkeypatch.setitem(sys.modules, "mlx", SimpleNamespace(core=SimpleNamespace()))
+    monkeypatch.setitem(sys.modules, "mlx.core", SimpleNamespace())
+    monkeypatch.setitem(
+        sys.modules,
+        "mlx_audio.utils",
+        SimpleNamespace(load_audio=lambda *a, **kw: None),
+    )
     monkeypatch.setitem(
         sys.modules, "mlx_audio", SimpleNamespace(tts=SimpleNamespace(utils=tts))
     )
@@ -175,6 +182,109 @@ def test_qwen3_base_passes_lang_code(audio_paths, monkeypatch):
             "ref_text": REF_TEXT["A"],
             "lang_code": "Korean",
         }
+    ]
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_qwen3_anchors_each_speaker_to_cached_first_line(
+    audio_paths, monkeypatch, resume
+):
+    np = pytest.importorskip("numpy")
+    calls, loaded = [], []
+
+    def write(path, samples, sample_rate, **kwargs):
+        with wave.open(str(path), "wb") as wav:
+            wav.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
+            wav.writeframes((samples * 32768).astype("<i2").tobytes())
+
+    def read(path, **kwargs):
+        with wave.open(str(path), "rb") as wav:
+            return (
+                np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(
+                    np.float32
+                )
+                / 32768,
+                wav.getframerate(),
+            )
+
+    def load_audio(path, *, sample_rate):
+        loaded.append(path)
+        samples, actual_rate = read(path)
+        assert actual_rate == sample_rate == SR
+        return samples
+
+    def generate(**kwargs):
+        calls.append(kwargs)
+        return [SimpleNamespace(audio=np.full(240, 0.123456 * len(calls)))]
+
+    mx = SimpleNamespace(concatenate=np.concatenate)
+    tts = SimpleNamespace(load_model=lambda _: SimpleNamespace(generate=generate))
+    monkeypatch.setitem(sys.modules, "mlx", SimpleNamespace(core=mx))
+    monkeypatch.setitem(sys.modules, "mlx.core", mx)
+    monkeypatch.setitem(
+        sys.modules, "mlx_audio", SimpleNamespace(tts=SimpleNamespace(utils=tts))
+    )
+    monkeypatch.setitem(sys.modules, "mlx_audio.tts", SimpleNamespace(utils=tts))
+    monkeypatch.setitem(sys.modules, "mlx_audio.tts.utils", tts)
+    monkeypatch.setitem(
+        sys.modules, "mlx_audio.utils", SimpleNamespace(load_audio=load_audio)
+    )
+    monkeypatch.setitem(
+        sys.modules, "soundfile", SimpleNamespace(write=write, read=read)
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "pyloudnorm",
+        SimpleNamespace(
+            Meter=lambda _: SimpleNamespace(integrated_loudness=lambda _: float("inf"))
+        ),
+    )
+    voices = audio_paths["voices_dir"]
+    voices.mkdir()
+    for speaker, value in (("A", 0.3), ("B", 0.4)):
+        write(voices / f"{speaker}.wav", np.full(120, value), SR)
+    script = make_script(
+        "first A", "first B", "second A", "second B", "third A", "third B"
+    )
+
+    def stop(done, total):
+        if done == 2:
+            raise RuntimeError("stopped")
+
+    if resume:
+        with pytest.raises(RuntimeError, match="stopped"):
+            render(
+                script,
+                backend="qwen3",
+                progress=stop,
+                convert=write_marker,
+                **audio_paths,
+            )
+        assert len(calls) == 2
+        assert loaded == []
+
+    result = render(script, backend="qwen3", convert=write_marker, **audio_paths)
+    assert result.lines_new == (4 if resume else 6)
+    assert [call["text"] for call in calls] == [
+        line["tts_text"] for line in script["lines"]
+    ]
+    for i, speaker in enumerate(("A", "B")):
+        assert calls[i]["ref_audio"] == str(voices / f"{speaker}.wav")
+        assert calls[i]["ref_text"] == REF_TEXT[speaker]
+        first = audio_paths["cache_dir"] / f"{i:03d}.wav"
+        expected = np.concatenate((read(voices / f"{speaker}.wav")[0], read(first)[0]))
+        for call in (calls[i + 2], calls[i + 4]):
+            np.testing.assert_array_equal(call["ref_audio"], expected)
+            assert (
+                call["ref_text"]
+                == REF_TEXT[speaker] + " " + script["lines"][i]["tts_text"]
+            )
+            assert call["lang_code"] == "Korean"
+    assert loaded == [
+        str(voices / "A.wav"),
+        str(audio_paths["cache_dir"] / "000.wav"),
+        str(voices / "B.wav"),
+        str(audio_paths["cache_dir"] / "001.wav"),
     ]
 
 
