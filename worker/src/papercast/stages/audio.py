@@ -16,6 +16,7 @@ GAP_MS, CHAPTER_MS = 350, 800
 PCM16_MONO = (1, 2, SR)
 QWEN = "mlx-community/Qwen3-TTS-12Hz-1.7B-{}-bf16"
 BASE_SETTINGS = {"lang_code": "Korean"}
+REFERENCE_STRATEGY = "first-line-anchor-v1"
 REF_TEXT = {
     "A": "안녕하세요, 지윤입니다. 오늘 여러분이랑 같이 파고들 자료는 로봇과 사람이 대화하면서 서로의 표현을 어떻게 맞춰 가는지에 대한 연구예요.",
     "B": "안녕하세요, 도현입니다. 오늘은 로봇이랑 사람이 서로를 어떻게 부르게 되는지, 그 얘기를 좀 해 보려고 해요. 생각보다 재밌는 결과가 나왔거든요.",
@@ -45,7 +46,9 @@ def _fake_say(line: dict) -> tuple[array, int]:
     return array("h", [0]) * frames, SR
 
 
-def _write_fake_line(path: Path, line: dict) -> None:
+def _write_fake_line(
+    path: Path, line: dict, anchor: tuple[Path, str] | None = None
+) -> None:
     samples, sample_rate = _fake_say(line)
     with _pcm_wav(path, sample_rate) as wav:
         wav.writeframes(samples.tobytes())
@@ -142,35 +145,56 @@ def ensure_voices(voices_dir: Path) -> None:
 
 def _qwen3(voices_dir: Path):
     try:
+        import mlx.core as mx
         import mlx_audio.tts.utils as tts
         import numpy as np
         import pyloudnorm
         import soundfile as sf
+        from mlx_audio.utils import load_audio
     except ImportError as exc:
         raise RuntimeError("install the tts extra: uv sync --extra tts") from exc
 
     base = None
+    references = {}
 
-    def say(line: dict):
+    def say(line: dict, anchor: tuple[Path, str] | None):
         nonlocal base
         if base is None:
             ensure_voices(voices_dir)
             base = tts.load_model(QWEN.format("Base"))
 
         speaker = line["speaker"]
+        reference = str(voices_dir / f"{speaker}.wav")
+        ref_audio, ref_text = reference, REF_TEXT[speaker]
+        if anchor is not None:
+            if speaker not in references:
+                first_path, first_text = anchor
+                # shortcut: A bad first line affects later lines, add quality checks/regeneration if observed.
+                references[speaker] = (
+                    mx.concatenate(
+                        (
+                            load_audio(reference, sample_rate=SR),
+                            load_audio(str(first_path), sample_rate=SR),
+                        )
+                    ),
+                    REF_TEXT[speaker] + " " + first_text,
+                )
+            ref_audio, ref_text = references[speaker]
         # shortcut: Base cloning ignores line style, add it when the model supports style with references.
         samples = _collect(
             base.generate(
                 text=line["tts_text"],
-                ref_audio=str(voices_dir / f"{speaker}.wav"),
-                ref_text=REF_TEXT[speaker],
+                ref_audio=ref_audio,
+                ref_text=ref_text,
                 **BASE_SETTINGS,
             )
         )
         return _trim_silence(samples), SR
 
-    def write_line(path: Path, line: dict) -> None:
-        samples, sample_rate = say(line)
+    def write_line(
+        path: Path, line: dict, anchor: tuple[Path, str] | None = None
+    ) -> None:
+        samples, sample_rate = say(line, anchor)
         sf.write(path, samples, sample_rate, subtype="PCM_16")
 
     def normalize(path: Path) -> None:
@@ -239,6 +263,7 @@ def render(
     out_m4a.parent.mkdir(parents=True, exist_ok=True)
     lines_new = 0
     frames_total = 0
+    anchors = {}
     with (
         TemporaryDirectory(dir=cache_dir) as cache_scratch,
         TemporaryDirectory(dir=out_m4a.parent) as out_scratch,
@@ -250,7 +275,7 @@ def render(
                 # The caller scopes this directory to one script, backend, settings and voice set.
                 cached = cache_dir / f"{i:03d}.wav"
                 if not cached.exists():
-                    write_line(temp_line, line)
+                    write_line(temp_line, line, anchors.get(line["speaker"]))
                     temp_line.replace(cached)
                     lines_new += 1
                 if i:
@@ -273,6 +298,7 @@ def render(
                         raise ValueError(f"{cached}: incomplete WAV data")
                     episode.writeframesraw(data)
                     frames_total += frames
+                anchors.setdefault(line["speaker"], (cached, line["tts_text"]))
                 if progress is not None:
                     progress(i + 1, len(lines))
         if normalize is not None:

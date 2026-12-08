@@ -78,6 +78,7 @@ def _render_audio(
         if backend == "qwen3":
             audio.ensure_voices(voices_dir)
             fingerprint.update(json.dumps(audio.BASE_SETTINGS, sort_keys=True).encode())
+            fingerprint.update(audio.REFERENCE_STRATEGY.encode())
         for speaker in ("A", "B"):
             try:
                 voice_bytes = (voices_dir / f"{speaker}.wav").read_bytes()
