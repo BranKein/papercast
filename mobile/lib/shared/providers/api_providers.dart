@@ -6,6 +6,7 @@ import '../../core/api/fake_api.dart';
 import '../../core/api/http_api_client.dart';
 import '../../core/auth/token_store.dart';
 import '../../core/config.dart';
+import '../../features/auth/application/session_controller.dart';
 
 final tokenStoreProvider = Provider<TokenStore>(
   (ref) => useMock ? MemoryTokenStore() : const SecureTokenStore(),
@@ -21,5 +22,8 @@ final apiProvider = Provider<PapercastApi>((ref) {
     baseUrl: apiBaseUrl,
     client: client,
     tokenStore: tokenStore,
+    onSessionExpired: () {
+      if (ref.mounted) ref.read(sessionControllerProvider.notifier).expire();
+    },
   );
 });

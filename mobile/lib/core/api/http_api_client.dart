@@ -12,11 +12,13 @@ final class HttpApiClient implements PapercastApi {
     required String baseUrl,
     required this._client,
     required this._tokenStore,
+    this.onSessionExpired,
   }) : _baseUrl = Uri.parse(baseUrl);
 
   final Uri _baseUrl;
   final http.Client _client;
   final TokenStore _tokenStore;
+  final void Function()? onSessionExpired;
   int _sessionVersion = 0;
   final _refreshing = <(int, String), Future<UserTokens>>{};
 
@@ -194,6 +196,7 @@ final class HttpApiClient implements PapercastApi {
       if (await _isCurrent(refreshToken, version)) {
         _sessionVersion++;
         await _tokenStore.clear();
+        if (version + 1 == _sessionVersion) onSessionExpired?.call();
       }
       throw SessionExpired.fromApiException(error);
     }
@@ -228,9 +231,10 @@ final class HttpApiClient implements PapercastApi {
       request.body = jsonEncode(body);
     }
 
-    final response = await http.Response.fromStream(
-      await _client.send(request),
-    );
+    final response = await _client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 15));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw _error(response);
     }
