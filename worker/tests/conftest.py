@@ -6,6 +6,7 @@ import pytest
 from test_stages_audio import make_script
 
 from papercast import db, paths, queue
+from papercast.cli import main
 from papercast.stages import audio
 
 
@@ -14,6 +15,21 @@ def home(tmp_path, monkeypatch):
     root = tmp_path / "papercast"
     monkeypatch.setenv("PAPERCAST_HOME", str(root))
     return root
+
+
+@pytest.fixture
+def invoke(home, capsys):
+    def run(*args, exit_code=0):
+        assert main(["--home", str(home), "--json", *args]) == exit_code
+        out, err = capsys.readouterr()
+        assert err == ""
+        assert len(out.splitlines()) == 1
+        payload = json.loads(out)
+        assert payload["v"] == 1
+        assert payload["ok"] == (exit_code == 0)
+        return payload["data"] if exit_code == 0 else payload
+
+    return run
 
 
 @pytest.fixture

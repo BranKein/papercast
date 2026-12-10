@@ -259,6 +259,14 @@ pub struct PromptDetail {
     pub placeholders: Vec<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct TtsSample {
+    pub path: PathBuf,
+    pub duration_s: f64,
+    pub backend: String,
+    pub speed: f64,
+}
+
 pub trait Cli {
     fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>>;
     fn status(&mut self) -> Result<Status>;
@@ -270,6 +278,7 @@ pub trait Cli {
     fn move_item(&mut self, id: &str, position: Move) -> Result<Item>;
     fn set_target(&mut self, id: &str, target: Target) -> Result<Item>;
     fn edit_item(&mut self, id: &str, fields: &EditFields) -> Result<Item>;
+    fn tts_sample(&mut self, backend: Option<&str>, speed: Option<f32>) -> Result<TtsSample>;
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item>;
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult>;
     fn stop(&mut self) -> Result<StopResult>;
@@ -436,6 +445,16 @@ impl Cli for ProcessCli {
         }
         self.request::<OneItem>(&args).map(|result| result.item)
     }
+    fn tts_sample(&mut self, backend: Option<&str>, speed: Option<f32>) -> Result<TtsSample> {
+        let mut args = vec!["tts-sample".into()];
+        if let Some(backend) = backend {
+            args.push(format!("--backend={backend}").into());
+        }
+        if let Some(speed) = speed {
+            args.push(format!("--speed={speed}").into());
+        }
+        self.request(&args)
+    }
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item> {
         let mut args = vec!["retry".into(), id.into()];
         if let Some(stage) = stage {
@@ -526,6 +545,7 @@ pub enum Call {
     Move(String, Move),
     Target(String, Target),
     Edit(String, EditFields),
+    TtsSample(Option<String>, Option<f32>),
     Retry(String, Option<String>),
     Remove(String, bool),
     Stop,
@@ -807,6 +827,16 @@ impl Cli for FakeCli {
             item.venue = Some(venue.clone()).filter(|venue| !venue.is_empty());
         }
         Ok(item.clone())
+    }
+    fn tts_sample(&mut self, backend: Option<&str>, speed: Option<f32>) -> Result<TtsSample> {
+        self.calls
+            .push(Call::TtsSample(backend.map(str::to_owned), speed));
+        Ok(TtsSample {
+            path: "/tmp/tts-sample.m4a".into(),
+            duration_s: 2.0,
+            backend: backend.unwrap_or("qwen3").into(),
+            speed: f64::from(speed.unwrap_or(1.0)),
+        })
     }
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item> {
         self.calls
@@ -1129,6 +1159,37 @@ if [ -f fail ]; then exit 1; fi
         fixture.response(json!({"kind": "review", "overridden": false}));
         fixture.cli.prompt_reset("review").unwrap();
         assert_eq!(fixture.args(), ["--json", "prompt", "reset", "review"]);
+    }
+
+    #[test]
+    fn tts_sample_passes_only_the_options_given() {
+        let mut fixture = PromptFixture::new();
+        fixture.response(json!({
+            "path": "/tmp/tts-sample.m4a",
+            "duration_s": 2.5,
+            "backend": "supertonic",
+            "speed": 1.25
+        }));
+        let sample = fixture
+            .cli
+            .tts_sample(Some("supertonic"), Some(1.25))
+            .unwrap();
+        assert_eq!(sample.path, PathBuf::from("/tmp/tts-sample.m4a"));
+        assert_eq!(sample.duration_s, 2.5);
+        assert_eq!(sample.backend, "supertonic");
+        assert_eq!(sample.speed, 1.25);
+        assert_eq!(
+            fixture.args(),
+            [
+                "--json",
+                "tts-sample",
+                "--backend=supertonic",
+                "--speed=1.25"
+            ]
+        );
+
+        fixture.cli.tts_sample(None, None).unwrap();
+        assert_eq!(fixture.args(), ["--json", "tts-sample"]);
     }
 
     #[test]

@@ -4,15 +4,17 @@ import os
 import shutil
 import signal
 import sqlite3
+import subprocess
 import sys
 import time
 import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPException
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from papercast import (
     __version__,
@@ -30,6 +32,7 @@ from papercast import (
 )
 from papercast.engines import base as engine_base
 from papercast.engines import usage
+from papercast.stages import audio
 
 _METADATA_DELAY_S = 3
 
@@ -449,6 +452,76 @@ class Metadata:
             {"checked": len(rows), "updated": updated, "failed": failed},
             json_output=args.json,
             summary=f"Checked {len(rows)}, updated {updated}, failed {failed}",
+        )
+
+
+class TtsSample:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "tts-sample", help="Render a short Korean voice sample", allow_abbrev=False
+        )
+        parser.add_argument("--speed", metavar="X")
+        parser.add_argument("--backend", choices=("qwen3", "supertonic", "fake"))
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        root = paths.home(args.home)
+        try:
+            speed_override = (
+                config.parse_audio_speed(args.speed) if args.speed is not None else None
+            )
+        except ValueError as error:
+            raise UsageError("--speed must be between 0.8 and 1.5") from error
+        try:
+            settings, _ = config.load(paths.config_path(root))
+            backend = args.backend or settings.audio.backend
+            speed = settings.audio.speed if speed_override is None else speed_override
+            script = {
+                "lines": [
+                    {
+                        "speaker": "A",
+                        "tts_text": "안녕하세요, 릴리예요. 오늘은 속도를 한번 들어 볼게요.",
+                    },
+                    {
+                        "speaker": "B",
+                        "tts_text": "안녕하세요, 제임스예요. 이 정도 속도면 어떤가요?",
+                    },
+                ],
+                "chapters": [{"start_line": 0}],
+            }
+            output = root / "tmp" / "tts-sample.m4a"
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with (
+                TemporaryDirectory(dir=output.parent) as tmp,
+                redirect_stdout(sys.stderr),
+            ):
+                staging = Path(tmp) / output.name
+                result = audio.render(
+                    script,
+                    staging,
+                    backend=backend,
+                    speed=speed,
+                    cache_dir=Path(tmp) / "cache",
+                    voices_dir=paths.voices_dir(root),
+                )
+                staging.replace(output)
+        except (RuntimeError, ImportError, ValueError, TypeError, OSError) as error:
+            return fail(ERROR, str(error), json_output=args.json)
+        except subprocess.CalledProcessError:
+            return fail(
+                ERROR, "TTS sample audio conversion failed", json_output=args.json
+            )
+        return ok(
+            {
+                "path": str(output),
+                "duration_s": result.duration_s,
+                "backend": backend,
+                "speed": speed,
+            },
+            json_output=args.json,
+            summary=str(output),
         )
 
 
@@ -939,6 +1012,7 @@ COMMANDS = [
     Target,
     Edit,
     Metadata,
+    TtsSample,
     Retry,
     Remove,
     Timings,

@@ -99,6 +99,8 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 - A는 릴리(여성, `F2.json`), B는 제임스(남성, `M2.json`)를 사용해요. 공식 아카이브에서 두 JSON 파일을 확인했어요. 원본 데모 소스는 404로 이름 매핑을 직접 검증하지 못했고, 두 공개 카탈로그의 표기가 일치해 이 매핑을 사용해요. [공식 음성 파일](https://huggingface.co/supertone-oss-archive/supertonic-3/tree/aafc6e32416a594460b32413efc49d7fe4ce6d46/voice_styles) · [음성 카탈로그 1](https://huggingface.co/q3146dq4/supertonic-3-fp16#voice-catalog) · [음성 카탈로그 2](https://huggingface.co/leok7v/supertonic#the-voices)
 - Supertonic은 각 줄의 `tts_text`만 언어 `ko`, 속도 1.0으로 합성해요. 44.1 kHz 출력은 24 kHz 모노 PCM16으로 바꾸고 앞뒤 무음을 잘라 저장해요. 모델 리비전과 고정 음성 ID는 줄 캐시를 구분하는 데 써요.
 
+줄별 WAV 캐시는 1.0배로 유지해요. 줄을 이어 붙이고 필요한 음량 정규화를 마친 뒤, 1.0배 이외의 `audio.speed`는 전체 WAV에 `ffmpeg atempo`로 한 번 적용해 음높이를 유지해요. `timings.json`의 시작·끝 시각과 전체 길이는 설정한 속도로 나눠 저장해요.
+
 ## 4. 기술 스택 (최소한으로)
 
 - Python 3.12 + `uv`, CLI는 표준 `argparse` 또는 `typer`

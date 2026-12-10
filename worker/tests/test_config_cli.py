@@ -22,11 +22,12 @@ def test_get_defaults_without_creating_home(home, capsys):
         "data": {"config": config.get(paths.config_path(home))},
     }
     values = out["data"]["config"]
-    assert len(values) == 22
+    assert len(values) == 23
     assert values["items_per_tick"] == 1
     assert values["engines.review.engine"] == "claude"
     assert values["engine_limits.claude_min_remaining_pct"] == 15
     assert values["audio.backend"] == "qwen3"
+    assert values["audio.speed"] == 1.0
     assert values["ui.palette"] == "ink"
     assert values["ui.mode"] == "system"
     assert values["ui.auto_run"] == "false"
@@ -57,6 +58,7 @@ def test_get_single_key(home, capsys):
         ("engine_limits.claude_min_remaining_pct", "25", 25, 15),
         ("audio.backend", "fake", "fake", "qwen3"),
         ("audio.backend", "supertonic", "supertonic", "qwen3"),
+        ("audio.speed", "1.25", 1.25, 1.0),
         ("ui.palette", "celadon", "celadon", "ink"),
         ("ui.mode", "dark", "dark", "system"),
         ("ui.auto_run", "true", "true", "false"),
@@ -95,6 +97,11 @@ def test_set_converts_and_round_trips(home, capsys, key, value, expected, previo
         ("set", "engines.review.engine", "invalid"),
         ("set", "engines.review.fallback", "invalid"),
         ("set", "audio.backend", "invalid"),
+        ("set", "audio.speed", "0.7"),
+        ("set", "audio.speed", "1.6"),
+        ("set", "audio.speed", "nan"),
+        ("set", "audio.speed", "inf"),
+        ("set", "audio.speed", "abc"),
         ("set", "ui.palette", "invalid"),
         ("set", "ui.mode", "invalid"),
         ("set", "ui.auto_run", "invalid"),
@@ -112,6 +119,8 @@ def test_invalid_input_preserves_file(home, capsys, action, key, value):
     assert out["v"] == 1
     assert out["ok"] is False
     assert out["error"]["code"] == "error"
+    if key == "audio.speed":
+        assert out["error"]["message"] == "Invalid value for config key 'audio.speed'"
     assert path.read_bytes() == original
     assert list(home.iterdir()) == [path]
 

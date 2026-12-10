@@ -343,13 +343,19 @@ def _open_cached_line(path: Path) -> Iterator[wave.Wave_read]:
         raise ValueError(f"{path}: expected 24 kHz mono PCM16") from exc
 
 
-def _timings(line_frames: list[tuple[int, int]], frames_total: int) -> dict:
+def _timings(
+    line_frames: list[tuple[int, int]], frames_total: int, speed: float = 1.0
+) -> dict:
     # Use the PCM timeline and ignore AAC encoder priming delay.
+    frames_per_second = SR * speed
     return {
         "version": 1,
-        "duration_s": round(frames_total / SR, 3),
+        "duration_s": round(frames_total / frames_per_second, 3),
         "lines": [
-            {"start_s": round(start / SR, 3), "end_s": round(end / SR, 3)}
+            {
+                "start_s": round(start / frames_per_second, 3),
+                "end_s": round(end / frames_per_second, 3),
+            }
             for start, end in line_frames
         ],
     }
@@ -388,6 +394,7 @@ def render(
     backend: str,
     cache_dir: Path,
     voices_dir: Path,
+    speed: float = 1.0,
     progress: Callable[[int, int], None] | None = None,
     convert: Callable[[Path, Path], None] = _convert,
 ) -> AudioResult:
@@ -395,6 +402,11 @@ def render(
 
     The converter writes M4A to the supplied temporary path.
     """
+    ffmpeg = None
+    if speed != 1.0:
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg is None:
+            raise RuntimeError("speed other than 1.0 requires ffmpeg")
     normalize = None
     if backend == "qwen3":
         write_line, normalize = _qwen3(voices_dir)
@@ -448,10 +460,28 @@ def render(
                     progress(i + 1, len(lines))
         if normalize is not None:
             normalize(wav)
+        if ffmpeg is not None:
+            adjusted = wav.with_name("adjusted.wav")
+            subprocess.run(
+                [
+                    ffmpeg,
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-i",
+                    wav,
+                    "-filter:a",
+                    f"atempo={speed}",
+                    adjusted,
+                ],
+                check=True,
+            )
+            wav = adjusted
         m4a = Path(out_scratch) / out_m4a.name
         convert(wav, m4a)
         m4a.replace(out_m4a)
         write_timings(
-            out_m4a.with_name("timings.json"), _timings(line_frames, frames_total)
+            out_m4a.with_name("timings.json"),
+            _timings(line_frames, frames_total, speed),
         )
-    return AudioResult(frames_total / SR, len(lines), lines_new)
+    return AudioResult(frames_total / (SR * speed), len(lines), lines_new)

@@ -47,6 +47,7 @@ macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../do
 - 5초마다 `papercast-cli list`와 `status`를 백그라운드에서 읽어요. 바로 읽으려면 `refresh(cx)`.
 - 데이터를 바꾸는 화면은 `with_cli(cx, job, done)`을 써요. `job`은 UI 스레드 밖에서 CLI로 실행되고(호출은 한 번에 하나씩), `done`이 UI 스레드에서 결과를 받아요. 실패 문구는 `done`에서 `error`에 넣어요.
 - 설정은 `update_settings(settings, cx)`: 테마까지 바로 바꾸고 `config set ui.palette`/`ui.mode`로 저장해요. 시작할 때 `config get`으로 불러와요.
+- **목소리(TTS)**에서 Qwen3 또는 Supertonic 3 (릴리·제임스)를 고르고, 합성 속도를 0.80–1.50배로 조절해요(기본 1.00배). **샘플 듣기**를 누르면 현재 값으로 로컬에서 샘플을 만들고, 재생 중인 에피소드는 일시 정지해요.
 - `push_event(event)`: 상단바가 일꾼 이벤트를 이어 붙일 자리예요(`Service`는 아직 시작하지 않아요).
 - CLI는 `~/Library/Application Support/PapercastApp/app.json`의 `cli_path`, `PAPERCAST_CLI`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, 로그인 셸의 PATH, 현재 PATH 순서로 찾아요. 못 찾으면 실제 데이터 모드를 유지하고 라이브러리와 설정에서 설치 방법과 다시 찾기 버튼을 보여 줘요. `PAPERCAST_HOME`은 일꾼 데이터 위치이며, 샘플 데이터는 `PAPERCAST_DATA=sample`일 때만 써요.
 

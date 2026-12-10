@@ -1,6 +1,7 @@
 import builtins
 import json
 import os
+import shutil
 import sys
 import wave
 from io import StringIO
@@ -110,6 +111,41 @@ def test_fake_writes_timings_and_reuses_cached_lines(audio_paths):
     assert first == AudioResult(1.915, 4, 4)
     assert second == AudioResult(1.915, 4, 0)
     assert json.loads(timings.read_text(encoding="utf-8")) == expected
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="requires ffmpeg")
+@pytest.mark.parametrize("speed", [0.8, 1.25])
+def test_fake_applies_speed_after_reusing_cached_lines(audio_paths, speed):
+    script = make_script("가" * 100, "나" * 150)
+    timings_path = audio_paths["out_m4a"].with_name("timings.json")
+    original = render(script, backend="fake", convert=write_marker, **audio_paths)
+    original_timings = json.loads(timings_path.read_text(encoding="utf-8"))
+
+    def convert(wav, m4a):
+        with wave.open(str(wav), "rb") as adjusted:
+            duration = adjusted.getnframes() / adjusted.getframerate()
+        assert duration == pytest.approx(original.duration_s / speed, abs=0.075)
+        write_marker(wav, m4a)
+
+    result = render(script, backend="fake", speed=speed, convert=convert, **audio_paths)
+    assert result.lines_new == 0
+    assert result.duration_s == pytest.approx(original.duration_s / speed)
+    timings = json.loads(timings_path.read_text(encoding="utf-8"))
+    assert timings["version"] == 1
+    assert timings["duration_s"] == round(result.duration_s, 3)
+    for line, original_line in zip(
+        timings["lines"], original_timings["lines"], strict=True
+    ):
+        assert line == pytest.approx(
+            {key: value / speed for key, value in original_line.items()}, abs=0.00051
+        )
+    assert timings_from_cache(script, audio_paths["cache_dir"]) == original_timings
+
+
+def test_nondefault_speed_requires_ffmpeg(audio_paths, monkeypatch):
+    monkeypatch.setattr(audio.shutil, "which", lambda _: None)
+    with pytest.raises(RuntimeError, match="speed other than 1.0 requires ffmpeg"):
+        render(make_script("가"), backend="fake", speed=1.25, **audio_paths)
 
 
 def test_timings_from_cache_requires_line_wavs(tmp_path):
@@ -228,8 +264,11 @@ def test_supertonic_cache_uses_presets_and_revision(home, monkeypatch):
     reference = voices_dir / "A.wav"
     cache_dirs = []
 
-    def capture_render(*args, cache_dir, **kwargs):
+    speeds = []
+
+    def capture_render(*args, cache_dir, speed, **kwargs):
         cache_dirs.append(cache_dir)
+        speeds.append(speed)
         return AudioResult(0, 2, 0)
 
     def unexpected_reference(*args):
@@ -238,7 +277,10 @@ def test_supertonic_cache_uses_presets_and_revision(home, monkeypatch):
     monkeypatch.setattr(audio, "render", capture_render)
     monkeypatch.setattr(audio, "ensure_voices", unexpected_reference)
     emitter = events.Emitter(StringIO(), "run")
-    assert runner._render_audio(home, "paper", "supertonic", emitter).state == "done"
+    assert (
+        runner._render_audio(home, "paper", "supertonic", emitter, speed=1.25).state
+        == "done"
+    )
     reference.write_bytes(b"custom reference")
     assert runner._render_audio(home, "paper", "supertonic", emitter).state == "done"
     monkeypatch.setattr(audio, "SUPERTONIC_VOICES", {"A": "F1", "B": "M2"})
@@ -247,6 +289,7 @@ def test_supertonic_cache_uses_presets_and_revision(home, monkeypatch):
     assert runner._render_audio(home, "paper", "supertonic", emitter).state == "done"
 
     assert cache_dirs[0] == cache_dirs[1]
+    assert speeds[:2] == [1.25, 1.0]
     assert len(set(cache_dirs)) == 3
 
 

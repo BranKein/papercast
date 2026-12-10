@@ -104,7 +104,12 @@ def backfill_timings(connection: Connection, home: Path) -> dict[str, int]:
 
 
 def _render_audio(
-    home: Path, item_id: str, backend: str, emitter: events.Emitter
+    home: Path,
+    item_id: str,
+    backend: str,
+    emitter: events.Emitter,
+    *,
+    speed: float = 1.0,
 ) -> StageOutcome:
     last_pct = 0
 
@@ -152,6 +157,7 @@ def _render_audio(
             backend=backend,
             cache_dir=directory / "audio_cache" / fingerprint.hexdigest()[:16],
             voices_dir=voices_dir,
+            speed=speed,
             progress=progress,
         )
     except ImportError:
@@ -211,7 +217,9 @@ def execute(
             fetcher.apply(connection, item_id, fetched)
             return fetched
         if stage == "audio":
-            outcome = _render_audio(home, item_id, config.audio.backend, emitter)
+            outcome = _render_audio(
+                home, item_id, config.audio.backend, emitter, speed=config.audio.speed
+            )
             for code in outcome.warnings:
                 emitter.emit(events.WARNING, item=item_id, code=code, message=code)
             queue.set_stage_result(
