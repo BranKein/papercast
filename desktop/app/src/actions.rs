@@ -8,6 +8,7 @@ actions!(
     [
         FocusSearch,
         NewPaper,
+        OpenImport,
         TogglePlayback,
         OpenSettings,
         GoTo1,

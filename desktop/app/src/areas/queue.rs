@@ -204,10 +204,9 @@ impl QueuePanel {
         let open = self.open_menu.as_deref() == Some(id.as_str());
         let title = item.title.as_ref().unwrap_or(&item.source.reference);
         let stages = STAGES.map(|(key, label)| {
-            let status = item
-                .stages
-                .get(key)
-                .map_or(StageStatus::Todo, |stage| stage_status(&stage.state));
+            let status = item.stages.get(key).map_or(StageStatus::Todo, |stage| {
+                StageStatus::from_import(stage).unwrap_or_else(|| stage_status(&stage.state))
+            });
             (label, status)
         });
         let (label, status) = item_status(item);

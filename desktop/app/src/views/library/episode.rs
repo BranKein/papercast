@@ -7,7 +7,7 @@ use super::{Document, Library, STAGES, item_title, section_heading};
 use crate::{
     areas::mini_player::{Snapshot, format_time},
     theme::{Colors, FS_SM, R_MD, SP_1, SP_2, SP_3, SP_4},
-    widgets::{ButtonKind, button},
+    widgets::{ButtonKind, StageStatus, button},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,12 +25,21 @@ pub(super) fn tab_available(item: &Item, tab: DetailTab) -> bool {
     }
 }
 
+fn tab_visible(item: &Item, tab: DetailTab) -> bool {
+    tab != DetailTab::Script
+        || tab_available(item, tab)
+        || !item.stages.get("audio").is_some_and(|stage| stage.imported)
+}
+
 pub(super) fn made_info(item: &Item) -> Vec<(String, String)> {
     STAGES
         .iter()
         .skip(1)
         .filter_map(|(key, label)| {
             let stage = item.stages.get(*key)?;
+            if let Some(status) = StageStatus::from_import(stage) {
+                return Some(((*label).to_owned(), status.label().to_owned()));
+            }
             let mut value = [&stage.engine, &stage.model]
                 .into_iter()
                 .filter_map(|part| part.as_deref().filter(|part| !part.trim().is_empty()))
@@ -258,6 +267,7 @@ impl Library {
                 ),
             ]
             .into_iter()
+            .filter(|(_, _, tab, _)| tab_visible(item, *tab))
             .map(|(id, label, tab, document)| {
                 let path = document.and_then(|document| self.item_file(item, document.key(), cx));
                 button(
@@ -317,7 +327,24 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use papercast_service::cli::Stage;
+    use papercast_service::cli::{Cli, FakeCli, ImportFields, Stage};
+
+    #[test]
+    fn imported_audio_without_script_has_no_script_tab_or_subtitle_control() {
+        let item = FakeCli::default()
+            .import_item(&ImportFields {
+                title: "Audio only".into(),
+                audio: Some("episode.m4a".into()),
+                ..ImportFields::default()
+            })
+            .unwrap()
+            .item;
+        assert!(!tab_visible(&item, DetailTab::Script));
+        // The same availability check is passed to the mini player for its subtitle button.
+        assert!(!tab_available(&item, DetailTab::Script));
+        assert!(tab_visible(&item, DetailTab::Info));
+        assert!(item.files["audio"].is_some());
+    }
 
     #[test]
     fn enables_tabs_only_for_available_files() {

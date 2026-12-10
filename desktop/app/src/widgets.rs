@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 use gpui::{Div, ElementId, FontWeight, IntoElement, Rgba, Role, Stateful, div, prelude::*};
+use papercast_service::cli::Stage;
 
 use crate::theme::{Colors, FONT_UI, FS_LG, FS_SM, FS_XL, R_MD, R_SM, SP_1, SP_2, SP_5};
 
@@ -10,17 +11,29 @@ pub enum StageStatus {
     Todo,
     Running,
     Done,
+    Imported,
+    ImportedSkipped,
     Blocked,
     Failed,
     Skip,
 }
 
 impl StageStatus {
+    pub fn from_import(stage: &Stage) -> Option<Self> {
+        stage.imported.then_some(if stage.skipped {
+            Self::ImportedSkipped
+        } else {
+            Self::Imported
+        })
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Todo => "대기",
             Self::Running => "진행 중",
             Self::Done => "완료",
+            Self::Imported => "완료 · 가져옴",
+            Self::ImportedSkipped => "건너뜀 · 가져옴",
             Self::Blocked => "기다림",
             Self::Failed => "실패",
             Self::Skip => "생략",
@@ -29,9 +42,9 @@ impl StageStatus {
 
     pub fn color(self, c: &Colors) -> Rgba {
         match self {
-            Self::Todo | Self::Skip => c.off,
+            Self::Todo | Self::Skip | Self::ImportedSkipped => c.off,
             Self::Running => c.running,
-            Self::Done => c.done,
+            Self::Done | Self::Imported => c.done,
             Self::Blocked => c.wait,
             Self::Failed => c.fail,
         }
@@ -42,10 +55,10 @@ impl StageStatus {
         match self {
             Self::Todo => "○",
             Self::Running => "◐",
-            Self::Done => "●",
+            Self::Done | Self::Imported => "●",
             Self::Blocked => "⌛\u{fe0e}",
             Self::Failed => "✕",
-            Self::Skip => "–",
+            Self::Skip | Self::ImportedSkipped => "–",
         }
     }
 }
@@ -205,6 +218,8 @@ mod tests {
             (StageStatus::Todo, "대기"),
             (StageStatus::Running, "진행 중"),
             (StageStatus::Done, "완료"),
+            (StageStatus::Imported, "완료 · 가져옴"),
+            (StageStatus::ImportedSkipped, "건너뜀 · 가져옴"),
             (StageStatus::Blocked, "기다림"),
             (StageStatus::Failed, "실패"),
             (StageStatus::Skip, "생략"),
@@ -237,6 +252,8 @@ mod tests {
                     (StageStatus::Todo, c.off),
                     (StageStatus::Running, c.running),
                     (StageStatus::Done, c.done),
+                    (StageStatus::Imported, c.done),
+                    (StageStatus::ImportedSkipped, c.off),
                     (StageStatus::Blocked, c.wait),
                     (StageStatus::Failed, c.fail),
                     (StageStatus::Skip, c.off),

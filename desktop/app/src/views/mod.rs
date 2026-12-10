@@ -39,6 +39,11 @@ impl Views {
         let engines = self.settings.read(cx).engines.clone();
         engines.update(cx, |view, cx| view.set_open(open, cx));
     }
+
+    pub fn start_import(&self, cx: &mut gpui::App) {
+        self.library
+            .update(cx, |library, cx| library.start_import(cx));
+    }
 }
 
 pub fn render(route: Route, _c: &Colors, views: &Views) -> gpui::AnyElement {

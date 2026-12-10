@@ -5,8 +5,8 @@ use gpui::{
 
 use crate::{
     actions::{
-        FocusSearch, GoTo1, GoTo2, GoTo3, GoTo4, NewPaper, OpenSettings, TogglePlayback,
-        ToggleQueue, ToggleRail,
+        FocusSearch, GoTo1, GoTo2, GoTo3, GoTo4, NewPaper, OpenImport, OpenSettings,
+        TogglePlayback, ToggleQueue, ToggleRail,
     },
     areas::{
         add_paper::AddPaper,
@@ -94,6 +94,9 @@ impl Shell {
             self.views.set_settings_open(route == Route::Settings, cx);
         }
         self.route = route;
+        self.top_bar.update(cx, |bar, cx| {
+            bar.set_show_import(route == Route::Library, cx)
+        });
         cx.notify();
     }
 
@@ -133,6 +136,11 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &NewPaper, window, cx| {
                 this.add_paper
                     .update(cx, |dialog, cx| dialog.open(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &OpenImport, _, cx| {
+                if this.route == Route::Library {
+                    this.views.start_import(cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &TogglePlayback, _, cx| {
                 this.mini_player.update(cx, |player, cx| player.toggle(cx))
