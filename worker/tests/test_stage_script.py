@@ -25,7 +25,7 @@ def draft(chars=125):
         for j in range(12):
             text = "가" * chars
             if (i, j) in ((0, 0), (1, 0), (3, 0), (5, 11)):
-                text = "여러분 " + text
+                text = "사용자님" + text
             text += "?" if (i, j) == (5, 11) else "."
             line = {
                 "speaker": "A" if j % 2 == 0 else "B",
