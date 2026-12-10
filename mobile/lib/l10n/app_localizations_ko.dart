@@ -37,8 +37,98 @@ class AppLocalizationsKo extends AppLocalizations {
   String get signInError => '로그인하지 못했어요. 다시 시도해 주세요';
 
   @override
-  String get episodesTitle => '에피소드';
+  String get episodesTitle => '듣기';
 
   @override
   String get playerTitle => '재생';
+
+  @override
+  String get episodesLoading => '에피소드를 불러오는 중이에요';
+
+  @override
+  String get episodesEmptyTitle => '아직 들을 에피소드가 없어요';
+
+  @override
+  String get episodesEmptyDescription => 'Mac에서 만든 에피소드가 여기에 나타나요';
+
+  @override
+  String get episodesError => '에피소드를 불러오지 못했어요';
+
+  @override
+  String get episodesMoreError => '다음 에피소드를 불러오지 못했어요';
+
+  @override
+  String get episodesOffline => '인터넷 연결을 확인해 주세요';
+
+  @override
+  String get episodesContinue => '이어 듣기';
+
+  @override
+  String get episodesLoadMore => '더 보기';
+
+  @override
+  String get episodesRetry => '다시 시도';
+
+  @override
+  String get episodeImported => '가져옴';
+
+  @override
+  String episodeOtherAuthors(String first, int count) {
+    return '$first 외 $count명';
+  }
+
+  @override
+  String durationMinutes(int minutes) {
+    return '$minutes분';
+  }
+
+  @override
+  String get durationUnderMinute => '1분 미만';
+
+  @override
+  String get listeningNotStarted => '안 들음';
+
+  @override
+  String get listeningUnderMinute => '듣는 중 1분 미만';
+
+  @override
+  String listeningMinutes(int minutes) {
+    return '듣는 중 $minutes분';
+  }
+
+  @override
+  String get listeningFinished => '다 들음';
+
+  @override
+  String get settingsTitle => '설정';
+
+  @override
+  String get settingsAccount => '계정';
+
+  @override
+  String get settingsProfileError => '계정 정보를 불러오지 못했어요';
+
+  @override
+  String get settingsServer => '서버 주소';
+
+  @override
+  String get settingsMockServer => '목 데이터';
+
+  @override
+  String get settingsServerUnset => '설정되지 않았어요';
+
+  @override
+  String get settingsSignOut => '로그아웃';
+
+  @override
+  String get settingsSignOutConfirm => '로그아웃할까요?';
+
+  @override
+  String get settingsSignOutLoading => '로그아웃 중이에요';
+
+  @override
+  String get settingsSignOutError => '로그아웃하지 못했어요. 다시 시도해 주세요';
+
+  @override
+  String get settingsCancel => '취소';
 }

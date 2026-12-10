@@ -5,11 +5,13 @@ import '../../features/auth/application/session_controller.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/episodes/presentation/episodes_screen.dart';
 import '../../features/player/presentation/player_screen.dart';
+import '../../features/settings/presentation/settings_screen.dart';
 import '../../l10n/app_localizations.dart';
 
 abstract final class AppRoutes {
   static const signIn = '/sign-in';
   static const episodes = '/episodes';
+  static const settings = '/settings';
   static const player = '/player/:id';
 }
 
@@ -58,6 +60,14 @@ GoRouter buildRouter({
       path: AppRoutes.episodes,
       builder: (_, _) => const EpisodesScreen(),
     ),
-    GoRoute(path: AppRoutes.player, builder: (_, _) => const PlayerScreen()),
+    GoRoute(
+      path: AppRoutes.settings,
+      builder: (_, _) => const SettingsScreen(),
+    ),
+    GoRoute(
+      path: AppRoutes.player,
+      name: AppRoutes.player,
+      builder: (_, _) => const PlayerScreen(),
+    ),
   ],
 );

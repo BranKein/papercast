@@ -151,7 +151,7 @@ abstract class AppLocalizations {
   /// No description provided for @episodesTitle.
   ///
   /// In ko, this message translates to:
-  /// **'에피소드'**
+  /// **'듣기'**
   String get episodesTitle;
 
   /// No description provided for @playerTitle.
@@ -159,6 +159,174 @@ abstract class AppLocalizations {
   /// In ko, this message translates to:
   /// **'재생'**
   String get playerTitle;
+
+  /// No description provided for @episodesLoading.
+  ///
+  /// In ko, this message translates to:
+  /// **'에피소드를 불러오는 중이에요'**
+  String get episodesLoading;
+
+  /// No description provided for @episodesEmptyTitle.
+  ///
+  /// In ko, this message translates to:
+  /// **'아직 들을 에피소드가 없어요'**
+  String get episodesEmptyTitle;
+
+  /// No description provided for @episodesEmptyDescription.
+  ///
+  /// In ko, this message translates to:
+  /// **'Mac에서 만든 에피소드가 여기에 나타나요'**
+  String get episodesEmptyDescription;
+
+  /// No description provided for @episodesError.
+  ///
+  /// In ko, this message translates to:
+  /// **'에피소드를 불러오지 못했어요'**
+  String get episodesError;
+
+  /// No description provided for @episodesMoreError.
+  ///
+  /// In ko, this message translates to:
+  /// **'다음 에피소드를 불러오지 못했어요'**
+  String get episodesMoreError;
+
+  /// No description provided for @episodesOffline.
+  ///
+  /// In ko, this message translates to:
+  /// **'인터넷 연결을 확인해 주세요'**
+  String get episodesOffline;
+
+  /// No description provided for @episodesContinue.
+  ///
+  /// In ko, this message translates to:
+  /// **'이어 듣기'**
+  String get episodesContinue;
+
+  /// No description provided for @episodesLoadMore.
+  ///
+  /// In ko, this message translates to:
+  /// **'더 보기'**
+  String get episodesLoadMore;
+
+  /// No description provided for @episodesRetry.
+  ///
+  /// In ko, this message translates to:
+  /// **'다시 시도'**
+  String get episodesRetry;
+
+  /// No description provided for @episodeImported.
+  ///
+  /// In ko, this message translates to:
+  /// **'가져옴'**
+  String get episodeImported;
+
+  /// No description provided for @episodeOtherAuthors.
+  ///
+  /// In ko, this message translates to:
+  /// **'{first} 외 {count}명'**
+  String episodeOtherAuthors(String first, int count);
+
+  /// No description provided for @durationMinutes.
+  ///
+  /// In ko, this message translates to:
+  /// **'{minutes}분'**
+  String durationMinutes(int minutes);
+
+  /// No description provided for @durationUnderMinute.
+  ///
+  /// In ko, this message translates to:
+  /// **'1분 미만'**
+  String get durationUnderMinute;
+
+  /// No description provided for @listeningNotStarted.
+  ///
+  /// In ko, this message translates to:
+  /// **'안 들음'**
+  String get listeningNotStarted;
+
+  /// No description provided for @listeningUnderMinute.
+  ///
+  /// In ko, this message translates to:
+  /// **'듣는 중 1분 미만'**
+  String get listeningUnderMinute;
+
+  /// No description provided for @listeningMinutes.
+  ///
+  /// In ko, this message translates to:
+  /// **'듣는 중 {minutes}분'**
+  String listeningMinutes(int minutes);
+
+  /// No description provided for @listeningFinished.
+  ///
+  /// In ko, this message translates to:
+  /// **'다 들음'**
+  String get listeningFinished;
+
+  /// No description provided for @settingsTitle.
+  ///
+  /// In ko, this message translates to:
+  /// **'설정'**
+  String get settingsTitle;
+
+  /// No description provided for @settingsAccount.
+  ///
+  /// In ko, this message translates to:
+  /// **'계정'**
+  String get settingsAccount;
+
+  /// No description provided for @settingsProfileError.
+  ///
+  /// In ko, this message translates to:
+  /// **'계정 정보를 불러오지 못했어요'**
+  String get settingsProfileError;
+
+  /// No description provided for @settingsServer.
+  ///
+  /// In ko, this message translates to:
+  /// **'서버 주소'**
+  String get settingsServer;
+
+  /// No description provided for @settingsMockServer.
+  ///
+  /// In ko, this message translates to:
+  /// **'목 데이터'**
+  String get settingsMockServer;
+
+  /// No description provided for @settingsServerUnset.
+  ///
+  /// In ko, this message translates to:
+  /// **'설정되지 않았어요'**
+  String get settingsServerUnset;
+
+  /// No description provided for @settingsSignOut.
+  ///
+  /// In ko, this message translates to:
+  /// **'로그아웃'**
+  String get settingsSignOut;
+
+  /// No description provided for @settingsSignOutConfirm.
+  ///
+  /// In ko, this message translates to:
+  /// **'로그아웃할까요?'**
+  String get settingsSignOutConfirm;
+
+  /// No description provided for @settingsSignOutLoading.
+  ///
+  /// In ko, this message translates to:
+  /// **'로그아웃 중이에요'**
+  String get settingsSignOutLoading;
+
+  /// No description provided for @settingsSignOutError.
+  ///
+  /// In ko, this message translates to:
+  /// **'로그아웃하지 못했어요. 다시 시도해 주세요'**
+  String get settingsSignOutError;
+
+  /// No description provided for @settingsCancel.
+  ///
+  /// In ko, this message translates to:
+  /// **'취소'**
+  String get settingsCancel;
 }
 
 class _AppLocalizationsDelegate

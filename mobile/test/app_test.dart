@@ -66,7 +66,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Google로 로그인'));
       await tester.pumpAndSettle();
-      expect(find.text('에피소드'), findsOneWidget);
+      expect(find.text('듣기'), findsOneWidget);
     });
   }
 
@@ -87,7 +87,7 @@ void main() {
 
     google.response.complete(await const FakeGoogleIdTokenSource().signIn());
     await tester.pumpAndSettle();
-    expect(find.text('에피소드'), findsOneWidget);
+    expect(find.text('듣기'), findsOneWidget);
     expect(await store.read(), isNotNull);
 
     await container.read(sessionControllerProvider.notifier).signOut();
@@ -135,7 +135,7 @@ void main() {
   ) async {
     final container = await launch(tester);
     final router = container.read(routerProvider);
-    for (final path in ['/episodes', '/player/episode-123']) {
+    for (final path in ['/episodes', '/settings', '/player/episode-123']) {
       router.go(path);
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, '/sign-in');
@@ -149,7 +149,7 @@ void main() {
     await store.write(_saved);
     final container = await launch(tester);
     final router = container.read(routerProvider);
-    expect(find.text('에피소드'), findsOneWidget);
+    expect(find.text('듣기'), findsOneWidget);
     router.go('/player/episode-123');
     await tester.pumpAndSettle();
     expect(find.text('재생'), findsOneWidget);
@@ -179,6 +179,7 @@ void main() {
     tester,
   ) async {
     await store.write(_saved);
+    var rejectEpisodes = false;
     final client = MockClient((request) async {
       if (request.url.path == '/me') {
         return http.Response(
@@ -186,6 +187,9 @@ void main() {
           '"created_at":"2026-12-10T00:00:00Z","status":"active"}',
           200,
         );
+      }
+      if (request.url.path == '/episodes' && !rejectEpisodes) {
+        return http.Response('{"items":[],"next_cursor":null}', 200);
       }
       return http.Response('', 401);
     });
@@ -201,7 +205,8 @@ void main() {
       ),
     );
 
-    expect(find.text('에피소드'), findsOneWidget);
+    expect(find.text('듣기'), findsOneWidget);
+    rejectEpisodes = true;
     await expectLater(
       container.read(apiProvider).listEpisodes(),
       throwsA(isA<SessionExpired>()),
