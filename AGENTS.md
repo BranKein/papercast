@@ -24,7 +24,7 @@ docs/adr/               결정 하나에 파일 하나 (NNNN-제목.md)
 docs/dev/               개발 도구 추천
 poc/                    오디오 POC (POC팀 담당, 다른 팀은 건드리지 않음)
 worker/                 Mac 일꾼 — Python 3.12 + uv (큐·CLI·엔진 어댑터·fetch·리뷰·오디오 구현 중, 계약은 docs/architecture/cli.md)
-backend/  (예정)        Lambda — Python, 인프라는 vibe-infra(Terraform)
+backend/                듣기 전용 v0 API — Python 3.12 Lambda + uv, 인프라는 vibe-infra(Terraform)
 desktop/                PC 앱 — Rust + GPUI (`desktop/scripts/bundle-app.sh`로 .app 설치, 개발 실행은 `Papercast-dev` 데이터 사용 — docs/ops/deploy.md)
 mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometeku 구조)
 ```
@@ -36,7 +36,7 @@ mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometek
 | 구성요소 | 언어 | 확인 명령 (완료 조건) |
 |---|---|---|
 | worker, poc | Python 3.12 + uv | `uv run ruff check . && uv run pytest` |
-| backend | Python (Lambda) | `uv run ruff check . && uv run pytest` |
+| backend | Python 3.12 (Lambda) + uv | `cd backend && uv run ruff check . && uv run pytest` |
 | desktop | Rust + GPUI (Zed git 의존성, 커밋 고정) | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` |
 | mobile | Flutter / Dart | `flutter analyze && flutter test` |
 | docs | 마크다운 (한국어) | 상대 링크가 깨지지 않았는지 확인 |
