@@ -22,6 +22,7 @@ class EngineLimits:
 @dataclass(frozen=True)
 class AudioConfig:
     backend: str = "qwen3"
+    speed: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,8 @@ def _read_settings(defaults, values, warnings, prefix=""):
         default = getattr(defaults, key)
         if is_dataclass(default):
             value = _read_settings(default, value, warnings, f"{name}.")
+        elif name == "audio.speed" and type(value) in (int, float):
+            value = parse_audio_speed(value)
         elif type(value) is not type(default):
             raise TypeError(f"Invalid type for config key {name!r}")
         overrides[key] = value
@@ -125,7 +128,7 @@ def _toml(values: dict, prefix: str = "") -> str:
     for key, value in values.items():
         if isinstance(value, dict):
             continue
-        if type(value) not in (str, int, bool):
+        if type(value) not in (str, int, float, bool):
             raise TypeError(f"Unsupported config value for {key!r}")
         lines.append(f"{json.dumps(key)} = {json.dumps(value, ensure_ascii=False)}")
     for key, value in values.items():
@@ -135,13 +138,28 @@ def _toml(values: dict, prefix: str = "") -> str:
     return "\n".join(lines) + "\n"
 
 
+def parse_audio_speed(value: str | float) -> float:
+    try:
+        speed = float(value)
+    except (ValueError, OverflowError):
+        raise ValueError("Invalid value for config key 'audio.speed'") from None
+    if not 0.8 <= speed <= 1.5:
+        raise ValueError("Invalid value for config key 'audio.speed'")
+    return speed
+
+
 def set_value(path: Path, key: str, value: str) -> dict:
     previous = get(path, key)
     default = _flatten(asdict(Config()))[key]
-    try:
-        converted = int(value) if type(default) is int else value
-    except ValueError:
-        raise ValueError(f"Invalid type for config key {key!r}") from None
+    if key == "audio.speed":
+        converted = parse_audio_speed(value)
+    elif type(default) in (int, float):
+        try:
+            converted = type(default)(value)
+        except ValueError:
+            raise ValueError(f"Invalid type for config key {key!r}") from None
+    else:
+        converted = value
     choices = None
     if key == "default_target":
         choices = ("review", "script", "audio")
