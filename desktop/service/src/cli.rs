@@ -421,13 +421,14 @@ impl Cli for ProcessCli {
     fn edit_item(&mut self, id: &str, fields: &EditFields) -> Result<Item> {
         let mut args: Vec<OsString> = vec!["edit".into(), id.into()];
         if let Some(authors) = &fields.authors {
-            args.extend(["--authors".into(), authors.join(";").into()]);
+            args.push(format!("--authors={}", authors.join(";")).into());
         }
         if let Some(year) = fields.year {
-            args.extend(["--year".into(), year.to_string().into()]);
+            args.push(format!("--year={year}").into());
         }
         if let Some(venue) = &fields.venue {
-            args.extend(["--venue".into(), venue.into()]);
+            // `--venue=-X` keeps a value starting with a dash from being read as an option.
+            args.push(format!("--venue={venue}").into());
         }
         self.request::<OneItem>(&args).map(|result| result.item)
     }
@@ -1143,10 +1144,8 @@ if [ -f fail ]; then exit 1; fi
                 "--json",
                 "edit",
                 "2611.00001",
-                "--authors",
-                "Ada Kim;Bo Lee",
-                "--venue",
-                ""
+                "--authors=Ada Kim;Bo Lee",
+                "--venue="
             ]
         );
         let edited = fake.edit_item(&item.id, &fields).unwrap();

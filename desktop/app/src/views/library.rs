@@ -410,7 +410,12 @@ impl Library {
             return;
         }
         let fields = match editor.fields(cx) {
-            Ok(fields) => fields,
+            Ok(Some(fields)) => fields,
+            Ok(None) => {
+                self.editing = None;
+                cx.notify();
+                return;
+            }
             Err(message) => {
                 editor.error = Some(message);
                 cx.notify();
