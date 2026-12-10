@@ -81,7 +81,7 @@ impl PlaybackStore {
 
 pub(crate) fn store_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
-    Some(PathBuf::from(home).join("Library/Application Support/PapercastApp/playback.json"))
+    Some(crate::profile::app_dir(Path::new(&home)).join("playback.json"))
 }
 
 #[cfg(test)]

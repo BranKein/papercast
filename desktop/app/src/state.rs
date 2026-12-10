@@ -66,7 +66,7 @@ pub struct AppState {
 }
 
 fn app_config_path(home: Option<&Path>) -> Option<PathBuf> {
-    Some(home?.join("Library/Application Support/PapercastApp/app.json"))
+    Some(crate::profile::app_dir(home?).join("app.json"))
 }
 
 fn effective_data_home(config: &AppConfig, environment: Option<PathBuf>) -> Option<PathBuf> {
@@ -215,7 +215,8 @@ impl AppState {
                     std::env::var_os("PAPERCAST_HOME")
                         .filter(|value| !value.is_empty())
                         .map(PathBuf::from),
-                );
+                )
+                .or_else(|| crate::profile::default_data_home(paths.home.as_deref()));
                 let chosen = match choose_cli(source, home, || paths.locate(&config)) {
                     Ok((mut cli, worker)) => {
                         let loaded = Settings::load(&mut *cli);

@@ -254,6 +254,14 @@ impl SettingsView {
             .border_color(ui.line)
             .child(div().text_size(FS_LG).font_weight(FontWeight::MEDIUM).child("저장 폴더"))
             .child(div().text_size(FS_SM).child(path_label))
+            .when(crate::profile::is_dev(), |card| {
+                card.child(
+                    div()
+                        .text_size(FS_SM)
+                        .text_color(ui.text_2)
+                        .child("개발용 빌드라서 설치한 앱의 데이터와 따로 써요."),
+                )
+            })
             .child(div().text_size(FS_SM).text_color(ui.text_2).child(
                 "PDF·리뷰·대본·오디오는 이 폴더의 library 안에 논문마다 따로 쌓여요. 위치를 바꿔도 기존 파일은 옮기지 않아요.",
             ))
