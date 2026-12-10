@@ -9,7 +9,7 @@
 |----|--------|------------|------|------|
 | **A. Claude Desktop 예약 작업** | Code 탭 → Scheduled tasks, "Only on this computer" | Claude 세션 하나가 프롬프트대로 전 과정 수행 | 설정 제일 쉬움, 실행 기록이 앱에 세션으로 남음, 놓친 실행(최근 7일) 자동 보충 | **앱이 켜져 있어야** 함, 매 단계를 Claude가 하니 사용량 더 씀, 결과가 매번 조금씩 다를 수 있음 |
 | **B. launchd + `claude -p`** | macOS launchd가 6시간마다 | Claude Code 헤드리스 한 번 | 앱 안 켜도 됨 | 전 과정을 Claude 한 번에 맡기면 A와 같은 단점 |
-| **C. Python 파이프라인 + 필요한 곳만 Claude** ★ | launchd(기본) 또는 A의 예약 작업에서 `papercast-cli tick` 실행 | 큐·다운로드·NotebookLM은 **Python 코드**, 리뷰 쓰기·논문 고르기만 `claude -p` | 결정적이고 재시도·로그가 쉬움, Claude 사용량은 리뷰에만, 트리거를 바꿔도 코드 그대로 | 코드를 좀 더 짜야 함 |
+| **C. Python 파이프라인 + 필요한 곳만 Claude** ★ | launchd(기본) 또는 A의 예약 작업에서 `papercast-cli tick` 실행 | 큐·다운로드·로컬 음성 합성은 Python 코드, 리뷰·논문 고르기·대본에는 언어 모델 사용 | 재시도·로그가 쉬움, 트리거를 바꿔도 코드 그대로 | 코드를 좀 더 짜야 함 |
 | D. n8n 같은 로컬 워크플로 도구 | 도구 내 크론 | 노드 조합 | 시각적 | 도구 하나 더 운영, 이 규모엔 과함 |
 | **E. 데스크톱 앱 서비스 + C안 코드** ★★ | Papercast 앱의 백그라운드 서비스(메뉴 막대 상주) | C안과 같음, 앱이 일꾼을 자식 프로세스로 | 연결 버튼·진행 상태를 앱에서 바로, 창을 닫아도 돎 | 앱(4단계)이 있어야 함 |
 
@@ -21,7 +21,7 @@
 공통 주의: Mac이 잠자면 실행이 건너뛰어져요. 
 Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨우기(`pmset repeat wakeorpoweron`)를 함께 써요. 노트북 덮개를 닫으면 잠드니 전원 연결 + 클램쉘 사용 시에만 확실해요.
 
-> **플랫폼 버전([overview](overview.md))으로 가면** 큐·추천·에피소드의 원본은 클라우드로 옮기고, 이 문서의 Python 파이프라인은 **Mac 일꾼(worker)** 이 돼요. 아래 구조는 일꾼 내부 구조로 그대로 쓰고, `notebook` 모듈은 `AudioBackend`(NotebookLM / 대본+TTS, [audio-script-tts](../research/audio-script-tts.md))로 넓혀요.
+> **플랫폼 버전([overview](overview.md))으로 가면** 큐·추천·에피소드의 원본은 클라우드로 옮기고, 음성 합성은 Mac 일꾼에서 해요.
 
 ## 2. 구성요소
 
@@ -30,8 +30,8 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
  사용자 ──CLI─────▶ Queue (SQLite)  ◀── Discoverer (매일 1회) ◀── S2 / OpenAlex / arXiv
                 │      │                         ▲                               │
                 │      ▼ tick (6h)               │ claude -p (후보 랭킹)          │
-                │  Fetcher ─▶ Reviewer ─▶ NotebookBackend ─▶ Publisher          │
-                │  (PDF)     (claude -p)   (notebooklm-py)    (파일·RSS·알림)    │
+                │  Fetcher ─▶ Reviewer ─▶ Script ─▶ Audio ─▶ Publisher          │
+                │  (PDF)     (리뷰)       (대본)   (로컬 TTS) (파일·RSS·알림)   │
                 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -43,7 +43,8 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 | `reviewer` | 리뷰 마크다운 생성, 엔진은 설정대로 ([review-and-podcast](review-and-podcast.md)) |
 | `engines` | Claude·Codex 어댑터: 작업 폴더·권한 플래그·환경 비우기·시간 제한·결과 받기 ([engines](engines.md), [security](security.md) 3.1) |
 | `usage` | 엔진 사용률 읽기, 폴백 판단 ([engines](engines.md) 4~5절) |
-| `notebook` | `NotebookBackend` 인터페이스. 구현체: `NotebookLMPyBackend`(지금), `GeminiNotebookApiBackend`(나중) |
+| `stages.script` | 한국어 팟캐스트 대본을 생성하고 검사해요 |
+| `stages.audio` | 대본을 로컬에서 음성으로 합성하고 `episode.m4a`와 `timings.json`을 써요 |
 | `publisher` | 결과 파일 정리, RSS 갱신, 알림 ([delivery](delivery.md)) |
 | `discoverer` | 추천 후보 수집·점수·큐 투입 ([paper-discovery](../research/paper-discovery.md)) |
 | `prompts` | 프롬프트 받기·캐시·템플릿 채우기. 클라우드에서 현재(또는 지정) 버전을 받고, 오프라인이면 `data/prompts/` 캐시, 그것도 없으면 기본 파일 ([prompts](prompts.md)) |
@@ -59,9 +60,8 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 |---|---|---|
 | `review` | 리뷰만 | fetch → review |
 | `script` | 리뷰 + 대본 | fetch → review → script(writer → [expander] → editor → [expander] → 자동 검사, 채우기는 합쳐 최대 2번) |
-| `audio` | 팟캐스트까지 | fetch → review → (script) → audio |
+| `audio` | 팟캐스트까지 | fetch → review → script → audio |
 
-- `audio`인데 오디오 방식이 NotebookLM이면 script 단계는 건너뛰어요(NotebookLM은 PDF + 리뷰로 만듦).
 - 나중에 `review` → `audio`로 올리면 **남은 단계만** 큐에 다시 들어가요. 이미 만든 리뷰는 그대로.
 
 ### 3.2 단계별 상태
@@ -70,10 +70,10 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 
 ```
 단계 상태: pending → running → done
-                  ↘ waiting_quota (엔진·NotebookLM 한도, 시간 지나면 다시 pending)
+                  ↘ waiting_quota (언어 모델 엔진 한도, 시간 지나면 다시 pending)
                   ↘ needs_pdf (fetch만: PDF를 못 찾음, 사용자가 올리면 pending)
                   ↘ failed(attempts, error)  → 사용자가 "다시 시도" 또는 "다른 엔진으로"
-                  ↘ skipped (목표 밖, NotebookLM이라 script 불필요 등)
+                  ↘ skipped (목표 밖 등)
 
 항목 상태(화면용, 단계에서 계산):
   queued → in_progress(지금 단계) → ready(목표 단계까지 done) 
@@ -81,26 +81,30 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 ```
 
 - 각 단계는 **멱등**: 이미 결과가 있으면 건너뜀. 실패한 단계부터 다시.
-- NotebookLM 생성은 몇 분~십여 분 → 생성 요청 후 최대 N분 기다리고, 안 끝나면 `running`으로 두고 다음 tick에서 회수.
 - **중지**: 사용자가 데스크톱 앱에서 중지하면 지금 단계는 `pending`으로 되돌리고(실패로 세지 않음) 작업 폴더를 지워요. 다음 실행 때 그 단계를 처음부터.
 
 ### 3.3 언제 도나: 6시간 tick 하나 + 수동 실행 (2026-12-06 사용자 결정)
 
 따로 도는 "앞 단계 레인"은 두지 않아요. **6시간 스케줄의 `tick`이 돌 때 같이** 처리해요.
 
-1. 생성 중인 오디오가 있으면 회수.
-2. 큐 순서대로 다음 항목을 골라 **이미 끝난 단계는 건너뛰고**, 남은 단계를 목표까지 이어서 진행해요: fetch → review → script → audio. 사용자가 리뷰를 먼저 돌려 두었으면 대본(또는 오디오)부터.
-3. 한 tick에 `items_per_tick`편(기본 1, 제안). 오디오는 하루 편수·NotebookLM 쿼터에 묶여요. 오디오가 쿼터로 막히면 그 항목은 `waiting_quota`로 두고, 같은 tick에서 다음 항목의 리뷰·대본까지는 진행해요(제안).
-4. 단계마다 시작 전에 엔진 남은 사용량을 확인하고, 기준 아래면 폴백하거나 멈춰요([engines](engines.md) 4~5절). 멈춘 이유는 화면에 보여요.
+1. 큐 순서대로 `items_per_tick`편(기본 1)을 골라 이미 끝난 단계는 건너뛰고, 남은 단계를 목표까지 이어서 진행해요.
+2. 언어 모델을 쓰는 단계는 시작 전에 엔진 남은 사용량을 확인하고, 기준 아래면 폴백하거나 멈춰요. 멈춘 이유는 화면에 보여요. [엔진 사용량과 폴백](engines.md)
 
 **수동 실행**: 데스크톱 앱에서 항목의 "지금 리뷰 돌리기"(지정 단계까지만) 또는 "지금 목표까지", 전체는 "지금 실행". 명령은 `papercast-cli run --item <id> --until review`. 다음 스케줄 tick은 이미 된 단계를 건너뛰어요. iPhone은 실행하지 않고 "지금 바로"(tier 0)로 다음 tick 맨 앞에 넣기만 해요.
+
+### 3.4 로컬 오디오 합성
+
+- `audio.backend`에서 `qwen3`(기본값), `supertonic`, `fake`(테스트용)를 골라요. 두 음성 합성 백엔드 모두 줄별 음성을 캐시하고, 줄과 챕터 사이 쉼을 넣어 `episode.m4a`와 `timings.json`을 만들어요. [TTS 설치](../ops/deploy.md#tts-설치)
+- `supertonic`은 Supertonic 3 Python SDK 1.3.1과 공식 모델 아카이브 리비전 `aafc6e32416a594460b32413efc49d7fe4ce6d46`을 써요. 첫 실행에 모델 약 400 MB를 내려받고, 이후에는 Hugging Face 로컬 캐시에서 읽어 ONNX Runtime으로 합성해요. [공식 아카이브 안내](https://github.com/supertone-oss-archive/supertonic#archive-locations)
+- A는 릴리(여성, `F2.json`), B는 제임스(남성, `M2.json`)를 사용해요. 공식 아카이브에서 두 JSON 파일을 확인했어요. 원본 데모 소스는 404로 이름 매핑을 직접 검증하지 못했고, 두 공개 카탈로그의 표기가 일치해 이 매핑을 사용해요. [공식 음성 파일](https://huggingface.co/supertone-oss-archive/supertonic-3/tree/aafc6e32416a594460b32413efc49d7fe4ce6d46/voice_styles) · [음성 카탈로그 1](https://huggingface.co/q3146dq4/supertonic-3-fp16#voice-catalog) · [음성 카탈로그 2](https://huggingface.co/leok7v/supertonic#the-voices)
+- Supertonic은 각 줄의 `tts_text`만 언어 `ko`, 속도 1.0으로 합성해요. 44.1 kHz 출력은 24 kHz 모노 PCM16으로 바꾸고 앞뒤 무음을 잘라 저장해요. 모델 리비전과 고정 음성 ID는 줄 캐시를 구분하는 데 써요.
 
 ## 4. 기술 스택 (최소한으로)
 
 - Python 3.12 + `uv`, CLI는 표준 `argparse` 또는 `typer`
 - SQLite (표준 `sqlite3`)
 - HTTP: `httpx`
-- NotebookLM: `notebooklm-py`
+- 로컬 음성 합성은 Qwen3 또는 Supertonic 3
 - 설정: `config.toml` (표준 `tomllib`)
 - 알림: `ntfy` HTTP POST 또는 macOS `osascript` ([delivery](delivery.md))
 

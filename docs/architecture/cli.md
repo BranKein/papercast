@@ -343,7 +343,7 @@ claude_min_remaining_pct = 15
 codex_min_remaining_pct = 15
 
 [audio]
-backend = "qwen3"       # qwen3 | fake(테스트용)
+backend = "qwen3"       # qwen3 | supertonic | fake(테스트용)
 
 [ui]
 palette = "ink"        # ink | metro | celadon
@@ -362,7 +362,7 @@ subtitle_style = "list"  # list | chat
 ```
 worker/
 ├── pyproject.toml           이름 papercast, 스크립트 papercast-cli = papercast.cli:main, 개발 의존성 ruff·pytest
-│                            (TTS 무거운 의존성은 extra `tts`로 분리)
+│                            (TTS 의존성은 extra `tts`, `supertonic`으로 분리)
 ├── prompts/                 review.md, review_rules.md, script_writer.md, … (처음 값·비상용)
 ├── src/papercast/
 │   ├── cli.py               argparse, 출력(JSON/글), 종료 코드, 서브명령 등록
@@ -375,7 +375,7 @@ worker/
 └── tests/                   가짜 엔진·가짜 TTS, 임시 home
 ```
 
-- 테스트는 **실제 LLM·TTS를 부르지 않아요**: `engine = "fake"`, `audio.backend = "fake"`(작은 무음 파일). `uv run ruff check . && uv run pytest`가 완료 조건([AGENTS.md](../../AGENTS.md)).
+- 기본 테스트는 `engine = "fake"`, `audio.backend = "fake"` 등을 사용해요. `uv run ruff check . && uv run pytest`가 완료 조건이에요. 실제 Supertonic 합성 테스트는 패키지를 설치한 뒤 `PAPERCAST_TTS_SMOKE=1`을 설정하면 실행해요. [작업 지침](../../AGENTS.md) · [TTS 설치](../ops/deploy.md#tts-설치)
 - `poc/`는 읽기만 하고, 대본·TTS 코드는 `worker/`로 **가져와** 정리해요(POC팀 폴더는 안 건드림).
 
 ## 실행 로그 (`<home>/logs/papercast.jsonl`)

@@ -45,17 +45,28 @@ papercast/
 
 ### TTS 설치
 
-로컬에서 음성을 만들려면 저장소 루트에서 TTS 의존성을 포함해 일꾼을 설치해 주세요.
+기본 백엔드인 Qwen3로 로컬에서 음성을 만들려면 저장소 루트에서 일꾼을 설치해 주세요.
 
 ```sh
 uv tool install --reinstall --editable "./worker[tts]" --python 3.12
 ```
 
-`uv tool list`에서 `papercast`와 `papercast-cli`가 보이는지 확인해 주세요. `[tts]`를 빼고 설치하면 오디오 단계가 `tts_not_installed` 오류로 실패해요.
-
-첫 오디오 실행 때 저장소에 포함된 확정 목소리(A=지윤, B=도현)를 데이터 폴더의 `voices/A.wav`와 `voices/B.wav`에 자동으로 복사해요. 새 데이터 폴더에서도 같은 목소리를 사용해요. 이미 있는 파일은 절대 덮어쓰지 않아요. 목소리를 바꾸려면 데이터 폴더의 해당 파일을 교체해 주세요.
+Qwen3는 첫 오디오 실행 때 저장소에 포함된 확정 목소리(A=지윤, B=도현)를 데이터 폴더의 `voices/A.wav`와 `voices/B.wav`에 자동으로 복사해요. 새 데이터 폴더에서도 같은 목소리를 사용해요. 목소리를 바꾸려면 데이터 폴더의 해당 파일을 교체해 주세요.
 
 번들 참조 파일이 없는 화자만 VoiceDesign으로 생성해요. 모델은 처음 사용할 때 내려받으며, 음성 생성에는 몇 분 걸릴 수 있어요.
+
+Supertonic 3를 쓰려면 저장소 루트에서 다음 명령을 실행해 주세요.
+
+```sh
+uv tool install --reinstall --editable "./worker[supertonic]" --python 3.12
+papercast-cli config set audio.backend supertonic
+```
+
+설치한 CLI에서 두 백엔드를 번갈아 쓰려면 `"./worker[tts,supertonic]"`으로 설치해 주세요. `uv tool list`에서 `papercast`와 `papercast-cli`를 확인할 수 있어요. 선택한 백엔드에 필요한 extra가 빠져 있으면 오디오 단계에서 `tts_not_installed` 오류가 나요.
+
+개발 환경에서는 `worker/`에서 `uv sync --extra supertonic`을 실행해 주세요. 실제 합성 테스트는 `PAPERCAST_TTS_SMOKE=1 uv run --extra supertonic pytest -q -s tests/test_stages_audio.py -k supertonic_smoke`로 실행해요.
+
+Supertonic은 A에 릴리, B에 제임스 고정 음성을 써요. 처음 합성할 때 공식 아카이브에서 약 400 MB를 내려받아 Hugging Face 로컬 캐시에 저장해요. Supertonic으로 만든 에피소드를 사용할 때는 OpenRAIL-M 조건에 따라 음성이 기계로 생성됐음을 표시해 주세요. [모델 라이선스](https://huggingface.co/supertone-oss-archive/supertonic-3/resolve/aafc6e32416a594460b32413efc49d7fe4ce6d46/LICENSE)
 
 ### 데스크톱 앱 설치 (내 Mac, 서명 없이)
 
