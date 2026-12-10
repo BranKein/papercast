@@ -55,8 +55,14 @@ def handler(event, context):
             raise not_found()
         scope, action = ROUTES[route]
         principal = (metadata.get("authorizer") or {}).get("lambda") or {}
-        if scope is not None and (principal.get("scope") != scope or not principal.get("sub")):
-            raise unauthorized()
+        if scope is not None:
+            binding = "sid" if scope == "user" else "device_id"
+            if (
+                principal.get("scope") != scope
+                or not principal.get("sub")
+                or not principal.get(binding)
+            ):
+                raise unauthorized()
         return response(*action(Request(event, services(), principal)))
     except ApiError as error:
         return response(error.status, error.body())

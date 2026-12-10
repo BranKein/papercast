@@ -10,7 +10,8 @@ from .errors import bad_request
 # Leaves room for the rest of an episode item within DynamoDB's 400 KiB limit.
 MAX_BODY_BYTES = 64 * 1024
 DATE_TIME = re.compile(
-    r"\d{4}-\d\d-\d\d[Tt]\d\d:\d\d:\d\d(?:\.\d+)?(?:[Zz]|[+-]\d\d:\d\d)",
+    r"\d{4}-\d\d-\d\d[Tt]\d\d:\d\d:\d\d(?:\.\d+)?"
+    r"(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)",
     re.ASCII,
 )
 
@@ -94,16 +95,26 @@ def number(value, field, *, positive=False):
     if type(value) not in (int, Decimal):
         raise bad_request(f"{field} must be a finite number.")
     decimal = Decimal(value)
+    if decimal.is_zero() and not positive:
+        return 0
     if (
         not decimal.is_finite()
         or len(decimal.as_tuple().digits) > 38
-        or (decimal != 0 and not -128 <= decimal.adjusted() <= 125)
+        or not -128 <= decimal.adjusted() <= 125
         or decimal.as_tuple().exponent < -128
         or decimal < 0
         or (positive and decimal == 0)
     ):
         raise bad_request(f"{field} is out of range.")
     return value
+
+
+def integer(value, field, *, minimum, maximum):
+    if type(value) in (int, Decimal) and minimum <= value <= maximum:
+        result = int(value)
+        if result == value:
+            return result
+    raise bad_request(f"{field} must be an integer in the allowed range.")
 
 
 def date_time(value, field):

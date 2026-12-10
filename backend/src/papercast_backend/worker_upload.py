@@ -8,7 +8,7 @@ from botocore.exceptions import ClientError
 from .auth import conditional_failure
 from .episodes import METADATA_FIELDS
 from .errors import ApiError, bad_request, not_found
-from .request import choice, date_time, number, string
+from .request import choice, date_time, integer, number, string
 from .storage import (
     audit_item,
     episode_key,
@@ -36,12 +36,12 @@ def upsert(request):
     for author in metadata["authors"]:
         string(author, "authors", empty=True)
     year = metadata["year"]
-    if year is not None and (type(year) is not int or abs(year) >= 10**38):
-        raise bad_request("year must be an integer or null.")
+    if year is not None:
+        metadata["year"] = integer(year, "year", minimum=1 - 10**38, maximum=10**38 - 1)
     if metadata["venue"] is not None:
         string(metadata["venue"], "venue", empty=True)
     if metadata["duration_s"] is not None:
-        number(metadata["duration_s"], "duration_s", positive=True)
+        metadata["duration_s"] = number(metadata["duration_s"], "duration_s", positive=True)
     if type(metadata["imported"]) is not bool:
         raise bad_request("imported must be a boolean.")
     metadata["created_at"] = utc_text(date_time(metadata["created_at"], "created_at"))
@@ -66,9 +66,7 @@ def sign(request):
     filename, content_type, maximum = ARTIFACTS[kind]
     if body["content_type"] != content_type:
         raise bad_request("Content type does not match the artifact kind.")
-    size = body["size"]
-    if type(size) is not int or not 1 <= size <= maximum:
-        raise bad_request("Size is outside the allowed range for this artifact.")
+    size = integer(body["size"], "size", minimum=1, maximum=maximum)
     digest = body["sha256"]
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise bad_request("sha256 must contain 64 lowercase hexadecimal digits.")
