@@ -38,6 +38,7 @@
 | DOI | `doi-<소문자 DOI, / 를 _ 로>` | `doi-10.1145_3411764.3445518` |
 | PDF 파일 | `pdf-<파일 sha256 앞 12자>` | `pdf-3fa9c1d2e4ab` | — 제목 기본값은 파일명(확장자 제외)
 | 그 밖의 URL | `url-<URL sha256 앞 12자>` | `url-91c0d7a3b2ef` |
+| 가져온 파일 | `import-<제목과 입력 파일 바이트 sha256 앞 12자>` | `import-3fa9c1d2e4ab` |
 
 ## 2. 출력 모양 (`--json`)
 
@@ -103,7 +104,8 @@
 - `target`: `review` | `script` | `audio` ([worker-pipeline](worker-pipeline.md) 3.1). `files`의 경로는 `<home>` 기준 상대 경로, 아직 없으면 `null`.
 - `stages.<단계>.state`: `pending` | `running` | `done` | `waiting_quota` | `needs_pdf`(fetch만) | `failed` | `skipped`. `failed`·`waiting_quota`에는 `error`(짧은 글)·`resets_at`(있으면)이 붙어요.
 - `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `blocked`(`needs_pdf`·`waiting_quota`) | `failed`.
-- 단계 이름은 `fetch`, `review`, `script`, `audio`. 목표 밖 단계는 `skipped`가 아니라 `pending`으로 두고 안 돌려요(목표를 올리면 바로 이어짐). `skipped`는 쓰지 않아요(예약).
+- 단계 이름은 `fetch`, `review`, `script`, `audio`예요. 앞으로 실행할 단계는 목표 밖이어도 `pending`으로 둬요.
+- 가져온 단계와 가져오기로 건너뛴 단계에는 `state: "done"`과 `imported: true`가 붙어요. 실행을 생략했고 결과 파일도 없는 단계에는 `skipped: true`가 함께 붙어요. `state`의 값으로 쓰는 `skipped`는 예약 상태예요.
 
 #### 대본 줄별 재생 시각
 
@@ -325,6 +327,22 @@ papercast-cli tts-sample [--speed X] [--backend qwen3|supertonic|fake] [--json]
 - 한국어 대사 두 줄을 로컬에서 합성해 `<home>/tmp/tts-sample.m4a`를 새로 쓰거나 덮어써요. 큐·DB·실행 잠금과 독립적으로 실행해요.
 - 옵션을 생략하면 각각 `audio.speed`와 `audio.backend`를 사용해요. 1.0배 이외 속도에는 `ffmpeg`가 필요해요.
 - `--json` 출력의 `data`에는 `path`(절대 경로), `duration_s`(초), `backend`, `speed`가 들어가요. 선택한 백엔드가 설치되어 있지 않으면 종료 코드 1(`error`)과 설치 방법을 반환해요.
+
+### 4.13 `import`
+
+```
+papercast-cli import --title T [--audio F] [--review F] [--pdf F]
+                     [--authors "A;B"] [--year N] [--venue V]
+                     [--target review|script|audio] [--json]
+```
+
+- 오디오나 리뷰를 하나 이상 골라요. PDF만 큐에 넣으려면 `add`를 써요.
+- 오디오(`.m4a`, `.mp3`, `.wav`)는 `episode.m4a`로 저장해요. `.mp3`와 `.wav`를 변환하려면 `afconvert` 또는 `ffmpeg`가 필요해요. 리뷰(`.md`, `.txt`)는 `review.md`로 복사해요.
+- 오디오를 가져오면 목표가 `audio`인 완료 항목이 돼요. 대본과 자막은 생성하지 않아서 `files.script`와 `files.timings`는 `null`이에요. 리뷰도 고르면 함께 저장해요.
+- 리뷰만 가져오면 기본 목표는 `review`예요. `--target script` 또는 `--target audio`를 지정하거나 나중에 `target <id> audio`를 실행하면 다음 실행 때 남은 단계가 이어져요.
+- PDF를 고르면 `paper.pdf`로 복사하고 `paper.txt`를 추출해요. 추출에 실패하면 `warnings`에 사유를 담고, 대본은 리뷰만으로 만들 수 있어요.
+- 제목은 양끝 공백을 정리하고, 저자·연도·학회는 `edit`과 같은 규칙을 써요. 정리한 제목의 UTF-8 바이트와 `audio`, `review`, `pdf` 순서의 입력 파일 바이트로 ID를 만들어요.
+- JSON 출력의 `data`는 `{"item": Item, "created": true, "warnings": []}`예요. 같은 ID가 있으면 기존 항목을 돌려주며 `created`는 `false`예요.
 
 ## 5. 6시간 스케줄 (GUI 없을 때)
 

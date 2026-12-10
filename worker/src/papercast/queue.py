@@ -2,11 +2,13 @@ import json
 import shutil
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from sqlite3 import Connection, Row
 from tempfile import TemporaryDirectory
 
 from papercast import lock, paths, resolver
+from papercast.stages import audio
 
 STAGES = ("fetch", "review", "script", "audio")
 TARGETS = STAGES[1:]
@@ -188,6 +190,124 @@ def add(
         return item_json(root, row), created
 
 
+def add_import(
+    connection: Connection,
+    root: Path,
+    *,
+    title: str,
+    audio_path: Path | None = None,
+    review_path: Path | None = None,
+    pdf_path: Path | None = None,
+    authors: list[str] | None = None,
+    year: int | None = None,
+    venue: str | None = None,
+    target: str = "review",
+) -> tuple[dict, bool, list[str]]:
+    from papercast import fetcher  # fetcher also uses the queue helpers.
+
+    if audio_path is None and review_path is None:
+        raise ValueError("Provide at least one of --audio or --review")
+    title, authors_json = _normalize_metadata(title, authors, year)
+    stages = {stage: {"state": "pending"} for stage in STAGES}
+    imported = {"state": "done", "imported": True}
+    skipped = {**imported, "skipped": True}
+    stages["fetch"] = imported
+    if audio_path is not None:
+        target = "audio"
+        stages.update(review=skipped, script=skipped, audio=imported)
+    if review_path is not None:
+        stages["review"] = imported
+
+    inputs = (
+        ("audio", audio_path, (".m4a", ".mp3", ".wav"), "episode.m4a"),
+        ("review", review_path, (".md", ".txt"), "review.md"),
+        ("pdf", pdf_path, (".pdf",), "paper.pdf"),
+    )
+    digest = sha256(title.encode())
+    warnings = []
+    imported_parts = []
+    audio_to_convert = None
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".import-", dir=root) as temporary:
+        staging_root = Path(temporary)
+        staging = paths.library_dir(staging_root) / "item"
+        staging.mkdir(parents=True)
+        for part, source, extensions, filename in inputs:
+            if source is None:
+                continue
+            source = source.expanduser()
+            suffix = source.suffix.lower()
+            if suffix not in extensions:
+                raise ValueError(f"--{part} expects {', '.join(extensions)}")
+            if not source.is_file():
+                raise ValueError(f"File not found for --{part}: {source}")
+            destination = staging / filename
+            if part == "audio" and suffix != ".m4a":
+                destination = audio_to_convert = staging / f"input{suffix}"
+            with source.open("rb") as original, destination.open("wb") as copy:
+                while chunk := original.read(1024 * 1024):
+                    digest.update(chunk)
+                    copy.write(chunk)
+            imported_parts.append(part)
+
+        item_id = f"import-{digest.hexdigest()[:12]}"
+        try:
+            existing = get_row(connection, item_id)
+        except ItemNotFound:
+            pass
+        else:
+            return item_json(root, existing), False, warnings
+
+        if audio_to_convert is not None:
+            audio._convert(audio_to_convert, staging / "episode.m4a")
+            audio_to_convert.unlink()
+        if pdf_path is not None:
+            result = fetcher.extract_text(staging.name, staging_root)
+            if result.state != "done":
+                warnings.append(f"PDF text extraction failed: {result.error}")
+        (staging / "meta.json").write_text(
+            json.dumps({"imported_parts": imported_parts}) + "\n", encoding="utf-8"
+        )
+
+        now = _now()
+        with connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO items (
+                    id, source_kind, source_ref, title, authors, year, venue,
+                    target, tier, position, stages, created_at, updated_at
+                ) VALUES (
+                    ?, 'import', ?, ?, ?, ?, NULLIF(?, ''), ?, 1,
+                    (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE tier = 1),
+                    ?, ?, ?
+                ) ON CONFLICT(id) DO NOTHING
+                """,
+                (
+                    item_id,
+                    title,
+                    title,
+                    authors_json,
+                    year,
+                    venue,
+                    target,
+                    json.dumps(stages),
+                    now,
+                    now,
+                ),
+            )
+            created = cursor.rowcount == 1
+            if created:
+                directory = _writable_item_dir(root, item_id)
+                directory.parent.mkdir(parents=True, exist_ok=True)
+                if directory.is_dir():
+                    # A queue removal can leave files that the user chose to keep.
+                    for file in staging.iterdir():
+                        file.replace(directory / file.name)
+                else:
+                    staging.replace(directory)
+            return item_json(root, get_row(connection, item_id)), created, warnings
+
+
 def move(
     connection: Connection,
     item_id: str,
@@ -262,15 +382,9 @@ def set_target(connection: Connection, item_id: str, target: str) -> Row:
         return _set_target(connection, get_row(connection, item_id), target)
 
 
-def edit(
-    connection: Connection,
-    item_id: str,
-    *,
-    title: str | None = None,
-    authors: list[str] | None = None,
-    year: int | None = None,
-    venue: str | None = None,
-) -> Row:
+def _normalize_metadata(
+    title: str | None, authors: list[str] | None, year: int | None
+) -> tuple[str | None, str | None]:
     if title is not None:
         title = title.strip()
         if not title:
@@ -282,7 +396,19 @@ def edit(
         authors_json = json.dumps(
             [name for author in authors if (name := author.strip())]
         )
+    return title, authors_json
 
+
+def edit(
+    connection: Connection,
+    item_id: str,
+    *,
+    title: str | None = None,
+    authors: list[str] | None = None,
+    year: int | None = None,
+    venue: str | None = None,
+) -> Row:
+    title, authors_json = _normalize_metadata(title, authors, year)
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(
