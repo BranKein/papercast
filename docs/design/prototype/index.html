@@ -1088,7 +1088,7 @@ function miniPlayer() {
     <div class="shell-actions">
       ${button('15초 뒤로', { attributes: 'data-seek="-15"' })}
       ${button(`${icon(playing ? 'pause' : 'play')} ${playing ? '일시 정지' : '재생'}`, { attributes: 'data-shell-action="play" aria-keyshortcuts="Space"' })}
-      ${button('30초 앞으로', { attributes: 'data-seek="30"' })}
+      ${button('15초 앞으로', { attributes: 'data-seek="15"' })}
     </div>
     <label class="shell-seek"><output id="shell-position" for="shell-seek">${playbackTime(shellState.position)}</output>
       <input id="shell-seek" type="range" min="0" max="${episode.durationSeconds}" value="${shellState.position}"
