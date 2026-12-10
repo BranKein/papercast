@@ -228,6 +228,14 @@ pub struct AddOptions {
     pub note: Option<String>,
 }
 
+/// Metadata fields to change; `None` leaves a field as it is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EditFields {
+    pub authors: Option<Vec<String>>,
+    pub year: Option<u16>,
+    pub venue: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Move {
     Top,
@@ -260,6 +268,7 @@ pub trait Cli {
     fn add(&mut self, references: &[String], options: &AddOptions) -> Result<AddResult>;
     fn move_item(&mut self, id: &str, position: Move) -> Result<Item>;
     fn set_target(&mut self, id: &str, target: Target) -> Result<Item>;
+    fn edit_item(&mut self, id: &str, fields: &EditFields) -> Result<Item>;
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item>;
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult>;
     fn stop(&mut self) -> Result<StopResult>;
@@ -408,6 +417,20 @@ impl Cli for ProcessCli {
         self.request::<OneItem>(&["target".into(), id.into(), target.as_str().into()])
             .map(|result| result.item)
     }
+
+    fn edit_item(&mut self, id: &str, fields: &EditFields) -> Result<Item> {
+        let mut args: Vec<OsString> = vec!["edit".into(), id.into()];
+        if let Some(authors) = &fields.authors {
+            args.extend(["--authors".into(), authors.join(";").into()]);
+        }
+        if let Some(year) = fields.year {
+            args.extend(["--year".into(), year.to_string().into()]);
+        }
+        if let Some(venue) = &fields.venue {
+            args.extend(["--venue".into(), venue.into()]);
+        }
+        self.request::<OneItem>(&args).map(|result| result.item)
+    }
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item> {
         let mut args = vec!["retry".into(), id.into()];
         if let Some(stage) = stage {
@@ -497,6 +520,7 @@ pub enum Call {
     Add(Vec<String>, AddOptions),
     Move(String, Move),
     Target(String, Target),
+    Edit(String, EditFields),
     Retry(String, Option<String>),
     Remove(String, bool),
     Stop,
@@ -760,6 +784,21 @@ impl Cli for FakeCli {
         self.items[index].target = target;
         Self::refresh(&mut self.items[index]);
         Ok(self.items[index].clone())
+    }
+    fn edit_item(&mut self, id: &str, fields: &EditFields) -> Result<Item> {
+        self.calls.push(Call::Edit(id.into(), fields.clone()));
+        let index = self.index(id)?;
+        let item = &mut self.items[index];
+        if let Some(authors) = &fields.authors {
+            item.authors = authors.clone();
+        }
+        if let Some(year) = fields.year {
+            item.year = Some(year);
+        }
+        if let Some(venue) = &fields.venue {
+            item.venue = Some(venue.clone()).filter(|venue| !venue.is_empty());
+        }
+        Ok(item.clone())
     }
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item> {
         self.calls
@@ -1082,6 +1121,37 @@ if [ -f fail ]; then exit 1; fi
         fixture.response(json!({"kind": "review", "overridden": false}));
         fixture.cli.prompt_reset("review").unwrap();
         assert_eq!(fixture.args(), ["--json", "prompt", "reset", "review"]);
+    }
+
+    #[test]
+    fn edit_item_passes_only_the_fields_given() {
+        let mut fake = FakeCli::default();
+        fake.add(&["2611.00001".into()], &AddOptions::default())
+            .unwrap();
+        let item = fake.items[0].clone();
+        let mut fixture = PromptFixture::new();
+        fixture.response(json!({"item": item}));
+        let fields = EditFields {
+            authors: Some(vec!["Ada Kim".into(), "Bo Lee".into()]),
+            year: None,
+            venue: Some(String::new()),
+        };
+        fixture.cli.edit_item(&item.id, &fields).unwrap();
+        assert_eq!(
+            fixture.args(),
+            [
+                "--json",
+                "edit",
+                "2611.00001",
+                "--authors",
+                "Ada Kim;Bo Lee",
+                "--venue",
+                ""
+            ]
+        );
+        let edited = fake.edit_item(&item.id, &fields).unwrap();
+        assert_eq!(edited.authors, ["Ada Kim", "Bo Lee"]);
+        assert_eq!(edited.venue, None);
     }
 
     #[test]
