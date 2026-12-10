@@ -53,6 +53,9 @@ fn item(
     Item {
         id,
         title: title.map(str::to_owned),
+        authors: Vec::new(),
+        year: None,
+        venue: None,
         source: Source {
             kind: reference.0.into(),
             reference: reference.1.into(),
