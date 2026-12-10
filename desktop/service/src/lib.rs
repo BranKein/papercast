@@ -70,7 +70,7 @@ impl Service {
         let _ = self.commands.send(Command::Run(Job::Tick));
     }
 
-    pub fn run_item(&self, item: String, until: String) {
+    pub fn run_item(&self, item: String, until: Option<String>) {
         let _ = self
             .commands
             .send(Command::Run(Job::RunItem { item, until }));
