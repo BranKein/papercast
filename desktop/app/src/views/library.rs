@@ -26,11 +26,13 @@ use crate::{
 
 mod edit;
 mod episode;
+mod import;
 mod markdown;
 mod review;
 mod subtitles;
 use edit::Editor;
 use episode::DetailTab;
+use import::Importer;
 use review::{Document, Reader};
 
 const STAGES: [(&str, &str); 4] = [
@@ -48,6 +50,10 @@ pub struct Library {
     reader: Option<Reader>,
     changing: bool,
     editing: Option<Editor>,
+    importing: Option<Importer>,
+    // Show the detail immediately, until the CLI refresh includes the imported item.
+    imported_item: Option<Item>,
+    import_warnings: Vec<String>,
     _state_observer: Subscription,
     _player_observer: Subscription,
 }
@@ -77,6 +83,9 @@ impl Library {
             reader: None,
             changing: false,
             editing: None,
+            importing: None,
+            imported_item: None,
+            import_warnings: Vec::new(),
             _state_observer: observer,
             _player_observer: player_observer,
         }
@@ -170,6 +179,7 @@ impl Library {
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.selected = Some(id.clone());
                         view.editing = None;
+                        view.import_warnings.clear();
                         cx.notify();
                     }))
                     .flex()
@@ -225,6 +235,8 @@ impl Library {
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.selected = None;
                     view.editing = None;
+                    view.imported_item = None;
+                    view.import_warnings.clear();
                     cx.notify();
                 })),
             )
@@ -235,6 +247,12 @@ impl Library {
                     .flex_col()
                     .gap(SP_1)
                     .child(paper_title(item))
+                    .children(self.import_warnings.iter().map(|warning| {
+                        div()
+                            .text_size(FS_SM)
+                            .text_color(c.wait)
+                            .child(warning.clone())
+                    }))
                     .child(
                         div()
                             .text_color(c.text_2)
@@ -395,6 +413,7 @@ impl Library {
             .items
             .iter()
             .find(|item| item.id == id)
+            .or_else(|| self.imported_item.as_ref().filter(|item| item.id == id))
             .cloned();
         if let Some(item) = item {
             self.editing = Some(Editor::new(&item, cx));
@@ -492,6 +511,8 @@ impl Library {
                             if removed && view.selected.as_deref() == Some(&id) {
                                 view.selected = None;
                                 view.reader = None;
+                                view.imported_item = None;
+                                view.import_warnings.clear();
                             }
                             cx.notify();
                         })
@@ -510,10 +531,17 @@ impl Render for Library {
             .selected
             .as_ref()
             .and_then(|id| state.items.iter().find(|item| &item.id == id));
-        let (page, content) = match (selected, &self.reader) {
-            (Some(item), Some(reader)) => ("library-reader", self.document(item, reader, c, cx)),
-            (Some(item), None) => ("library-detail", self.detail(item, c, cx)),
-            (None, _) => {
+        if selected.is_some() {
+            self.imported_item = None;
+        }
+        let selected = selected.or(self.imported_item.as_ref());
+        let (page, content) = match (&self.importing, selected, &self.reader) {
+            (Some(importer), _, _) => ("library-import", importer.form(self.changing, c, cx)),
+            (None, Some(item), Some(reader)) => {
+                ("library-reader", self.document(item, reader, c, cx))
+            }
+            (None, Some(item), None) => ("library-detail", self.detail(item, c, cx)),
+            (None, None, _) => {
                 self.selected = None;
                 self.editing = None;
                 self.reader = None;

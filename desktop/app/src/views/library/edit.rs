@@ -1,6 +1,6 @@
 //! Inline form on the library detail for fixing a paper's title, authors, year and venue.
 
-use gpui::{Div, Entity, Stateful, div, prelude::*, px};
+use gpui::{Div, Entity, Pixels, div, prelude::*, px};
 use papercast_service::cli::{EditFields, Item};
 
 use crate::{
@@ -65,39 +65,33 @@ impl Editor {
 
     /// Fields stack on one column; each wrapper has its own id so the three inputs stay apart.
     pub fn form(&self, c: &Colors) -> Div {
-        let field = |id: &'static str, label: &'static str, input: &Entity<TextArea>, h| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(SP_1)
-                .w_full()
-                .child(div().text_size(FS_SM).text_color(c.text_2).child(label))
-                .child(boxed(id, input, h))
-        };
         div()
             .flex()
             .flex_col()
             .gap(SP_2)
             .w_full()
             .max_w(px(520.0))
-            .child(field("edit-title", "제목", &self.title, px(44.0)))
-            .child(field(
+            .child(text_field("edit-title", "제목", &self.title, px(44.0), c))
+            .child(text_field(
                 "edit-authors",
                 "저자 (한 줄에 한 명)",
                 &self.authors,
                 px(96.0),
+                c,
             ))
-            .child(field(
+            .child(text_field(
                 "edit-year",
                 "연도 (숫자, 지울 수는 없어요)",
                 &self.year,
                 px(44.0),
+                c,
             ))
-            .child(field(
+            .child(text_field(
                 "edit-venue",
                 "학회·저널 (비우면 알 수 없음)",
                 &self.venue,
                 px(44.0),
+                c,
             ))
             .children(self.error.as_ref().map(|message| {
                 div()
@@ -109,8 +103,20 @@ impl Editor {
     }
 }
 
-fn boxed(id: &'static str, input: &Entity<TextArea>, height: gpui::Pixels) -> Stateful<Div> {
-    div().id(id).w_full().h(height).child(input.clone())
+pub(super) fn text_field(
+    id: &'static str,
+    label: &'static str,
+    input: &Entity<TextArea>,
+    height: Pixels,
+    c: &Colors,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(SP_1)
+        .w_full()
+        .child(div().text_size(FS_SM).text_color(c.text_2).child(label))
+        .child(div().id(id).w_full().h(height).child(input.clone()))
 }
 
 fn parse_fields(
@@ -120,6 +126,31 @@ fn parse_fields(
     venue: &str,
     current_year: Option<u16>,
 ) -> Result<EditFields, String> {
+    let metadata = parse_metadata(title, authors, year, venue)?;
+    if metadata.year.is_none() && current_year.is_some() {
+        return Err("연도는 바꿀 수만 있고 지울 수는 없어요".into());
+    }
+    Ok(EditFields {
+        title: Some(metadata.title),
+        authors: Some(metadata.authors),
+        year: metadata.year,
+        venue: Some(metadata.venue),
+    })
+}
+
+pub(super) struct Metadata {
+    pub title: String,
+    pub authors: Vec<String>,
+    pub year: Option<u16>,
+    pub venue: String,
+}
+
+pub(super) fn parse_metadata(
+    title: &str,
+    authors: &str,
+    year: &str,
+    venue: &str,
+) -> Result<Metadata, String> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() {
         return Err("제목은 비울 수 없어요".into());
@@ -133,18 +164,17 @@ fn parse_fields(
         return Err("저자 이름에는 ;를 쓸 수 없어요".into());
     }
     let year = match year.trim() {
-        "" if current_year.is_some() => return Err("연도는 바꿀 수만 있고 지울 수는 없어요".into()),
         "" => None,
         text => match text.parse::<u16>() {
             Ok(year) if (1000..=2999).contains(&year) => Some(year),
             _ => return Err("연도는 1000~2999 사이 숫자로 적어 주세요".into()),
         },
     };
-    Ok(EditFields {
-        title: Some(title),
-        authors: Some(authors),
+    Ok(Metadata {
+        title,
+        authors,
         year,
-        venue: Some(venue.split_whitespace().collect::<Vec<_>>().join(" ")),
+        venue: venue.split_whitespace().collect::<Vec<_>>().join(" "),
     })
 }
 
