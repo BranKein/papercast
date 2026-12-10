@@ -18,6 +18,12 @@ PCM16_MONO = (1, 2, SR)
 QWEN = "mlx-community/Qwen3-TTS-12Hz-1.7B-{}-bf16"
 BASE_SETTINGS = {"lang_code": "Korean"}
 REFERENCE_STRATEGY = "first-line-anchor-v1"
+SUPERTONIC_MODEL = "supertonic-3"
+SUPERTONIC_REPO = "supertone-oss-archive/supertonic-3"
+SUPERTONIC_REVISION = "aafc6e32416a594460b32413efc49d7fe4ce6d46"
+# Community catalogs agree on Lily (F2) and James (M2); the original demo is offline.
+SUPERTONIC_VOICES = {"A": "F2", "B": "M2"}
+SUPERTONIC_SETTINGS = {"lang": "ko", "speed": 1.0}
 BUNDLED_VOICES = Path(__file__).resolve().parent.parent / "voices"
 REF_TEXT = {
     "A": "안녕하세요, 지윤입니다. 오늘 여러분이랑 같이 파고들 자료는 로봇과 사람이 대화하면서 서로의 표현을 어떻게 맞춰 가는지에 대한 연구예요.",
@@ -230,6 +236,71 @@ def _qwen3(voices_dir: Path):
     return write_line, normalize
 
 
+def _supertonic():
+    try:
+        import numpy as np
+        from huggingface_hub import hf_hub_download
+        from supertonic import TTS
+    except ImportError as exc:
+        raise RuntimeError(
+            "install the supertonic extra: uv sync --extra supertonic"
+        ) from exc
+
+    model = None
+    voices = {}
+
+    def write_line(
+        path: Path, line: dict, anchor: tuple[Path, str] | None = None
+    ) -> None:
+        nonlocal model
+        if model is None:
+            files = (
+                "onnx/tts.json",
+                "onnx/unicode_indexer.json",
+                "onnx/duration_predictor.onnx",
+                "onnx/text_encoder.onnx",
+                "onnx/vector_estimator.onnx",
+                "onnx/vocoder.onnx",
+                *(f"voice_styles/{name}.json" for name in SUPERTONIC_VOICES.values()),
+            )
+            try:
+                cached = [
+                    hf_hub_download(SUPERTONIC_REPO, name, revision=SUPERTONIC_REVISION)
+                    for name in files
+                ]
+            except Exception as exc:
+                raise RuntimeError(
+                    "failed to download the pinned Supertonic 3 model"
+                ) from exc
+            model = TTS(
+                model=SUPERTONIC_MODEL,
+                model_dir=Path(cached[0]).parent.parent,
+                auto_download=False,
+            )
+            voices.update(
+                (speaker, model.get_voice_style(name))
+                for speaker, name in SUPERTONIC_VOICES.items()
+            )
+        waveform, _ = model.synthesize(
+            line["tts_text"], voice_style=voices[line["speaker"]], **SUPERTONIC_SETTINGS
+        )
+        samples = waveform[0]
+        if not samples.size:
+            raise ValueError("Supertonic generated an empty waveform")
+        if model.sample_rate != SR:
+            ratio = model.sample_rate / SR
+            count = max(1, round(samples.size / ratio))
+            samples = np.interp(
+                np.arange(count) * ratio, np.arange(samples.size), samples
+            )
+        samples = _trim_silence(samples)
+        pcm = np.clip(samples * 32768, -32768, 32767).astype("<i2")
+        with _pcm_wav(path) as wav:
+            wav.writeframes(pcm.tobytes())
+
+    return write_line
+
+
 def _convert(wav: Path, m4a: Path) -> None:
     if afconvert := shutil.which("afconvert"):
         command = [afconvert, "-f", "m4af", "-d", "aac", "-b", "64000", wav, m4a]
@@ -327,6 +398,8 @@ def render(
     normalize = None
     if backend == "qwen3":
         write_line, normalize = _qwen3(voices_dir)
+    elif backend == "supertonic":
+        write_line = _supertonic()
     elif backend == "fake":
         write_line = _write_fake_line
     else:
@@ -369,7 +442,8 @@ def render(
                     episode.writeframesraw(data)
                     frames_total += frames
                 line_frames.append((start, frames_total))
-                anchors.setdefault(line["speaker"], (cached, line["tts_text"]))
+                if backend != "supertonic":
+                    anchors.setdefault(line["speaker"], (cached, line["tts_text"]))
                 if progress is not None:
                     progress(i + 1, len(lines))
         if normalize is not None:
