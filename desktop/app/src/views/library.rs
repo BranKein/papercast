@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 
 use gpui::{
     Context, Div, Entity, FontWeight, IntoElement, Render, Role, Subscription, Window, div,
-    prelude::*,
+    prelude::*, relative,
 };
 use papercast_service::{
     cli::{Item, Stage, Target},
@@ -14,9 +14,14 @@ use crate::{
         cli_guide,
         mini_player::{Handle, MiniPlayer},
     },
+    run::RunState,
     state::AppState,
-    theme::{Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, SP_1, SP_2, SP_3, SP_4, SP_5, Theme},
-    widgets::{ButtonKind, StageStatus, button, stage_dot, status_chip, step_dots},
+    theme::{
+        Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, R_MD, SP_1, SP_2, SP_3, SP_4, SP_5, Theme,
+    },
+    widgets::{
+        ButtonKind, StageStatus, audio_progress_text, button, stage_dot, status_chip, step_dots,
+    },
 };
 
 mod episode;
@@ -171,6 +176,7 @@ impl Library {
     fn detail(&self, item: &Item, c: &Colors, cx: &Context<Self>) -> Div {
         let retry_id = item.id.clone();
         let remove_id = item.id.clone();
+        let state = self.state.read(cx);
 
         div()
             .flex()
@@ -218,7 +224,7 @@ impl Library {
                             .flex()
                             .gap(SP_3)
                             .children(STAGES.into_iter().map(|(key, label)| {
-                                let step = timeline_step(key, label, item, c);
+                                let step = timeline_step(key, label, item, &state.run, c);
                                 if next_stage(item) != Some(key) {
                                     return step;
                                 }
@@ -229,7 +235,7 @@ impl Library {
                                         "run-item",
                                         "지금 실행",
                                         ButtonKind::Primary,
-                                        !self.state.read(cx).can_run(),
+                                        !state.can_run(),
                                         c,
                                     )
                                     .on_click(cx.listener(
@@ -372,9 +378,14 @@ impl Render for Library {
     }
 }
 
-fn timeline_step(key: &str, label: &'static str, item: &Item, c: &Colors) -> Div {
+fn timeline_step(key: &str, label: &'static str, item: &Item, run: &RunState, c: &Colors) -> Div {
     let stage = item.stages.get(key);
-    let status = item_stage_status(key, stage, item.target);
+    let progress = run.audio_progress(&item.id, key);
+    let status = if progress.is_some() {
+        StageStatus::Running
+    } else {
+        item_stage_status(key, stage, item.target)
+    };
     let metadata = stage_metadata(stage);
     div()
         .flex_1()
@@ -396,6 +407,29 @@ fn timeline_step(key: &str, label: &'static str, item: &Item, c: &Colors) -> Div
                 .child(stage_dot(status, c))
                 .child(status.label()),
         )
+        .when_some(progress, |el, pct| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(SP_1)
+                    .text_size(FS_SM)
+                    .text_color(c.text_2)
+                    .child(div().w_full().h(SP_1).bg(c.line).rounded(R_MD).when_some(
+                        pct,
+                        |track, pct| {
+                            track.child(
+                                div()
+                                    .h_full()
+                                    .w(relative(f32::from(pct.min(100)) / 100.0))
+                                    .bg(c.running)
+                                    .rounded(R_MD),
+                            )
+                        },
+                    ))
+                    .child(audio_progress_text(pct)),
+            )
+        })
         .children(metadata.into_iter().map(|line| {
             div()
                 .min_w_0()

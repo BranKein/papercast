@@ -90,6 +90,10 @@ pub fn stage_dot(status: StageStatus, colors: &Colors) -> Div {
         .child(status.glyph())
 }
 
+pub fn audio_progress_text(pct: Option<u8>) -> String {
+    pct.map_or_else(|| "준비 중".into(), |pct| format!("{pct}%"))
+}
+
 pub fn status_chip(label: &str, status: StageStatus, colors: &Colors) -> impl IntoElement {
     div()
         .flex()
