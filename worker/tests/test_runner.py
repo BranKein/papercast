@@ -324,6 +324,45 @@ def test_until_overrides_target_and_skips_done_stages(connection, home, config, 
         run(connection, home, config, engine, until="")
 
 
+@pytest.mark.parametrize(
+    ("initial", "changed", "until", "completed"),
+    [
+        ("audio", "review", None, ["review"]),
+        ("review", "script", None, ["review", "script"]),
+        ("audio", "review", "script", ["review", "script"]),
+        ("review", "script", "review", ["review"]),
+    ],
+)
+def test_target_changes_take_effect_after_the_running_stage(
+    connection, home, config, initial, changed, until, completed
+):
+    item = local(connection, home, target=initial)
+
+    def respond(request):
+        if request.stage == "review":
+            with closing(db.connect(paths.db_path(home))) as editor:
+                assert stage_results(editor, item)["review"]["state"] == "running"
+                queue.set_target(editor, item, changed)
+            return VALID
+        return encode(draft())
+
+    engine = FakeEngine(respond)
+    result, emitted = run(connection, home, config, engine, item, until=until)
+
+    status = "in_progress" if changed == "script" and until == "review" else "ready"
+    assert result.exit_code == 0
+    assert result.summary["stages_done"] == len(completed)
+    assert result.items == [{"item": item, "stages_done": completed, "status": status}]
+    assert [
+        event["stage"]
+        for event in emitted
+        if event["event"] == "stage" and event["state"] == "running"
+    ] == completed
+    assert emitted[-1]["event"] == "item"
+    assert emitted[-1]["state"] == "finished"
+    assert emitted[-1]["status"] == status
+
+
 def test_quota_blocks_only_the_stage_and_emits_first_stop(
     connection, home, config, engine
 ):
