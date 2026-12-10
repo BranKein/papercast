@@ -80,6 +80,10 @@ pub struct Stage {
     pub state: String,
     #[serde(default)]
     pub attempts: u32,
+    #[serde(default)]
+    pub imported: bool,
+    #[serde(default)]
+    pub skipped: bool,
     pub engine: Option<String>,
     pub model: Option<String>,
     pub started_at: Option<String>,
@@ -192,6 +196,13 @@ pub struct AddResult {
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct ImportResult {
+    pub item: Item,
+    pub created: bool,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct AddError {
     #[serde(rename = "ref")]
     pub reference: String,
@@ -226,6 +237,17 @@ pub struct AddOptions {
     /// Tier zero is the CLI's `--now` behavior.
     pub tier: Option<u32>,
     pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ImportFields {
+    pub title: String,
+    pub audio: Option<PathBuf>,
+    pub review: Option<PathBuf>,
+    pub pdf: Option<PathBuf>,
+    pub authors: Vec<String>,
+    pub year: Option<u16>,
+    pub venue: Option<String>,
 }
 
 /// Metadata fields to change; `None` leaves a field as it is.
@@ -275,6 +297,7 @@ pub trait Cli {
     }
     fn show(&mut self, id: &str) -> Result<ShowResult>;
     fn add(&mut self, references: &[String], options: &AddOptions) -> Result<AddResult>;
+    fn import_item(&mut self, fields: &ImportFields) -> Result<ImportResult>;
     fn move_item(&mut self, id: &str, position: Move) -> Result<Item>;
     fn set_target(&mut self, id: &str, target: Target) -> Result<Item>;
     fn edit_item(&mut self, id: &str, fields: &EditFields) -> Result<Item>;
@@ -413,6 +436,31 @@ impl Cli for ProcessCli {
         self.request(&args)
     }
 
+    fn import_item(&mut self, fields: &ImportFields) -> Result<ImportResult> {
+        let mut args = vec!["import".into(), format!("--title={}", fields.title).into()];
+        for (flag, path) in [
+            ("--audio=", &fields.audio),
+            ("--review=", &fields.review),
+            ("--pdf=", &fields.pdf),
+        ] {
+            if let Some(path) = path {
+                let mut arg = OsString::from(flag);
+                arg.push(path);
+                args.push(arg);
+            }
+        }
+        if !fields.authors.is_empty() {
+            args.push(format!("--authors={}", fields.authors.join(";")).into());
+        }
+        if let Some(year) = fields.year {
+            args.push(format!("--year={year}").into());
+        }
+        if let Some(venue) = &fields.venue {
+            args.push(format!("--venue={venue}").into());
+        }
+        self.request(&args)
+    }
+
     fn move_item(&mut self, id: &str, position: Move) -> Result<Item> {
         let mut args = vec!["move".into(), id.into()];
         match position {
@@ -542,6 +590,7 @@ pub enum Call {
     Status,
     Show(String),
     Add(Vec<String>, AddOptions),
+    Import(ImportFields),
     Move(String, Move),
     Target(String, Target),
     Edit(String, EditFields),
@@ -769,6 +818,87 @@ impl Cli for FakeCli {
         }
         Ok(result)
     }
+    fn import_item(&mut self, fields: &ImportFields) -> Result<ImportResult> {
+        self.calls.push(Call::Import(fields.clone()));
+        let title = fields.title.trim();
+        if title.is_empty() || (fields.audio.is_none() && fields.review.is_none()) {
+            return Err(fake_error(
+                2,
+                "usage",
+                "Provide a title and audio or review",
+            ));
+        }
+        // The fixture uses selected paths for identity since it does not open files.
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        (title, &fields.audio, &fields.review, &fields.pdf).hash(&mut hash);
+        let id = format!("import-{:012x}", hash.finish() & 0xffff_ffff_ffff);
+        if let Ok(index) = self.index(&id) {
+            return Ok(ImportResult {
+                item: self.items[index].clone(),
+                created: false,
+                warnings: Vec::new(),
+            });
+        }
+        let audio = fields.audio.is_some();
+        let review = fields.review.is_some();
+        let stages = [
+            ("fetch", true, false),
+            ("review", audio || review, audio && !review),
+            ("script", audio, audio),
+            ("audio", audio, false),
+        ]
+        .map(|(key, imported, skipped)| {
+            (
+                key.into(),
+                Stage {
+                    state: if imported { "done" } else { "pending" }.into(),
+                    imported,
+                    skipped,
+                    ..Stage::default()
+                },
+            )
+        });
+        let item = Item {
+            id,
+            title: Some(title.into()),
+            authors: fields.authors.clone(),
+            year: fields.year,
+            venue: fields.venue.clone(),
+            source: Source {
+                kind: "import".into(),
+                reference: title.into(),
+            },
+            target: if audio { Target::Audio } else { Target::Review },
+            status: "ready".into(),
+            stages: stages.into(),
+            position: self
+                .items
+                .iter()
+                .map(|item| item.position)
+                .fold(0.0, f64::max)
+                + 1.0,
+            tier: 1,
+            note: None,
+            files: [
+                ("audio".into(), fields.audio.clone()),
+                ("review".into(), fields.review.clone()),
+                ("pdf".into(), fields.pdf.clone()),
+                ("script".into(), None),
+                ("timings".into(), None),
+            ]
+            .into(),
+            created_at: None,
+            updated_at: None,
+        };
+        self.items.push(item.clone());
+        Ok(ImportResult {
+            item,
+            created: true,
+            warnings: Vec::new(),
+        })
+    }
+
     fn move_item(&mut self, id: &str, position: Move) -> Result<Item> {
         self.calls.push(Call::Move(id.into(), position.clone()));
         let index = self.index(id)?;
@@ -1222,6 +1352,60 @@ if [ -f fail ]; then exit 1; fi
         assert_eq!(edited.title.as_deref(), Some("A New Title"));
         assert_eq!(edited.authors, ["Ada Kim", "Bo Lee"]);
         assert_eq!(edited.venue, None);
+    }
+
+    #[test]
+    fn import_item_passes_only_the_fields_given() {
+        let fields = ImportFields {
+            title: "-A title with spaces".into(),
+            audio: Some("-episode with spaces.mp3".into()),
+            review: Some("notes.md".into()),
+            pdf: Some("paper.pdf".into()),
+            authors: vec!["Ada Kim".into(), "Bo Lee".into()],
+            year: Some(2024),
+            venue: Some("-Venue".into()),
+        };
+        let mut fake = FakeCli::default();
+        let imported = fake.import_item(&fields).unwrap();
+        assert_eq!(fake.calls, [Call::Import(fields.clone())]);
+        assert!(imported.created && imported.item.stages["review"].imported);
+        assert!(imported.item.stages["script"].skipped);
+        assert!(!fake.import_item(&fields).unwrap().created);
+
+        let mut fixture = PromptFixture::new();
+        fixture
+            .response(json!({"item": imported.item, "created": true, "warnings": ["PDF warning"]}));
+        let result = fixture.cli.import_item(&fields).unwrap();
+        assert_eq!(result.item, imported.item);
+        assert!(result.created);
+        assert_eq!(result.warnings, ["PDF warning"]);
+        assert_eq!(
+            fixture.args(),
+            [
+                "--json",
+                "import",
+                "--title=-A title with spaces",
+                "--audio=-episode with spaces.mp3",
+                "--review=notes.md",
+                "--pdf=paper.pdf",
+                "--authors=Ada Kim;Bo Lee",
+                "--year=2024",
+                "--venue=-Venue",
+            ],
+        );
+
+        fixture
+            .cli
+            .import_item(&ImportFields {
+                title: "T".into(),
+                review: Some("notes.txt".into()),
+                ..ImportFields::default()
+            })
+            .unwrap();
+        assert_eq!(
+            fixture.args(),
+            ["--json", "import", "--title=T", "--review=notes.txt"]
+        );
     }
 
     #[test]
