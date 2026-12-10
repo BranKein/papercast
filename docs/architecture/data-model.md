@@ -59,6 +59,10 @@ u/<user_id>/prompts/<kind>/<version>.md # 본문이 커질 때만
 ```
 PDF는 사용자마다 따로 저장해요(같은 논문이라도 공유하지 않음 — 저작권·개인 업로드 때문).
 
+### 1.4 재생 진행 상태 동기화
+
+향후 백엔드는 사용자별 에피소드의 재생 진행 상태를 저장해요. 동기화 필드는 `episode_id`(에피소드 ID), `position_sec`(재생 위치, 초), `state`(`in_progress` 또는 `finished`), `updated_at`(갱신 시각), `device_id`(기기 ID)예요. 서로 다른 기기에서 기록이 오면 `updated_at`이 가장 최신인 기록을 반영해요.
+
 ## 2. Mac 일꾼: SQLite (MVP의 큐, 플랫폼 단계에서는 캐시)
 
 MVP(클라우드 전)에는 이 SQLite가 큐의 원본이에요. 클라우드로 옮긴 뒤에는 `papers`를 클라우드에서 받아 온 사본, 진행 상태, `http_cache`로만 써요.
@@ -87,3 +91,18 @@ runs(id, started_at, finished_at, trigger, result_json)   -- tick 실행 기록
 현재 워커 큐의 `items` 테이블에서 가져온 항목은 `source_kind`가 `import`이고 `source_ref`는 가져올 때 쓴 제목이에요. `stages`의 각 단계 객체에는 `state`와 함께 선택 필드 `imported`와 `skipped`를 둘 수 있어요. 가져온 항목의 `fetch`와 입력 파일에 해당하는 단계는 `{"state": "done", "imported": true}`예요. 가져오기 때문에 생략한 단계는 `{"state": "done", "imported": true, "skipped": true}`예요.
 
 `library/<id>/meta.json`에는 `imported_parts` 배열을 저장해요. 실제로 받은 파일 종류만 `audio`, `review`, `pdf` 순서로 담아요. 예를 들어 리뷰와 PDF를 가져오면 `{"imported_parts": ["review", "pdf"]}`예요. [CLI 가져오기](cli.md#413-import)
+
+### 2.2 로컬 재생 진행 상태
+
+워커 DB 스키마 v3은 `items.id`별로 재생 기록 한 행을 저장해요. 재생 기록이 없는 항목에는 행이 없어요. 항목을 삭제하면 재생 기록도 함께 삭제돼요.
+
+| `listening` 필드 | 저장 값 |
+|---|---|
+| `item_id` | 기본 키이자 `items.id`를 참조하는 외래 키. `ON DELETE CASCADE` 적용 |
+| `state` | `in_progress` 또는 `finished` |
+| `position_s` | 재생 위치(초, 0 이상의 실수) |
+| `duration_s` | 오디오 길이(초, 모르면 `NULL`) |
+| `updated_at` | UTC ISO 8601 갱신 시각 |
+| `device_id` | 첫 재생 기록을 저장할 때 생성해 `<home>/device_id`에 보관하는 UUID v4의 16진수 문자열 |
+
+기존 v1 또는 v2 DB를 v3으로 올리기 전에 SQLite 백업 API로 같은 폴더에 `papercast.db.v1.bak` 또는 `papercast.db.v2.bak`를 한 번 만들어요. 해당 백업이 이미 있으면 그대로 두고, 백업을 만들 수 없어도 마이그레이션을 진행해요. [CLI 재생 진행 상태](cli.md#progress)

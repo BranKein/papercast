@@ -19,7 +19,8 @@
 ```
 <home>/
 ├── config.toml              설정(엔진·한도·기본 목표·간격). 없으면 기본값
-├── papercast.db             SQLite: 큐·단계 상태·실행 기록
+├── papercast.db             SQLite 큐·단계 상태·실행 기록·재생 진행 상태
+├── device_id                첫 재생 기록을 저장할 때 만든 기기 식별자
 ├── papercast.lock           파일 잠금(flock) + {pid, run_id, trigger, started_at} JSON
 ├── library/<id>/            paper.pdf  paper.txt  review.md  script.json  script.md  episode.m4a  timings.json  meta.json
 ├── jobs/<job_id>/           엔진 작업 폴더(끝나면 지움)
@@ -95,6 +96,7 @@
   "tier": 1,
   "note": null,
   "files": {"pdf": "library/arxiv-2611.01234/paper.pdf", "review": null, "script": null, "audio": null, "timings": null},
+  "listening": null,
   "created_at": "2026-12-06T08:55:00Z",
   "updated_at": "2026-12-06T09:00:02Z"
 }
@@ -106,6 +108,7 @@
 - `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `blocked`(`needs_pdf`·`waiting_quota`) | `failed`.
 - 단계 이름은 `fetch`, `review`, `script`, `audio`예요. 앞으로 실행할 단계는 목표 밖이어도 `pending`으로 둬요.
 - 가져온 단계와 가져오기로 건너뛴 단계에는 `state: "done"`과 `imported: true`가 붙어요. 실행을 생략했고 결과 파일도 없는 단계에는 `skipped: true`가 함께 붙어요. `state`의 값으로 쓰는 `skipped`는 예약 상태예요.
+- `listening`은 재생 기록이 없으면 `null`이에요. 기록이 있으면 `state`(`in_progress` 또는 `finished`), `position_s`(초), `duration_s`(초 또는 `null`), `updated_at`(UTC 시각)이 들어가요. 가져온 오디오에도 같은 형식을 써요.
 
 #### 대본 줄별 재생 시각
 
@@ -178,6 +181,19 @@ papercast-cli edit <id> [--title T] [--authors "A; B; C"] [--year 2024] [--venue
 ```
 
 옵션을 하나 이상 지정하면 해당 필드만 바꾸고 `{"item": Item}`을 돌려줘요. 저자 이름은 세미콜론으로 나누고 양쪽 공백과 빈 이름을 제거해요. `--authors ""`와 `--venue ""`로 각각 저자 목록과 학회·저널을 지울 수 있어요. 연도는 1000부터 2999까지의 정수만 허용하고, 제목이 비어 있거나 공백뿐이면 사용 오류(종료 코드 2)를 반환해요. 항목이 없으면 종료 코드 3을 반환해요.
+
+#### `progress`
+
+```sh
+papercast-cli progress <id> --position SECONDS [--duration SECONDS] [--state in_progress|finished] [--updated-at ISO] [--json]
+papercast-cli progress <id> --reset [--json]
+```
+
+재생 위치와 상태를 로컬에 저장하고 `{"item": Item, "applied": bool}`을 돌려줘요. 기본 상태는 `in_progress`예요. 위치는 0 이상의 유한한 숫자여야 해요. 길이를 지정하면 0보다 큰 유한한 숫자여야 하고 위치는 길이까지만 저장해요.
+
+`--updated-at`은 시간대가 포함된 ISO 8601 시각을 받아 UTC로 저장해요. 생략하면 현재 시각을 기록해요. 저장된 시각이 더 최신이면 저장된 진행 상태를 돌려주고 `applied`는 `false`예요. 시각이 같으면 새 입력을 반영해요.
+
+`--reset`은 재생 기록을 지워 `listening`을 `null`로 돌려요. 이미 기록이 없다면 `applied`는 `false`예요. 항목이 없으면 종료 코드 3, 옵션이 잘못되면 종료 코드 2를 반환해요.
 
 #### `metadata`
 

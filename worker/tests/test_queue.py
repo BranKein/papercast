@@ -3,6 +3,7 @@ import math
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Barrier
+from uuid import UUID
 
 import pytest
 
@@ -65,6 +66,99 @@ def test_edit_missing_item(home):
         pytest.raises(queue.ItemNotFound, match="missing"),
     ):
         queue.edit(connection, "missing", title="Paper title")
+
+
+def test_listening_conflict_and_clear(home, monkeypatch):
+    with closing(db.connect(paths.db_path(home))) as connection:
+        item, _ = queue.add(
+            connection, home, "2611.00001", target="audio", tier=1, note=None
+        )
+        item_id = item["id"]
+        assert item["listening"] is None
+        assert not (home / "device_id").exists()
+        now = "2026-12-11T01:00:00.100000Z"
+        monkeypatch.setattr(queue, "_now", lambda: now)
+        first = queue.set_listening(
+            connection, home, item_id, position_s=25, state="in_progress"
+        )
+        assert first["applied"] is True
+        assert first["updated_at"] == now
+        assert first["position_s"] == 25
+        device = (home / "device_id").read_text(encoding="ascii")
+        assert UUID(device).version == 4
+        assert first["device_id"] == device
+
+        older = queue.set_listening(
+            connection,
+            home,
+            item_id,
+            position_s=10,
+            state="in_progress",
+            updated_at="2026-12-11T10:00:00+09:00",
+        )
+        assert older == {**first, "applied": False}
+        latest = queue.set_listening(
+            connection,
+            home,
+            item_id,
+            position_s=105,
+            state="finished",
+            duration_s=100,
+            updated_at="2026-12-11T10:01:00+09:00",
+        )
+        assert latest["applied"] is True
+        assert latest["device_id"] == device
+        assert queue.item_json(home, queue.get_row(connection, item_id))[
+            "listening"
+        ] == {
+            "state": "finished",
+            "position_s": 100,
+            "duration_s": 100,
+            "updated_at": "2026-12-11T01:01:00Z",
+        }
+        assert queue.clear_listening(connection, item_id) is True
+        assert queue.clear_listening(connection, item_id) is False
+        assert (
+            queue.item_json(home, queue.get_row(connection, item_id))["listening"]
+            is None
+        )
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"state": "never_played"}, "State"),
+        ({"position_s": -1}, "Position"),
+        ({"position_s": float("nan")}, "Position"),
+        ({"position_s": float("inf")}, "Position"),
+        ({"duration_s": 0}, "Duration"),
+        ({"duration_s": -1}, "Duration"),
+        ({"duration_s": float("inf")}, "Duration"),
+        ({"duration_s": float("nan")}, "Duration"),
+        ({"updated_at": "2026-12-11T01:00:00"}, "Updated at"),
+    ],
+)
+def test_listening_validation(home, fields, message):
+    with closing(db.connect(paths.db_path(home))) as connection:
+        item, _ = queue.add(
+            connection, home, "2611.00001", target="audio", tier=1, note=None
+        )
+        options = {"position_s": 0, "state": "in_progress", **fields}
+        with pytest.raises(ValueError, match=message):
+            queue.set_listening(connection, home, item["id"], **options)
+        assert connection.execute("SELECT * FROM listening").fetchall() == []
+
+
+def test_remove_cascades_to_listening(home):
+    with closing(db.connect(paths.db_path(home))) as connection:
+        item, _ = queue.add(
+            connection, home, "2611.00001", target="audio", tier=1, note=None
+        )
+        queue.set_listening(
+            connection, home, item["id"], position_s=0, state="in_progress"
+        )
+        queue.remove(connection, home, item["id"], delete_files=False)
+        assert connection.execute("SELECT * FROM listening").fetchall() == []
 
 
 def test_reset_running_preserves_attempts_and_other_states(home):

@@ -73,6 +73,7 @@ GET    /admin/audit                       관리자 감사 로그
 GET    /status                            일꾼별 마지막 연결, 지금 하는 일, 열린 워치독 알림, 오늘 만든 편수, 엔진 사용률
 ```
 
+- 향후 `POST /episodes/{id}/progress`는 [재생 진행 상태 동기화 필드와 충돌 규칙](data-model.md#14-재생-진행-상태-동기화)을 따라요.
 - 클라이언트: 데스크톱 앱(Rust, `reqwest` + `serde`)과 iPhone 앱(Flutter, `http`/`dio`)이 같은 API를 써요. 웹은 나중.
 - 데스크톱 앱은 진행 상태를 일꾼의 JSON 이벤트로 바로 보고, 다른 기기는 `/status`·`/queue`를 주기적으로 불러요(실시간 푸시 없음).
 - 스키마는 구현 때 OpenAPI 파일 하나(`backend/openapi.yaml`)로 고정하고, 양쪽 클라이언트 타입은 거기서 맞춰요. (제안)
