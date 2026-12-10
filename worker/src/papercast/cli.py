@@ -488,6 +488,7 @@ def _execute(args: argparse.Namespace, mode: str, pick, until: str | None) -> in
         runlog.configure(root, run_id)
         stack.callback(runlog.close)
         connection = stack.enter_context(closing(db.connect(paths.db_path(root))))
+        queue.reset_running(connection)
         item_ids = pick(connection, settings)
         with connection:
             connection.execute(
@@ -618,7 +619,8 @@ class Stop:
 
     @staticmethod
     def run(args: argparse.Namespace) -> int:
-        path = paths.lock_path(paths.home(args.home))
+        root = paths.home(args.home)
+        path = paths.lock_path(root)
         holder = lock.read_holder(path)
         if holder is None or holder["pid"] == os.getpid():
             return ok({"stopped": False}, json_output=args.json, summary="Not running")
@@ -628,14 +630,21 @@ class Stop:
         except ProcessLookupError:
             return ok({"stopped": False}, json_output=args.json, summary="Not running")
         deadline = time.monotonic() + args.grace
-        while lock.read_holder(path) is not None:
-            if time.monotonic() >= deadline:
+        killed = False
+        while (current := lock.read_holder(path)) is not None and current["pid"] == pid:
+            if not killed and time.monotonic() >= deadline:
                 os.kill(pid, signal.SIGKILL)
                 killed = True
-                break
             time.sleep(0.1)
-        else:
-            killed = False
+        if paths.db_path(root).exists():
+            try:
+                with (
+                    lock.acquire(path, {}),
+                    closing(db.connect(paths.db_path(root))) as connection,
+                ):
+                    queue.reset_running(connection)
+            except lock.Busy:
+                pass
         summary = f"Stopped {pid}" + (" (killed)" if killed else "")
         return ok(
             {"stopped": True, "pid": pid, "killed": killed},
