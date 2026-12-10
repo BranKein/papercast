@@ -34,6 +34,21 @@ define_class!(
             (self.ivars().0)(Command::ToggleAutoRun);
         }
 
+        #[unsafe(method(togglePlayback:))]
+        fn toggle_playback(&self, _sender: Option<&AnyObject>) {
+            (self.ivars().0)(Command::TogglePlayback);
+        }
+
+        #[unsafe(method(skipBack:))]
+        fn skip_back(&self, _sender: Option<&AnyObject>) {
+            (self.ivars().0)(Command::SkipBack);
+        }
+
+        #[unsafe(method(skipForward:))]
+        fn skip_forward(&self, _sender: Option<&AnyObject>) {
+            (self.ivars().0)(Command::SkipForward);
+        }
+
         #[unsafe(method(stopRun:))]
         fn stop_run(&self, _sender: Option<&AnyObject>) {
             (self.ivars().0)(Command::Stop);
@@ -72,6 +87,12 @@ impl StatusItem {
         menu.setAutoenablesItems(false);
         for line in &model.lines {
             menu.addItem(&self.entry(line, None));
+        }
+        if let Some(playback) = &model.playback {
+            menu.addItem(&self.entry(&playback.title, None));
+            menu.addItem(&self.entry(playback.toggle_action(), Some(sel!(togglePlayback:))));
+            menu.addItem(&self.entry("15초 뒤로", Some(sel!(skipBack:))));
+            menu.addItem(&self.entry("15초 앞으로", Some(sel!(skipForward:))));
         }
         menu.addItem(&NSMenuItem::separatorItem(self.mtm));
         menu.addItem(&self.entry("창 열기", Some(sel!(openWindow:))));

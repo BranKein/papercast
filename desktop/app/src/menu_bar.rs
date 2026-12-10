@@ -13,6 +13,9 @@ use crate::state::AppState;
 pub enum Command {
     OpenWindow,
     ToggleAutoRun,
+    TogglePlayback,
+    SkipBack,
+    SkipForward,
     Stop,
     Quit,
 }
@@ -25,6 +28,23 @@ pub struct Model {
     pub lines: Vec<String>,
     pub auto_run: Option<bool>,
     pub can_stop: bool,
+    pub playback: Option<PlaybackModel>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaybackModel {
+    pub title: String,
+    pub playing: bool,
+}
+
+impl PlaybackModel {
+    fn toggle_action(&self) -> &'static str {
+        if self.playing {
+            "일시정지"
+        } else {
+            "재생"
+        }
+    }
 }
 
 impl Model {
@@ -41,7 +61,21 @@ impl Model {
 
 // shortcut: same rules as `chip_state` in areas/top_bar.rs (private, another issue's file);
 // share one function when top_bar is next touched.
-pub fn model(status: Option<&Status>, error: Option<&str>, auto_run: Option<bool>) -> Model {
+pub fn model(
+    status: Option<&Status>,
+    error: Option<&str>,
+    auto_run: Option<bool>,
+    playback: Option<(&str, bool)>,
+) -> Model {
+    let playback = playback.map(|(title, playing)| {
+        let mut chars = title.chars();
+        let mut title: String = chars.by_ref().take(40).collect();
+        if chars.next().is_some() {
+            title.pop();
+            title.push('…');
+        }
+        PlaybackModel { title, playing }
+    });
     let schedule = match auto_run {
         Some(true) => Some(
             status
@@ -62,6 +96,7 @@ pub fn model(status: Option<&Status>, error: Option<&str>, auto_run: Option<bool
             lines,
             auto_run,
             can_stop: false,
+            playback,
         };
     };
     if let Some(running) = &status.running {
@@ -76,6 +111,7 @@ pub fn model(status: Option<&Status>, error: Option<&str>, auto_run: Option<bool
             lines,
             auto_run,
             can_stop: true,
+            playback,
         };
     }
     let warnings = status.warnings.len() + usize::from(error.is_some());
@@ -88,6 +124,7 @@ pub fn model(status: Option<&Status>, error: Option<&str>, auto_run: Option<bool
             lines,
             auto_run,
             can_stop: false,
+            playback,
         };
     }
     if status.engines.values().any(|engine| !engine.available) {
@@ -98,6 +135,7 @@ pub fn model(status: Option<&Status>, error: Option<&str>, auto_run: Option<bool
             lines,
             auto_run,
             can_stop: false,
+            playback,
         };
     }
     Model {
@@ -107,6 +145,7 @@ pub fn model(status: Option<&Status>, error: Option<&str>, auto_run: Option<bool
         })],
         auto_run,
         can_stop: false,
+        playback,
     }
 }
 
@@ -121,11 +160,15 @@ fn stage_name(stage: Option<&str>) -> &str {
     }
 }
 
-/// Puts the item in the menu bar and keeps it in step with `state`.
+/// Puts the item in the menu bar and keeps it in step with the app and player.
 /// `open_window` opens (or raises) the main window; the app keeps running without one.
 pub fn install(state: Entity<AppState>, open_window: fn(&mut App), cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
+        use std::{cell::RefCell, rc::Rc};
+
+        use crate::areas::mini_player::Handle;
+
         let app = cx.to_async();
         let target = state.clone();
         let item = native::StatusItem::new(move |command| {
@@ -139,6 +182,16 @@ pub fn install(state: Entity<AppState>, open_window: fn(&mut App), cx: &mut App)
                     Command::ToggleAutoRun => target.update(cx, |state, cx| {
                         state.set_auto_run(!state.settings.auto_run, cx);
                     }),
+                    Command::TogglePlayback => {
+                        let player = cx.global::<Handle>().0.clone();
+                        player.update(cx, |player, cx| player.toggle(cx));
+                    }
+                    Command::SkipBack | Command::SkipForward => {
+                        let player = cx.global::<Handle>().0.clone();
+                        player.update(cx, |player, cx| {
+                            player.skip(command == Command::SkipForward, cx)
+                        });
+                    }
                     Command::Stop => target.update(cx, |state, cx| {
                         state.with_cli(
                             cx,
@@ -157,21 +210,34 @@ pub fn install(state: Entity<AppState>, open_window: fn(&mut App), cx: &mut App)
             app.foreground_executor().spawn(task).detach();
         });
         let Some(item) = item else { return };
-        let mut shown: Option<Model> = None;
-        let mut refresh = move |state: &AppState| {
+        let player = cx.global::<Handle>().0.clone();
+        let app_state = state.clone();
+        let mini_player = player.clone();
+        let shown = RefCell::new(None);
+        let refresh = Rc::new(move |cx: &App| {
+            let state = app_state.read(cx);
+            let player = mini_player.read(cx);
             let next = model(
                 state.status.as_ref(),
                 state.error.as_deref(),
                 state.can_set_auto_run().then_some(state.settings.auto_run),
+                player
+                    .title()
+                    .map(|title| (title, player.snapshot().playing)),
             );
+            let mut shown = shown.borrow_mut();
             if shown.as_ref() != Some(&next) {
                 item.apply(&next);
-                shown = Some(next);
+                *shown = Some(next);
             }
-        };
-        refresh(state.read(cx));
-        cx.observe(&state, move |state, cx| refresh(state.read(cx)))
-            .detach();
+        });
+        refresh(cx);
+        cx.observe(&state, {
+            let refresh = refresh.clone();
+            move |_, cx| refresh(cx)
+        })
+        .detach();
+        cx.observe(&player, move |_, cx| refresh(cx)).detach();
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (state, open_window, cx);
@@ -185,7 +251,7 @@ mod tests {
     #[test]
     fn running_shows_stage_and_allows_stop() {
         let status = sample_cli().status;
-        let model = model(Some(&status), None, Some(false));
+        let model = model(Some(&status), None, Some(false), None);
         assert_eq!(model.title, "◐");
         assert!(model.can_stop);
         assert!(model.lines[0].contains("만드는 중"));
@@ -199,25 +265,25 @@ mod tests {
         status.warnings.clear();
         status.engines.clear();
         status.next_run_due_at = Some("2026-12-06T19:00:00Z".into());
-        let enabled = model(Some(&status), None, Some(true));
+        let enabled = model(Some(&status), None, Some(true), None);
         assert_eq!(enabled.title, "○");
         assert!(!enabled.can_stop);
         let clock = local_clock("2026-12-06T19:00:00Z");
         assert_eq!(enabled.lines, [format!("쉬는 중 · 다음 실행 {clock}")]);
         assert_eq!(enabled.auto_run_action(), Some("자동 실행 끄기"));
 
-        let disabled = model(Some(&status), None, Some(false));
+        let disabled = model(Some(&status), None, Some(false), None);
         assert_eq!(disabled.lines, ["쉬는 중 · 자동 실행 꺼짐"]);
         assert_eq!(disabled.auto_run_action(), Some("자동 실행 켜기"));
 
-        let unavailable = model(Some(&status), None, None);
+        let unavailable = model(Some(&status), None, None, None);
         assert_eq!(unavailable.lines, ["쉬는 중"]);
         assert_eq!(unavailable.auto_run_action(), None);
     }
 
     #[test]
     fn enabled_without_a_next_run_still_shows_the_setting() {
-        let model = model(None, None, Some(true));
+        let model = model(None, None, Some(true), None);
         assert_eq!(model.lines, ["불러오는 중", "자동 실행 켜짐"]);
         assert_eq!(model.auto_run_action(), Some("자동 실행 끄기"));
     }
@@ -227,12 +293,12 @@ mod tests {
         let mut status = sample_cli().status;
         status.running = None;
         status.warnings = vec!["Codex 연결 끊김".into()];
-        let model = model(Some(&status), Some("boom"), None);
+        let model = model(Some(&status), Some("boom"), None, None);
         assert_eq!(model.title, "!");
         assert_eq!(model.lines[0], "경고 2");
         assert_eq!(model.lines[1], "Codex 연결 끊김");
         assert_eq!(
-            super::model(None, Some("boom"), None).lines,
+            super::model(None, Some("boom"), None, None).lines,
             ["불러오는 중"]
         );
     }
@@ -245,6 +311,44 @@ mod tests {
         for engine in status.engines.values_mut() {
             engine.available = false;
         }
-        assert_eq!(model(Some(&status), None, None).title, "⌛");
+        assert_eq!(model(Some(&status), None, None, None).title, "⌛");
+    }
+
+    #[test]
+    fn playback_controls_follow_the_loaded_episode() {
+        assert!(model(None, None, None, None).playback.is_none());
+
+        let playing = model(None, None, None, Some(("논문 제목", true)));
+        let paused = model(None, None, None, Some(("논문 제목", false)));
+        assert_ne!(playing, paused);
+
+        let playing = playing.playback.unwrap();
+        assert_eq!(playing.title, "논문 제목");
+        assert_eq!(playing.toggle_action(), "일시정지");
+        assert_eq!(paused.playback.unwrap().toggle_action(), "재생");
+    }
+
+    #[test]
+    fn long_playback_titles_fit_in_forty_characters() {
+        let exact = "논".repeat(40);
+        let playback = model(None, None, None, Some((&exact, true)))
+            .playback
+            .unwrap();
+        assert_eq!(playback.title, exact);
+
+        let long = "논".repeat(41);
+        let playback = model(None, None, None, Some((&long, true)))
+            .playback
+            .unwrap();
+        assert_eq!(playback.title, format!("{}…", "논".repeat(39)));
+    }
+
+    #[test]
+    fn unrelated_status_fields_do_not_change_the_menu() {
+        let mut status = sample_cli().status;
+        let playback = Some(("논문 제목", true));
+        let before = model(Some(&status), None, Some(true), playback);
+        status.queue.insert("queued".into(), 42);
+        assert_eq!(before, model(Some(&status), None, Some(true), playback));
     }
 }

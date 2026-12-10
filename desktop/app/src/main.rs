@@ -36,6 +36,8 @@ fn main() {
         theme::Theme::set(cx, settings.palette, settings.mode);
         let state = cx.new(|cx| AppState::new(settings, cx));
         cx.set_global(Resident(state.clone()));
+        let player = cx.new(|_| areas::mini_player::MiniPlayer::new());
+        cx.set_global(areas::mini_player::Handle(player));
         cx.on_app_quit(|cx| {
             let state = cx.global::<Resident>().0.clone();
             state.update(cx, |state, _| state.shutdown_service());
