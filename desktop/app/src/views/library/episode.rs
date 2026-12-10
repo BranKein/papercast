@@ -203,7 +203,7 @@ impl Library {
                     .children(
                         [
                             ("episode-back", "15초 뒤로", false),
-                            ("episode-forward", "30초 앞으로", true),
+                            ("episode-forward", "15초 앞으로", true),
                         ]
                         .map(|(id, label, forward)| {
                             button(id, label, ButtonKind::Secondary, false, c).on_click(

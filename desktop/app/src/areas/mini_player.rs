@@ -20,7 +20,7 @@ use crate::{
 };
 
 const BACK: Duration = Duration::from_secs(15);
-const FORWARD: Duration = Duration::from_secs(30);
+const FORWARD: Duration = Duration::from_secs(15);
 const TICK: Duration = Duration::from_millis(400);
 const SAVE_INTERVAL: Duration = Duration::from_secs(5);
 const RESUME_MARGIN: Duration = Duration::from_secs(5);
@@ -346,7 +346,7 @@ impl Render for MiniPlayer {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
             )
             .child(
-                icon_button("mini-forward", "30초 앞으로", "↻30", c)
+                icon_button("mini-forward", "15초 앞으로", "↻15", c)
                     .on_click(cx.listener(|this, _, _, cx| this.skip(true, cx))),
             )
             .child(
@@ -478,9 +478,9 @@ mod tests {
     fn skips_stop_at_the_ends() {
         assert_eq!(skip_back(s(10)), s(0));
         assert_eq!(skip_back(s(100)), s(85));
-        assert_eq!(skip_forward(s(100), Some(s(120))), s(120));
-        assert_eq!(skip_forward(s(10), Some(s(120))), s(40));
-        assert_eq!(skip_forward(s(10), None), s(40));
+        assert_eq!(skip_forward(s(110), Some(s(120))), s(120));
+        assert_eq!(skip_forward(s(10), Some(s(120))), s(25));
+        assert_eq!(skip_forward(s(10), None), s(25));
     }
 
     #[test]
