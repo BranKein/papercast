@@ -146,7 +146,7 @@ def set_value(path: Path, key: str, value: str) -> dict:
     if key == "default_target":
         choices = ("review", "script", "audio")
     elif key == "audio.backend":
-        choices = ("qwen3", "fake")
+        choices = ("qwen3", "supertonic", "fake")
     elif key == "ui.palette":
         choices = ("ink", "metro", "celadon")
     elif key == "ui.mode":

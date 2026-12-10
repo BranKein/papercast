@@ -56,6 +56,7 @@ def test_get_single_key(home, capsys):
         ),
         ("engine_limits.claude_min_remaining_pct", "25", 25, 15),
         ("audio.backend", "fake", "fake", "qwen3"),
+        ("audio.backend", "supertonic", "supertonic", "qwen3"),
         ("ui.palette", "celadon", "celadon", "ink"),
         ("ui.mode", "dark", "dark", "system"),
         ("ui.auto_run", "true", "true", "false"),
@@ -76,6 +77,8 @@ def test_set_converts_and_round_trips(home, capsys, key, value, expected, previo
     assert warnings == []
     if key == "items_per_tick":
         assert settings.items_per_tick == expected
+    elif key == "audio.backend":
+        assert settings.audio.backend == expected
 
 
 @pytest.mark.parametrize(

@@ -1,12 +1,15 @@
 import builtins
 import json
+import os
 import sys
 import wave
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from papercast import events, paths, runner
 from papercast.stages import audio
 from papercast.stages.audio import (
     BUNDLED_VOICES,
@@ -187,6 +190,153 @@ def test_qwen3_reports_missing_extra(audio_paths, monkeypatch):
     ) as exc:
         render(make_script("가"), backend="qwen3", **audio_paths)
     assert isinstance(exc.value.__cause__, ImportError)
+
+
+def test_supertonic_reports_missing_extra(home, monkeypatch):
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace())
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub", SimpleNamespace(hf_hub_download=None)
+    )
+    monkeypatch.setitem(sys.modules, "supertonic", None)
+    script = make_script("안녕하세요.")
+    directory = paths.library_dir(home) / "paper"
+    directory.mkdir(parents=True)
+    (directory / "script.json").write_text(json.dumps(script), encoding="utf-8")
+
+    with pytest.raises(
+        RuntimeError, match="install the supertonic extra: uv sync --extra supertonic"
+    ) as exc:
+        audio._supertonic()
+    assert isinstance(exc.value.__cause__, ImportError)
+    assert exc.value.__cause__.name == "supertonic"
+
+    result = runner._render_audio(
+        home, "paper", "supertonic", events.Emitter(StringIO(), "run")
+    )
+    assert result.state == "failed"
+    assert result.error == "tts_not_installed"
+    assert not paths.voices_dir(home).exists()
+
+
+def test_supertonic_cache_uses_presets_and_revision(home, monkeypatch):
+    directory = paths.library_dir(home) / "paper"
+    directory.mkdir(parents=True)
+    script = make_script("안녕하세요.", "반갑습니다.")
+    (directory / "script.json").write_text(json.dumps(script), encoding="utf-8")
+    voices_dir = paths.voices_dir(home)
+    voices_dir.mkdir()
+    reference = voices_dir / "A.wav"
+    cache_dirs = []
+
+    def capture_render(*args, cache_dir, **kwargs):
+        cache_dirs.append(cache_dir)
+        return AudioResult(0, 2, 0)
+
+    def unexpected_reference(*args):
+        pytest.fail("Supertonic asked for reference voices")
+
+    monkeypatch.setattr(audio, "render", capture_render)
+    monkeypatch.setattr(audio, "ensure_voices", unexpected_reference)
+    emitter = events.Emitter(StringIO(), "run")
+    assert runner._render_audio(home, "paper", "supertonic", emitter).state == "done"
+    reference.write_bytes(b"custom reference")
+    assert runner._render_audio(home, "paper", "supertonic", emitter).state == "done"
+    monkeypatch.setattr(audio, "SUPERTONIC_VOICES", {"A": "F1", "B": "M2"})
+    assert runner._render_audio(home, "paper", "supertonic", emitter).state == "done"
+    monkeypatch.setattr(audio, "SUPERTONIC_REVISION", "another-revision")
+    assert runner._render_audio(home, "paper", "supertonic", emitter).state == "done"
+
+    assert cache_dirs[0] == cache_dirs[1]
+    assert len(set(cache_dirs)) == 3
+
+
+def test_supertonic_uses_korean_presets_and_resamples(
+    audio_paths, tmp_path, monkeypatch
+):
+    np = pytest.importorskip("numpy")
+    downloads, loaded, calls = [], [], []
+
+    def download(repo_id, filename, *, revision):
+        downloads.append((repo_id, filename, revision))
+        return str(tmp_path / "model" / filename)
+
+    def synthesize(text, **kwargs):
+        calls.append((text, kwargs))
+        return np.full((1, 9600), 0.5), np.array([0.2])
+
+    def load(**kwargs):
+        loaded.append(kwargs)
+        return SimpleNamespace(
+            sample_rate=48_000, get_voice_style=lambda name: name, synthesize=synthesize
+        )
+
+    monkeypatch.setitem(sys.modules, "supertonic", SimpleNamespace(TTS=load))
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub", SimpleNamespace(hf_hub_download=download)
+    )
+    script = make_script("안녕하세요.", "반갑습니다.")
+    first = render(script, backend="supertonic", convert=write_marker, **audio_paths)
+    second = render(script, backend="supertonic", convert=write_marker, **audio_paths)
+
+    assert first == AudioResult(0.75, 2, 2)
+    assert second == AudioResult(0.75, 2, 0)
+    assert loaded == [
+        {
+            "model": "supertonic-3",
+            "model_dir": tmp_path / "model",
+            "auto_download": False,
+        }
+    ]
+    assert len(downloads) == 8
+    assert {repo for repo, _, _ in downloads} == {audio.SUPERTONIC_REPO}
+    assert {revision for _, _, revision in downloads} == {audio.SUPERTONIC_REVISION}
+    assert [name for _, name, _ in downloads if name.startswith("voice_styles/")] == [
+        "voice_styles/F2.json",
+        "voice_styles/M2.json",
+    ]
+    assert calls == [
+        ("안녕하세요.", {"voice_style": "F2", "lang": "ko", "speed": 1.0}),
+        ("반갑습니다.", {"voice_style": "M2", "lang": "ko", "speed": 1.0}),
+    ]
+    for path in sorted(audio_paths["cache_dir"].glob("*.wav")):
+        with wave.open(str(path), "rb") as part:
+            assert (part.getnchannels(), part.getsampwidth(), part.getframerate()) == (
+                1,
+                2,
+                24_000,
+            )
+            assert part.readframes(1) == b"\x00\x40"
+
+
+@pytest.mark.skipif(
+    os.environ.get("PAPERCAST_TTS_SMOKE") != "1",
+    reason="requires PAPERCAST_TTS_SMOKE=1",
+)
+def test_supertonic_smoke(home, audio_paths):
+    pytest.importorskip("supertonic")
+    script = make_script("안녕하세요, 릴리입니다.", "반갑습니다, 제임스입니다.")
+    result = render(script, backend="supertonic", **audio_paths)
+    output = audio_paths["out_m4a"]
+    timing_path = output.with_name("timings.json")
+    timings = json.loads(timing_path.read_text(encoding="utf-8"))
+    assert output.stat().st_size > 0
+    assert result.lines_new == result.lines_total == len(timings["lines"]) == 2
+    assert timings["duration_s"] == round(result.duration_s, 3) > 0
+    assert timings == timings_from_cache(script, audio_paths["cache_dir"])
+    for index in range(2):
+        with wave.open(
+            str(audio_paths["cache_dir"] / f"{index:03d}.wav"), "rb"
+        ) as part:
+            assert (part.getnchannels(), part.getsampwidth(), part.getframerate()) == (
+                1,
+                2,
+                24_000,
+            )
+            assert any(part.readframes(part.getnframes()))
+    print(
+        f"Synthetic audio: {result.duration_s:.3f}s, {audio.SUPERTONIC_VOICES}, "
+        "24000 Hz mono PCM16, timings.json written"
+    )
 
 
 def test_qwen3_base_passes_lang_code(audio_paths, monkeypatch):

@@ -130,12 +130,22 @@ def _render_audio(
             audio.ensure_voices(voices_dir)
             fingerprint.update(json.dumps(audio.BASE_SETTINGS, sort_keys=True).encode())
             fingerprint.update(audio.REFERENCE_STRATEGY.encode())
-        for speaker in ("A", "B"):
-            try:
-                voice_bytes = (voices_dir / f"{speaker}.wav").read_bytes()
-            except FileNotFoundError:
-                continue
-            fingerprint.update(speaker.encode() + sha256(voice_bytes).digest())
+        if backend == "supertonic":
+            settings = {
+                "model": audio.SUPERTONIC_MODEL,
+                "repo": audio.SUPERTONIC_REPO,
+                "revision": audio.SUPERTONIC_REVISION,
+                "voices": audio.SUPERTONIC_VOICES,
+                **audio.SUPERTONIC_SETTINGS,
+            }
+            fingerprint.update(json.dumps(settings, sort_keys=True).encode())
+        else:
+            for speaker in ("A", "B"):
+                try:
+                    voice_bytes = (voices_dir / f"{speaker}.wav").read_bytes()
+                except FileNotFoundError:
+                    continue
+                fingerprint.update(speaker.encode() + sha256(voice_bytes).digest())
         result = audio.render(
             parsed_script,
             directory / "episode.m4a",
