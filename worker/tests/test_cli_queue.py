@@ -61,10 +61,11 @@ def test_add_copies_pdf_and_show_exposes_files(home, tmp_path, invoke):
         "review": None,
         "script": None,
         "audio": None,
+        "timings": None,
     }
     assert (home / item["files"]["pdf"]).read_bytes() == paper.read_bytes()
     paper.unlink()
-    for file in ("review.md", "script.json", "episode.m4a"):
+    for file in ("review.md", "script.json", "episode.m4a", "timings.json"):
         (home / library / file).touch()
     data = invoke("show", item["id"])
     assert data["runs"] == []
@@ -73,6 +74,7 @@ def test_add_copies_pdf_and_show_exposes_files(home, tmp_path, invoke):
         "review": f"{library}/review.md",
         "script": f"{library}/script.json",
         "audio": f"{library}/episode.m4a",
+        "timings": f"{library}/timings.json",
     }
 
 

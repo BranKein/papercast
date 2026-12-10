@@ -116,7 +116,7 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 ├── research/                     # 내가 지금 하는 연구 노트·초안 (추천의 기준)
 ├── inbox/                        # 직접 받은 PDF를 여기 넣으면 큐에 자동 추가/매칭
 ├── library/<paper-key>/
-│   ├── meta.json  paper.pdf  review.md  episode.m4a
+│   ├── meta.json  paper.pdf  review.md  episode.m4a  timings.json
 ├── data/papercast.db, data/prompts/   # 받아 둔 프롬프트 캐시
 ├── logs/
 └── src/papercast/

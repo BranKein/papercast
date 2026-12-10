@@ -1,5 +1,6 @@
 """Render a checked podcast script to an AAC episode."""
 
+import json
 import math
 import shutil
 import subprocess
@@ -251,6 +252,64 @@ def _convert(wav: Path, m4a: Path) -> None:
     subprocess.run(command, check=True)
 
 
+def _pause_frames(lines: list[dict], i: int, starts: set[int]) -> int:
+    if i == 0:
+        return 0
+    gap = CHAPTER_MS if i in starts else GAP_MS
+    pause = max(gap, lines[i - 1].get("pause_after_ms", 0))
+    return int(pause * SR / 1000)
+
+
+@contextmanager
+def _open_cached_line(path: Path) -> Iterator[wave.Wave_read]:
+    try:
+        with wave.open(str(path), "rb") as part:
+            params = (part.getnchannels(), part.getsampwidth(), part.getframerate())
+            if params != PCM16_MONO:
+                raise ValueError(f"{path}: expected 24 kHz mono PCM16")
+            yield part
+    except (wave.Error, EOFError) as exc:
+        raise ValueError(f"{path}: expected 24 kHz mono PCM16") from exc
+
+
+def _timings(line_frames: list[tuple[int, int]], frames_total: int) -> dict:
+    # Use the PCM timeline and ignore AAC encoder priming delay.
+    return {
+        "version": 1,
+        "duration_s": round(frames_total / SR, 3),
+        "lines": [
+            {"start_s": round(start / SR, 3), "end_s": round(end / SR, 3)}
+            for start, end in line_frames
+        ],
+    }
+
+
+def timings_from_cache(script: dict, cache_dir: Path) -> dict:
+    lines = script["lines"]
+    starts = {chapter["start_line"] for chapter in script["chapters"]}
+    line_frames = []
+    frames_total = 0
+    for i in range(len(lines)):
+        cached = cache_dir / f"{i:03d}.wav"
+        with _open_cached_line(cached) as part:
+            frames = part.getnframes()
+            if frames:
+                part.setpos(frames - 1)
+                if len(part.readframes(1)) != 2:
+                    raise ValueError(f"{cached}: incomplete WAV data")
+        start = frames_total + _pause_frames(lines, i, starts)
+        frames_total = start + frames
+        line_frames.append((start, frames_total))
+    return _timings(line_frames, frames_total)
+
+
+def write_timings(path: Path, timings: dict) -> None:
+    with TemporaryDirectory(dir=path.parent) as temporary:
+        staged = Path(temporary) / path.name
+        staged.write_text(json.dumps(timings), encoding="utf-8")
+        staged.replace(path)
+
+
 def render(
     script: dict,
     out_m4a: Path,
@@ -281,6 +340,7 @@ def render(
     out_m4a.parent.mkdir(parents=True, exist_ok=True)
     lines_new = 0
     frames_total = 0
+    line_frames = []
     anchors = {}
     with (
         TemporaryDirectory(dir=cache_dir) as cache_scratch,
@@ -296,26 +356,19 @@ def render(
                     write_line(temp_line, line, anchors.get(line["speaker"]))
                     temp_line.replace(cached)
                     lines_new += 1
-                if i:
-                    gap = CHAPTER_MS if i in starts else GAP_MS
-                    pause = max(gap, lines[i - 1].get("pause_after_ms", 0))
-                    frames = int(pause * SR / 1000)
-                    episode.writeframesraw(bytes(frames * 2))
-                    frames_total += frames
-                with wave.open(str(cached), "rb") as part:
-                    params = (
-                        part.getnchannels(),
-                        part.getsampwidth(),
-                        part.getframerate(),
-                    )
-                    if params != PCM16_MONO:
-                        raise ValueError(f"{cached}: expected 24 kHz mono PCM16")
+                pause = _pause_frames(lines, i, starts)
+                if pause:
+                    episode.writeframesraw(bytes(pause * 2))
+                    frames_total += pause
+                start = frames_total
+                with _open_cached_line(cached) as part:
                     frames = part.getnframes()
                     data = part.readframes(frames)
                     if len(data) != frames * 2:
                         raise ValueError(f"{cached}: incomplete WAV data")
                     episode.writeframesraw(data)
                     frames_total += frames
+                line_frames.append((start, frames_total))
                 anchors.setdefault(line["speaker"], (cached, line["tts_text"]))
                 if progress is not None:
                     progress(i + 1, len(lines))
@@ -324,4 +377,7 @@ def render(
         m4a = Path(out_scratch) / out_m4a.name
         convert(wav, m4a)
         m4a.replace(out_m4a)
+        write_timings(
+            out_m4a.with_name("timings.json"), _timings(line_frames, frames_total)
+        )
     return AudioResult(frames_total / SR, len(lines), lines_new)

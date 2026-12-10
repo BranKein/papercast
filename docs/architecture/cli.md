@@ -21,7 +21,7 @@
 ├── config.toml              설정(엔진·한도·기본 목표·간격). 없으면 기본값
 ├── papercast.db             SQLite: 큐·단계 상태·실행 기록
 ├── papercast.lock           파일 잠금(flock) + {pid, run_id, trigger, started_at} JSON
-├── library/<id>/            paper.pdf  paper.txt  review.md  script.json  script.md  episode.m4a  meta.json
+├── library/<id>/            paper.pdf  paper.txt  review.md  script.json  script.md  episode.m4a  timings.json  meta.json
 ├── jobs/<job_id>/           엔진 작업 폴더(끝나면 지움)
 ├── prompts/                 프롬프트 캐시(나중에 백엔드에서 받은 것)
 └── logs/                    papercast.jsonl(실행 로그, 아래 "실행 로그" 절), launchd.log. 프롬프트·논문 전문은 안 남김
@@ -89,7 +89,7 @@
   "position": 1.0,
   "tier": 1,
   "note": null,
-  "files": {"pdf": "library/arxiv-2611.01234/paper.pdf", "review": null, "script": null, "audio": null},
+  "files": {"pdf": "library/arxiv-2611.01234/paper.pdf", "review": null, "script": null, "audio": null, "timings": null},
   "created_at": "2026-12-06T08:55:00Z",
   "updated_at": "2026-12-06T09:00:02Z"
 }
@@ -99,6 +99,16 @@
 - `stages.<단계>.state`: `pending` | `running` | `done` | `waiting_quota` | `needs_pdf`(fetch만) | `failed` | `skipped`. `failed`·`waiting_quota`에는 `error`(짧은 글)·`resets_at`(있으면)이 붙어요.
 - `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `blocked`(`needs_pdf`·`waiting_quota`) | `failed`.
 - 단계 이름은 `fetch`, `review`, `script`, `audio`. 목표 밖 단계는 `skipped`가 아니라 `pending`으로 두고 안 돌려요(목표를 올리면 바로 이어짐). `skipped`는 쓰지 않아요(예약).
+
+#### 대본 줄별 재생 시각
+
+오디오를 만들면 `episode.m4a` 옆에 `timings.json`을 저장하고, 항목의 `files.timings`에 상대 경로를 돌려줘요.
+
+```json
+{"version": 1, "duration_s": 3.52, "lines": [{"start_s": 0.0, "end_s": 3.52}]}
+```
+
+`lines`에는 `script.json`과 같은 순서로 대본 줄마다 시작·끝 시각이 하나씩 들어가요. 시각과 전체 길이는 초 단위이며 소수점 셋째 자리까지 반올림해요. 첫 줄은 0초에 시작하고, 줄 사이에 삽입한 무음은 이전 줄의 끝과 다음 줄의 시작 사이에 들어가요. 마지막 줄의 끝은 `duration_s`와 같아요.
 
 ## 3. 이벤트 (`--events jsonl`)
 

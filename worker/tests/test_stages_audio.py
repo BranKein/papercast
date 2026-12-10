@@ -1,4 +1,5 @@
 import builtins
+import json
 import sys
 import wave
 from pathlib import Path
@@ -16,6 +17,7 @@ from papercast.stages.audio import (
     _qwen3,
     ensure_voices,
     render,
+    timings_from_cache,
 )
 
 
@@ -81,12 +83,53 @@ def write_marker(wav, m4a):
     m4a.write_bytes(b"converted")
 
 
-def test_fake_reuses_cached_lines(audio_paths):
-    script = make_script("안녕", "반가워")
+def test_fake_writes_timings_and_reuses_cached_lines(audio_paths):
+    script = make_script("가", "나다", "라마바", "사")
+    script["chapters"].append({"start_line": 2})
+    script["lines"][2]["pause_after_ms"] = 625
+    timings = audio_paths["out_m4a"].with_name("timings.json")
+
     first = render(script, backend="fake", convert=write_marker, **audio_paths)
+    expected = {
+        "version": 1,
+        "duration_s": 1.915,
+        "lines": [
+            {"start_s": 0.0, "end_s": 0.02},
+            {"start_s": 0.37, "end_s": 0.41},
+            {"start_s": 1.21, "end_s": 1.27},
+            {"start_s": 1.895, "end_s": 1.915},
+        ],
+    }
+    assert json.loads(timings.read_text(encoding="utf-8")) == expected
+    assert timings_from_cache(script, audio_paths["cache_dir"]) == expected
+    timings.unlink()
     second = render(script, backend="fake", convert=write_marker, **audio_paths)
-    assert first == AudioResult(0.45, 2, 2)
-    assert second == AudioResult(0.45, 2, 0)
+    assert first == AudioResult(1.915, 4, 4)
+    assert second == AudioResult(1.915, 4, 0)
+    assert json.loads(timings.read_text(encoding="utf-8")) == expected
+
+
+def test_timings_from_cache_requires_line_wavs(tmp_path):
+    with pytest.raises(FileNotFoundError, match="000.wav"):
+        timings_from_cache(make_script("가"), tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("sample_rate", "truncate", "error"),
+    [(16_000, False, "expected 24 kHz mono PCM16"), (SR, True, "incomplete WAV data")],
+)
+def test_timings_from_cache_rejects_invalid_line_wavs(
+    tmp_path, sample_rate, truncate, error
+):
+    cached = tmp_path / "000.wav"
+    with wave.open(str(cached), "wb") as wav:
+        wav.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
+        wav.writeframes(bytes(10))
+    if truncate:
+        cached.write_bytes(cached.read_bytes()[:-2])
+
+    with pytest.raises(ValueError, match=error):
+        timings_from_cache(make_script("가"), tmp_path)
 
 
 def test_fake_resumes_after_progress_callback_stops_render(audio_paths):
