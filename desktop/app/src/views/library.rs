@@ -1,4 +1,4 @@
-use std::cmp::Reverse;
+use std::{cmp::Reverse, path::PathBuf};
 
 use gpui::{
     Context, Div, Entity, FontWeight, IntoElement, Render, Role, Subscription, Window, div,
@@ -27,6 +27,7 @@ use crate::{
 mod episode;
 mod markdown;
 mod review;
+mod subtitles;
 use episode::DetailTab;
 use review::{Document, Reader};
 
@@ -52,8 +53,16 @@ impl Library {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let observer = cx.observe(&state, |_, _, cx| cx.notify());
         let player = cx.global::<Handle>().0.clone();
-        let player_observer = cx.observe(&player, |view, _, cx| {
-            if view.selected.is_some() && view.reader.is_none() {
+        let mut subtitles = player.read(cx).subtitles();
+        let player_observer = cx.observe(&player, move |view, player, cx| {
+            let enabled = player.read(cx).subtitles();
+            let toggled = enabled != subtitles;
+            subtitles = enabled;
+            if view.selected.is_some()
+                && view.reader.as_ref().is_none_or(|reader| {
+                    reader.is_script() && (toggled || (enabled && reader.has_timings()))
+                })
+            {
                 cx.notify();
             }
         });
@@ -67,6 +76,17 @@ impl Library {
             _state_observer: observer,
             _player_observer: player_observer,
         }
+    }
+
+    fn item_file(&self, item: &Item, key: &str, cx: &Context<Self>) -> Option<PathBuf> {
+        let path = item.files.get(key)?.as_ref()?;
+        Some(
+            self.state
+                .read(cx)
+                .status
+                .as_ref()
+                .map_or_else(|| path.clone(), |status| status.home.join(path)),
+        )
     }
 
     fn list(&self, state: &AppState, c: &Colors, cx: &Context<Self>) -> Div {

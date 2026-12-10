@@ -1,9 +1,9 @@
 use std::{fs, io, path::PathBuf};
 
-use gpui::{Context, Div, Task, div, prelude::*, px};
+use gpui::{Context, Div, Task, Toggled, div, prelude::*, px};
 use papercast_service::cli::Item;
 
-use super::{DetailTab, Library, markdown, paper_title};
+use super::{DetailTab, Library, markdown, paper_title, subtitles::SubtitleScript};
 use crate::{
     theme::{Colors, FS_SM, SP_1, SP_2, SP_4},
     widgets::{ButtonKind, button},
@@ -28,7 +28,18 @@ pub(super) struct Reader {
     document: Document,
     path: PathBuf,
     contents: Option<io::Result<String>>,
+    subtitles: Option<SubtitleScript>,
     _task: Task<()>,
+}
+
+impl Reader {
+    pub(super) fn is_script(&self) -> bool {
+        matches!(self.document, Document::Script)
+    }
+
+    pub(super) fn has_timings(&self) -> bool {
+        self.subtitles.is_some()
+    }
 }
 
 impl Library {
@@ -38,26 +49,29 @@ impl Library {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
+        let timings = if matches!(document, Document::Script) {
+            self.state
+                .read(cx)
+                .items
+                .iter()
+                .find(|item| self.selected.as_deref() == Some(item.id.as_str()))
+                .and_then(|item| self.item_file(item, "timings", cx))
+        } else {
+            None
+        };
         let file = path.clone();
         let task = cx.spawn(async move |view, cx| {
-            let contents = cx
+            let (contents, subtitles) = cx
                 .background_executor()
                 .spawn(async move {
-                    if matches!(document, Document::Script)
-                        && file.file_name().is_some_and(|name| name == "script.json")
-                    {
-                        // The worker publishes Markdown alongside the canonical JSON script.
-                        match fs::read_to_string(file.with_extension("md")) {
-                            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                            result => return result,
-                        }
-                    }
-                    fs::read_to_string(file)
+                    let subtitles = SubtitleScript::load(&file, timings.as_deref());
+                    (read_document(document, file), subtitles)
                 })
                 .await;
             view.update(cx, |view, cx| {
                 if let Some(reader) = &mut view.reader {
                     reader.contents = Some(contents);
+                    reader.subtitles = subtitles;
                     cx.notify();
                 }
             })
@@ -67,6 +81,7 @@ impl Library {
             document,
             path,
             contents: None,
+            subtitles: None,
             _task: task,
         });
         cx.notify();
@@ -83,9 +98,31 @@ impl Library {
             Document::Review => "리뷰",
             Document::Script => "대본",
         };
-        let body = match &reader.contents {
-            None => div().text_color(c.text_2).child("불러오는 중"),
-            Some(Err(error)) => {
+        let player = self.player.read(cx);
+        let enabled = player.subtitles();
+        let subtitle_button = reader.is_script().then(|| {
+            button("script-subtitles", "자막", ButtonKind::Secondary, false, c)
+                .aria_toggled(if enabled {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .when(enabled, |button| {
+                    button.bg(c.selection).border_color(c.accent)
+                })
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.player
+                        .update(cx, |player, cx| player.toggle_subtitles(cx));
+                }))
+        });
+        let subtitles = reader
+            .subtitles
+            .as_ref()
+            .filter(|_| enabled && player.current() == Some(item.id.as_str()));
+        let body = match (&reader.contents, subtitles) {
+            (_, Some(script)) => script.render(player.snapshot().position, c),
+            (None, _) => div().text_color(c.text_2).child("불러오는 중"),
+            (Some(Err(error)), _) => {
                 let document = reader.document;
                 let path = reader.path.clone();
                 div()
@@ -113,10 +150,10 @@ impl Library {
                         })),
                     )
             }
-            Some(Ok(text)) if text.trim().is_empty() => {
+            (Some(Ok(text)), _) if text.trim().is_empty() => {
                 div().text_color(c.text_2).child("본문이 비어 있어요")
             }
-            Some(Ok(text)) => markdown::render(text, c),
+            (Some(Ok(text)), _) => markdown::render(text, c),
         };
         div()
             .max_w(px(720.))
@@ -153,8 +190,28 @@ impl Library {
                     .flex_col()
                     .gap(SP_1)
                     .child(paper_title(item))
-                    .child(div().text_size(FS_SM).text_color(c.text_2).child(label)),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(SP_2)
+                            .child(div().text_size(FS_SM).text_color(c.text_2).child(label))
+                            .children(subtitle_button),
+                    ),
             )
             .child(body.w_full().border_t_1().border_color(c.line).pt(SP_4))
     }
+}
+
+fn read_document(document: Document, file: PathBuf) -> io::Result<String> {
+    if matches!(document, Document::Script)
+        && file.file_name().is_some_and(|name| name == "script.json")
+    {
+        // The worker publishes Markdown alongside the canonical JSON script.
+        match fs::read_to_string(file.with_extension("md")) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            result => return result,
+        }
+    }
+    fs::read_to_string(file)
 }

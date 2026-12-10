@@ -17,6 +17,7 @@ _FILES = {
     "review": ("review.md",),
     "script": ("script.json", "script.md"),
     "audio": ("episode.m4a",),
+    "timings": ("timings.json",),
 }
 
 

@@ -9,7 +9,7 @@ use std::{
 use gpui::{
     Bounds, Context, Entity, FontWeight, Global, InteractiveElement, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, Pixels, Render, Role, StatefulInteractiveElement, Styled, Task,
-    Window, canvas, div, px,
+    Toggled, Window, canvas, div, prelude::FluentBuilder, px,
 };
 use papercast_audio::{Error as AudioError, Player};
 
@@ -53,6 +53,8 @@ pub struct MiniPlayer {
     title: String,
     store: PlaybackStore,
     playing: bool,
+    has_script: bool,
+    subtitles: bool,
     error: Option<String>,
     /// Alive only while playing, so a paused player runs no timer.
     ticker: Option<Task<()>>,
@@ -67,6 +69,8 @@ impl MiniPlayer {
             title: String::new(),
             store: PlaybackStore::load(store_path()),
             playing: false,
+            has_script: false,
+            subtitles: false,
             error: None,
             ticker: None,
             bar: Rc::default(),
@@ -84,6 +88,15 @@ impl MiniPlayer {
 
     pub fn title(&self) -> Option<&str> {
         self.current().map(|_| self.title.as_str())
+    }
+
+    pub fn subtitles(&self) -> bool {
+        self.subtitles
+    }
+
+    pub fn toggle_subtitles(&mut self, cx: &mut Context<Self>) {
+        self.subtitles = !self.subtitles;
+        cx.notify();
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -115,12 +128,14 @@ impl MiniPlayer {
         path: PathBuf,
         title: String,
         start: Option<Duration>,
+        has_script: bool,
         cx: &mut Context<Self>,
     ) {
         self.error = None;
         self.set_playing(false, cx);
         self.item = Some(item_id);
         self.title = title;
+        self.has_script = has_script;
         match Player::open(&path).and_then(|player| {
             player.set_speed(self.store.speed)?;
             Ok(player)
@@ -402,6 +417,20 @@ impl Render for MiniPlayer {
                     .child(format!("{speed}×"))
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_speed(cx))),
             )
+            .when(self.has_script && self.current().is_some(), |bar| {
+                bar.child(
+                    icon_button("mini-subtitles", "자막", "자막", c)
+                        .aria_toggled(if self.subtitles {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
+                        .when(self.subtitles, |button| {
+                            button.bg(c.selection).border_color(c.accent)
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_subtitles(cx))),
+                )
+            })
             .children(self.error.clone().map(|error| {
                 div()
                     .flex_none()
