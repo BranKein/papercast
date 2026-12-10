@@ -25,6 +25,21 @@ pub enum RunState {
 }
 
 impl RunState {
+    /// The outer option identifies active audio; the inner percent may not have arrived yet.
+    pub fn audio_progress(&self, item_id: &str, stage: &str) -> Option<Option<u8>> {
+        match self {
+            Self::Running {
+                item: Some(current_item),
+                stage: Some(current_stage),
+                pct,
+                ..
+            } if stage == "audio" && current_stage == stage && current_item == item_id => {
+                Some(*pct)
+            }
+            _ => None,
+        }
+    }
+
     pub fn apply(&mut self, message: &ServiceMessage) {
         match message {
             ServiceMessage::Event(line) => match &line.event {
@@ -52,7 +67,11 @@ impl RunState {
                     }
                 }
                 WorkerEvent::Stage {
-                    item, stage, pct, ..
+                    item,
+                    stage,
+                    state,
+                    pct,
+                    ..
                 } => {
                     if let Self::Running {
                         item: current,
@@ -62,8 +81,14 @@ impl RunState {
                     } = self
                     {
                         *current = Some(item.clone());
-                        *current_stage = Some(stage.clone());
-                        *progress = *pct;
+                        // A terminal audio event has no percent, but audio is no longer preparing.
+                        if stage == "audio" && state != "running" {
+                            *current_stage = None;
+                            *progress = None;
+                        } else {
+                            *current_stage = Some(stage.clone());
+                            *progress = *pct;
+                        }
                     }
                 }
                 WorkerEvent::Stopped {
@@ -130,6 +155,33 @@ mod tests {
     fn event(fields: &str) -> ServiceMessage {
         let line = format!(r#"{{"v":1,"run_id":"test","ts":"now",{fields}}}"#);
         ServiceMessage::Event(parse_line(&line).unwrap())
+    }
+
+    #[test]
+    fn audio_progress_belongs_to_the_active_audio_stage_and_item() {
+        let mut state = RunState::Idle;
+        assert_eq!(state.audio_progress("paper", "audio"), None);
+        state.apply(&event(
+            r#""event":"started","trigger":"app","mode":"tick","pid":1"#,
+        ));
+        state.apply(&event(
+            r#""event":"stage","item":"paper","stage":"review","state":"running","pct":40"#,
+        ));
+        assert_eq!(state.audio_progress("paper", "audio"), None);
+        state.apply(&event(
+            r#""event":"stage","item":"paper","stage":"audio","state":"running""#,
+        ));
+        assert_eq!(state.audio_progress("paper", "audio"), Some(None));
+        assert_eq!(state.audio_progress("other", "audio"), None);
+        assert_eq!(state.audio_progress("paper", "review"), None);
+        state.apply(&event(
+            r#""event":"stage","item":"paper","stage":"audio","state":"running","pct":40"#,
+        ));
+        assert_eq!(state.audio_progress("paper", "audio"), Some(Some(40)));
+        state.apply(&event(
+            r#""event":"stage","item":"paper","stage":"audio","state":"done""#,
+        ));
+        assert_eq!(state.audio_progress("paper", "audio"), None);
     }
 
     #[test]

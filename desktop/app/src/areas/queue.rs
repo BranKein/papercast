@@ -16,7 +16,9 @@ use crate::{
     layout::{QUEUE_EDGE_W, QUEUE_W, QueueMode},
     state::AppState,
     theme::{Colors, FS_SM, FS_XS, R_MD, SP_1, SP_2, SP_3, SP_4, SP_5, Theme},
-    widgets::{ButtonKind, StageStatus, button, order_badge, status_chip, step_dots},
+    widgets::{
+        ButtonKind, StageStatus, audio_progress_text, button, order_badge, status_chip, step_dots,
+    },
 };
 
 const SECTION_TITLES: [&str; 4] = ["지금 하는 중", "다음", "막힘·실패", "방금 끝남"];
@@ -285,6 +287,16 @@ impl QueuePanel {
                                     .child(title.clone()),
                             ),
                     )
+                    .when_some(state.run.audio_progress(&item.id, "audio"), |el, pct| {
+                        el.child(
+                            div()
+                                .flex_none()
+                                .pr(SP_2)
+                                .text_size(FS_XS)
+                                .text_color(c.text_2)
+                                .child(format!("오디오 {}", audio_progress_text(pct))),
+                        )
+                    })
                     .child(more),
             )
             .child(

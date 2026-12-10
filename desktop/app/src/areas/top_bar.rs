@@ -16,7 +16,7 @@ use crate::{
     run::RunState,
     state::{AppState, DataSource},
     theme::{Colors, FONT_UI, FS_LG, FS_SM, FS_XS, R_MD, SP_1, SP_2, SP_3, Theme},
-    widgets::{ButtonKind, StageStatus, button, status_chip},
+    widgets::{ButtonKind, StageStatus, audio_progress_text, button, status_chip},
 };
 
 /// The top bar. pc-xmi.9 owns this file: status chip, activity popover and usage go here.
@@ -81,10 +81,13 @@ impl TopBar {
                         .and_then(|paper| paper.title.as_deref())
                         .unwrap_or(id)
                 });
-                let stage = stage
-                    .as_deref()
-                    .map_or("실행", |stage| stage_name(Some(stage)));
-                let progress = pct.map_or_else(String::new, |pct| format!(" {pct}%"));
+                let stage = stage.as_deref();
+                let progress = if stage == Some("audio") {
+                    format!(" {}", audio_progress_text(*pct))
+                } else {
+                    pct.map_or_else(String::new, |pct| format!(" {pct}%"))
+                };
+                let stage = stage.map_or("실행", |stage| stage_name(Some(stage)));
                 let elapsed = started.elapsed().as_secs() / 60;
                 let time = if elapsed == 0 {
                     "1분 미만".into()
@@ -169,6 +172,10 @@ impl Render for TopBar {
             self.run_detail_open = false;
         }
         let (label, stage) = match &state.run {
+            RunState::Running { stage, pct, .. } if stage.as_deref() == Some("audio") => (
+                format!("오디오 {}", audio_progress_text(*pct)),
+                StageStatus::Running,
+            ),
             RunState::Running { stage, .. } => (
                 format!(
                     "{} 진행 중",
