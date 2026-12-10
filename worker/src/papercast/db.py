@@ -1,8 +1,21 @@
 import sqlite3
 import time
+from contextlib import closing, suppress
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+
+_LISTENING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS listening (
+    item_id TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK (state IN ('in_progress', 'finished')),
+    position_s REAL NOT NULL CHECK (position_s >= 0),
+    duration_s REAL,
+    updated_at TEXT NOT NULL,
+    device_id TEXT NOT NULL
+)
+"""
 
 _SCHEMA = f"""
 BEGIN IMMEDIATE;
@@ -33,6 +46,7 @@ CREATE TABLE IF NOT EXISTS runs (
     exit_code INTEGER,
     result_json TEXT
 );
+{_LISTENING_SCHEMA};
 PRAGMA user_version = {SCHEMA_VERSION};
 COMMIT;
 """
@@ -57,6 +71,22 @@ def _enable_wal(connection: sqlite3.Connection) -> None:
         return
 
 
+def _backup_before_migration(path: Path, version: int) -> None:
+    backup = path.with_name(f"{path.name}.v{version}.bak")
+    with suppress(OSError, sqlite3.Error):
+        if backup.exists():
+            return
+        with TemporaryDirectory(dir=path.parent) as temporary:
+            snapshot = Path(temporary) / backup.name
+            # The separate reader can back up the committed WAL while migration holds the write lock.
+            with (
+                closing(sqlite3.connect(path)) as source,
+                closing(sqlite3.connect(snapshot)) as destination,
+            ):
+                source.backup(destination)
+            snapshot.replace(backup)
+
+
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
@@ -67,15 +97,21 @@ def connect(path: Path) -> sqlite3.Connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == 0:
             connection.executescript(_SCHEMA)
-        elif version == 1:
+        elif version in (1, 2):
             with connection:
                 connection.execute("BEGIN IMMEDIATE")
                 # Another connection may have migrated while we waited for the lock.
-                if connection.execute("PRAGMA user_version").fetchone()[0] == 1:
-                    connection.execute("ALTER TABLE items ADD COLUMN authors TEXT")
-                    connection.execute("ALTER TABLE items ADD COLUMN year INTEGER")
-                    connection.execute("ALTER TABLE items ADD COLUMN venue TEXT")
-                    connection.execute("PRAGMA user_version = 2")
+                version = connection.execute("PRAGMA user_version").fetchone()[0]
+                if version in (1, 2):
+                    _backup_before_migration(path, version)
+                    if version == 1:
+                        connection.execute("ALTER TABLE items ADD COLUMN authors TEXT")
+                        connection.execute("ALTER TABLE items ADD COLUMN year INTEGER")
+                        connection.execute("ALTER TABLE items ADD COLUMN venue TEXT")
+                    connection.execute(_LISTENING_SCHEMA)
+                    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                elif version != SCHEMA_VERSION:
+                    raise ValueError(f"Unsupported database schema version: {version}")
         elif version != SCHEMA_VERSION:
             raise ValueError(f"Unsupported database schema version: {version}")
     except BaseException:

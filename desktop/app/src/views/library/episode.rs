@@ -3,7 +3,7 @@ use std::{cell::Cell, rc::Rc};
 use gpui::{Bounds, Context, Div, MouseButton, Pixels, Role, canvas, div, prelude::*, px};
 use papercast_service::{cli::Item, time::local_label};
 
-use super::{Document, Library, STAGES, item_title, section_heading};
+use super::{Document, Library, STAGES, item_title, listening_label, section_heading};
 use crate::{
     areas::mini_player::{Snapshot, format_time},
     theme::{Colors, FS_SM, R_MD, SP_1, SP_2, SP_3, SP_4},
@@ -78,7 +78,7 @@ impl Library {
         let controls = if player.current() == Some(item.id.as_str()) {
             self.playback_controls(&player.snapshot(), c, cx)
         } else {
-            let resume = player.resume_point(&item.id);
+            let resume = player.resume_point(item, cx);
             let has_script = tab_available(item, DetailTab::Script);
             let mut starts = vec![("episode-play", "재생".to_owned(), ButtonKind::Primary, None)];
             if let Some(position) = resume {
@@ -120,6 +120,10 @@ impl Library {
                 }))
         };
         section
+            .children(
+                listening_label(item)
+                    .map(|label| div().text_size(FS_SM).text_color(c.text_2).child(label)),
+            )
             .child(controls)
             .children(player.error_for(&item.id).map(|error| {
                 div()

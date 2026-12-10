@@ -407,6 +407,55 @@ class Edit:
         return _item_output(args, root, row)
 
 
+class Progress:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "progress", help="Save or reset listening progress", allow_abbrev=False
+        )
+        parser.add_argument("id")
+        action = parser.add_mutually_exclusive_group(required=True)
+        action.add_argument("--position", type=float, metavar="SECONDS")
+        action.add_argument("--reset", action="store_true")
+        parser.add_argument("--duration", type=float, metavar="SECONDS")
+        parser.add_argument("--state", choices=queue.LISTENING_STATES)
+        parser.add_argument("--updated-at", metavar="ISO")
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        if args.reset and any(
+            value is not None for value in (args.duration, args.state, args.updated_at)
+        ):
+            raise UsageError(
+                "--reset cannot be combined with --duration, --state, or --updated-at"
+            )
+        root = paths.home(args.home)
+        with closing(db.connect(paths.db_path(root))) as connection:
+            if args.reset:
+                applied = queue.clear_listening(connection, args.id)
+            else:
+                try:
+                    progress = queue.set_listening(
+                        connection,
+                        root,
+                        args.id,
+                        position_s=args.position,
+                        state=args.state or "in_progress",
+                        duration_s=args.duration,
+                        updated_at=args.updated_at,
+                    )
+                except ValueError as error:
+                    raise UsageError(str(error)) from error
+                applied = progress["applied"]
+            item = queue.item_json(root, queue.get_row(connection, args.id))
+        return ok(
+            {"item": item, "applied": applied},
+            json_output=args.json,
+            summary=_item_summary(item),
+        )
+
+
 class Import:
     @staticmethod
     def register(subparsers):
@@ -475,7 +524,7 @@ class Metadata:
                 rows = [queue.get_row(connection, args.id)]
             else:
                 rows = connection.execute(
-                    "SELECT * FROM items WHERE authors IS NULL AND year IS NULL"
+                    queue._ITEM_SELECT + " WHERE authors IS NULL AND year IS NULL"
                     " AND venue IS NULL AND source_kind IN ('arxiv', 'doi')"
                     " ORDER BY position"
                 ).fetchall()
@@ -1061,6 +1110,7 @@ COMMANDS = [
     Move,
     Target,
     Edit,
+    Progress,
     Metadata,
     TtsSample,
     Retry,

@@ -3,6 +3,7 @@ import shutil
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from sqlite3 import Connection, Row
 from tempfile import TemporaryDirectory
@@ -15,6 +16,12 @@ TARGETS = STAGES[1:]
 STATUSES = ("queued", "in_progress", "ready", "blocked", "failed")
 BLOCKED_STATES = ("waiting_quota", "needs_pdf")
 RETRY_STATES = ("failed", *BLOCKED_STATES)
+LISTENING_STATES = ("in_progress", "finished")
+_ITEM_SELECT = """
+SELECT items.*, listening.state AS listening_state, listening.position_s,
+       listening.duration_s, listening.updated_at AS listening_updated_at
+FROM items LEFT JOIN listening ON listening.item_id = items.id
+"""
 _FILES = {
     "pdf": ("paper.pdf",),
     "review": ("review.md",),
@@ -62,7 +69,9 @@ def status_counts(connection: Connection) -> dict[str, int]:
 
 
 def get_row(connection: Connection, item_id: str) -> Row:
-    row = connection.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+    row = connection.execute(
+        _ITEM_SELECT + " WHERE items.id = ?", (item_id,)
+    ).fetchone()
     if row is None:
         raise ItemNotFound(item_id)
     return row
@@ -81,6 +90,14 @@ def item_json(root: Path, row: Row) -> dict:
             None,
         )
     stages = _stages(row)
+    listening = None
+    if row["listening_state"] is not None:
+        listening = {
+            "state": row["listening_state"],
+            "position_s": row["position_s"],
+            "duration_s": row["duration_s"],
+            "updated_at": row["listening_updated_at"],
+        }
     return {
         "id": row["id"],
         "title": row["title"],
@@ -95,6 +112,7 @@ def item_json(root: Path, row: Row) -> dict:
         "tier": row["tier"],
         "note": row["note"],
         "files": files,
+        "listening": listening,
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -110,7 +128,7 @@ def list_items(
 ) -> tuple[list[dict], int]:
     rows = [
         row
-        for row in connection.execute("SELECT * FROM items ORDER BY tier, position, id")
+        for row in connection.execute(_ITEM_SELECT + " ORDER BY tier, position, id")
         if (target is None or row["target"] == target)
         and (status is None or item_status(row["target"], _stages(row)) == status)
     ]
@@ -429,6 +447,71 @@ def edit(
             },
         )
         return get_row(connection, item_id)
+
+
+def set_listening(
+    connection: Connection,
+    home: Path,
+    item_id: str,
+    *,
+    position_s: float,
+    state: str,
+    duration_s: float | None = None,
+    updated_at: str | None = None,
+) -> dict:
+    if state not in LISTENING_STATES:
+        raise ValueError("State must be in_progress or finished")
+    if not isfinite(position_s) or position_s < 0:
+        raise ValueError("Position must be a finite nonnegative number of seconds")
+    if duration_s is not None:
+        if not isfinite(duration_s) or duration_s <= 0:
+            raise ValueError("Duration must be a finite positive number of seconds")
+        position_s = min(position_s, duration_s)
+
+    try:
+        timestamp = datetime.fromisoformat(_now() if updated_at is None else updated_at)
+        if timestamp.tzinfo is None:
+            raise ValueError("Missing timezone")
+        updated_at = timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    except (ValueError, OverflowError) as error:
+        raise ValueError(
+            "Updated at must be an ISO 8601 timestamp with a timezone"
+        ) from error
+
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        get_row(connection, item_id)
+        stored = connection.execute(
+            "SELECT * FROM listening WHERE item_id = ?", (item_id,)
+        ).fetchone()
+        if (
+            stored is not None
+            and datetime.fromisoformat(stored["updated_at"]) > timestamp
+        ):
+            return {**stored, "applied": False}
+
+        row = connection.execute(
+            """
+            INSERT INTO listening (item_id, state, position_s, duration_s, updated_at, device_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(item_id) DO UPDATE SET state = excluded.state,
+                position_s = excluded.position_s, duration_s = excluded.duration_s,
+                updated_at = excluded.updated_at, device_id = excluded.device_id
+            RETURNING *
+            """,
+            (item_id, state, position_s, duration_s, updated_at, paths.device_id(home)),
+        ).fetchone()
+        return {**row, "applied": True}
+
+
+def clear_listening(connection: Connection, item_id: str) -> bool:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        get_row(connection, item_id)
+        deleted = connection.execute(
+            "DELETE FROM listening WHERE item_id = ?", (item_id,)
+        )
+        return deleted.rowcount == 1
 
 
 def set_metadata(

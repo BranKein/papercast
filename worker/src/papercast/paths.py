@@ -1,5 +1,7 @@
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 DEFAULT_HOME = "~/Library/Application Support/Papercast"
 
@@ -12,6 +14,22 @@ def home(arg: str | Path | None = None) -> Path:
 
 def db_path(root: Path) -> Path:
     return root / "papercast.db"
+
+
+def device_id(root: Path) -> str:
+    path = root / "device_id"
+    try:
+        return path.read_text(encoding="ascii")
+    except FileNotFoundError:
+        with TemporaryDirectory(dir=root) as temporary:
+            candidate = Path(temporary) / path.name
+            value = uuid4().hex
+            candidate.write_text(value, encoding="ascii")
+            try:
+                path.hardlink_to(candidate)
+            except FileExistsError:
+                return path.read_text(encoding="ascii")
+            return value
 
 
 def lock_path(root: Path) -> Path:
