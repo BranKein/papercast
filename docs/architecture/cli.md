@@ -77,6 +77,9 @@
 {
   "id": "arxiv-2611.01234",
   "title": "Attention Sinks in …",
+  "authors": [],
+  "year": null,
+  "venue": null,
   "source": {"kind": "arxiv", "ref": "2611.01234"},
   "target": "audio",
   "status": "in_progress",
@@ -95,6 +98,7 @@
 }
 ```
 
+- 저자(`authors`)를 모르면 `[]`, 연도(`year`)와 학회·저널(`venue`)을 모르면 `null`로 표시해요. 값을 추측해서 채우지 않아요.
 - `target`: `review` | `script` | `audio` ([worker-pipeline](worker-pipeline.md) 3.1). `files`의 경로는 `<home>` 기준 상대 경로, 아직 없으면 `null`.
 - `stages.<단계>.state`: `pending` | `running` | `done` | `waiting_quota` | `needs_pdf`(fetch만) | `failed` | `skipped`. `failed`·`waiting_quota`에는 `error`(짧은 글)·`resets_at`(있으면)이 붙어요.
 - `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `blocked`(`needs_pdf`·`waiting_quota`) | `failed`.
@@ -163,6 +167,14 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 | `target <id> review\|script\|audio` | 목표 단계 바꿈. 올리면 남은 단계만 다시 대기, 내려도 이미 만든 결과는 그대로 | `{"item": Item}` |
 | `retry <id> [--stage S]` | `failed`·`waiting_quota`·`needs_pdf` 단계를 `pending`으로(시도 횟수 0). `--stage` 없으면 막힌 첫 단계 | `{"item": Item}` |
 | `remove <id> [--delete-files]` | 큐에서 뺌. 실행 중이면 거절(종료 코드 4). 파일은 기본 보존 | `{"removed": "<id>", "files_deleted": bool}` |
+
+#### `edit`
+
+```sh
+papercast-cli edit <id> [--title T] [--authors "A; B; C"] [--year 2024] [--venue "ICML"] [--json]
+```
+
+옵션을 하나 이상 지정하면 해당 필드만 바꾸고 `{"item": Item}`을 돌려줘요. 저자 이름은 세미콜론으로 나누고 양쪽 공백과 빈 이름을 제거해요. `--authors ""`와 `--venue ""`로 각각 저자 목록과 학회·저널을 지울 수 있어요. 연도는 1000부터 2999까지의 정수만 허용하고, 제목이 비어 있거나 공백뿐이면 사용 오류(종료 코드 2)를 반환해요. 항목이 없으면 종료 코드 3을 반환해요.
 
 ### 4.5 `status`
 

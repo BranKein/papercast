@@ -41,6 +41,52 @@ def test_refuse_unknown_schema_version(tmp_path):
         connect(path)
 
 
+@pytest.mark.parametrize("workers", [1, 8])
+def test_migrate_schema_version_one(tmp_path, workers):
+    path = tmp_path / "legacy.db"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.executescript("""
+            CREATE TABLE items (
+                id TEXT PRIMARY KEY NOT NULL,
+                title TEXT,
+                source_kind TEXT NOT NULL,
+                source_ref TEXT NOT NULL,
+                target TEXT NOT NULL,
+                tier INTEGER NOT NULL,
+                position REAL NOT NULL,
+                note TEXT,
+                stages TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            INSERT INTO items VALUES (
+                'arxiv-2611.00001', 'Existing title', 'arxiv', '2611.00001',
+                'review', 1, 1.0, NULL, '{}', 0, NULL, 'created', 'updated'
+            );
+            PRAGMA user_version = 1;
+        """)
+
+    barrier = Barrier(workers)
+
+    def migrate():
+        barrier.wait(timeout=5)
+        with closing(connect(path)) as connection:
+            assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+            row = connection.execute(
+                "SELECT title, authors, year, venue, updated_at FROM items"
+            ).fetchone()
+            assert tuple(row) == ("Existing title", None, None, None, "updated")
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        connections = [pool.submit(migrate) for _ in range(workers)]
+        for result in connections:
+            result.result()
+    with closing(connect(path)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
 def test_concurrent_first_connections(home):
     path = db_path(home)
     barrier = Barrier(8)

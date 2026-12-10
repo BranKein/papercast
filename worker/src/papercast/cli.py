@@ -362,6 +362,44 @@ class Target:
         return _item_output(args, root, row)
 
 
+class Edit:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "edit", help="Edit paper metadata", allow_abbrev=False
+        )
+        parser.add_argument("id")
+        parser.add_argument("--title")
+        parser.add_argument("--authors", help="Semicolon-separated author names")
+        parser.add_argument("--year", type=int)
+        parser.add_argument("--venue")
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        if all(
+            value is None for value in (args.title, args.authors, args.year, args.venue)
+        ):
+            raise UsageError(
+                "Provide at least one of --title, --authors, --year, or --venue"
+            )
+        authors = args.authors.split(";") if args.authors is not None else None
+        root = paths.home(args.home)
+        with closing(db.connect(paths.db_path(root))) as connection:
+            try:
+                row = queue.edit(
+                    connection,
+                    args.id,
+                    title=args.title,
+                    authors=authors,
+                    year=args.year,
+                    venue=args.venue,
+                )
+            except ValueError as error:
+                raise UsageError(str(error)) from error
+        return _item_output(args, root, row)
+
+
 class Retry:
     @staticmethod
     def register(subparsers):
@@ -847,6 +885,7 @@ COMMANDS = [
     Show,
     Move,
     Target,
+    Edit,
     Retry,
     Remove,
     Timings,

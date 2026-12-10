@@ -161,6 +161,41 @@ def test_target_keeps_completed_stages_and_requeues_newly_required_stage(home, i
     }
 
 
+def test_edit_returns_updated_item(invoke):
+    item = invoke("add", "2611.00001")["items"][0]
+    edited = invoke(
+        "edit",
+        item["id"],
+        "--title",
+        "New title",
+        "--authors",
+        "Ada; ; Bora",
+        "--year",
+        "2024",
+        "--venue",
+        "ICML",
+    )["item"]
+    assert edited == {
+        **item,
+        "title": "New title",
+        "authors": ["Ada", "Bora"],
+        "year": 2024,
+        "venue": "ICML",
+        "updated_at": edited["updated_at"],
+    }
+    assert invoke("show", item["id"])["item"] == edited
+    cleared = invoke("edit", item["id"], "--authors", "", "--venue", "")["item"]
+    assert (cleared["authors"], cleared["venue"]) == ([], None)
+
+
+@pytest.mark.parametrize(
+    "options", [(), ("--title", " "), ("--year", "3000"), ("--year", "unknown")]
+)
+def test_edit_rejects_invalid_options(invoke, options):
+    item_id = invoke("add", "2611.00001")["items"][0]["id"]
+    assert invoke("edit", item_id, *options, exit_code=2)["error"]["code"] == "usage"
+
+
 def test_retry_targets_named_or_first_blocked_stage(home, invoke):
     item_id = invoke("add", "2611.00001", "--target", "audio")["items"][0]["id"]
     write_stages(
@@ -238,6 +273,7 @@ def test_timings_reports_counts_and_uses_worker_lock(home, invoke, rendered_epis
         ("move", "missing", "--top"),
         ("move", "arxiv-2611.00001", "--after", "missing"),
         ("target", "missing", "review"),
+        ("edit", "missing", "--year", "2024"),
         ("retry", "missing"),
         ("remove", "missing"),
     ],
