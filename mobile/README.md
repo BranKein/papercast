@@ -1,6 +1,6 @@
 # Papercast iPhone 앱
 
-Flutter 3.47.7과 Dart 3.13.5로 만든 듣기 전용 v0의 뼈대예요. 첫 실행은 로그인 화면으로 시작해요.
+Flutter 3.47.7과 Dart 3.13.5로 만든 듣기 전용 v0 앱이에요. 저장된 세션이 있으면 앱을 열 때 에피소드로 바로 이동해요.
 
 ## 실행과 확인
 
@@ -13,7 +13,7 @@ flutter test
 flutter build ios --simulator --debug --no-codesign
 ```
 
-현재는 로그인, 에피소드, 재생 화면의 제목만 표시해요. 목업 데이터는 T2에서 추가해요.
+`PAPERCAST_MOCK=true`에서는 Google 설정 없이 테스트 계정으로 로그인할 수 있어요. 목업 세션은 앱 프로세스가 종료되면 지워져요.
 
 ## 구조
 
@@ -26,5 +26,18 @@ flutter build ios --simulator --debug --no-codesign
 
 - iPhone에 설치할 때 Xcode에서 `ios/Runner.xcworkspace`를 열고 Runner의 서명 팀을 선택해요.
 - Runner의 기본 번들 ID `com.papercast.papercast`를 확인해요. 변경하면 Google OAuth에도 동일한 번들 ID를 등록해요.
-- Google에서 해당 번들 ID의 iOS OAuth 클라이언트를 만든 뒤 `--dart-define=PAPERCAST_GOOGLE_IOS_CLIENT_ID=<iOS 클라이언트 ID>`를 넘겨요. [Info.plist](ios/Runner/Info.plist)의 `CFBundleURLTypes` → `CFBundleURLSchemes`에도 발급받은 reversed-client-id를 등록해요.
-- 백엔드 연결에 사용할 HTTPS 주소를 `--dart-define=PAPERCAST_API_BASE_URL=<API 주소>`로 넘겨요.
+- Google에서 해당 번들 ID의 iOS OAuth 클라이언트를 만들어요. 백엔드의 Google 허용 대상에 같은 클라이언트 ID를 등록하고, 로그인할 계정을 초대해요.
+- `ios/Flutter/Secrets.xcconfig`를 만들고 아래 두 값을 Google에서 발급받은 값으로 채워요. Git은 이 파일을 무시해요.
+
+  ```xcconfig
+  PAPERCAST_GOOGLE_IOS_CLIENT_ID = <CLIENT_ID>
+  PAPERCAST_GOOGLE_REVERSED_CLIENT_ID = <REVERSED_CLIENT_ID>
+  ```
+
+- 실제 계정으로 로그인할 빌드에는 같은 iOS 클라이언트 ID와 백엔드의 HTTPS 주소를 넘겨요.
+
+  ```sh
+  flutter run \
+    --dart-define=PAPERCAST_GOOGLE_IOS_CLIENT_ID='<CLIENT_ID>' \
+    --dart-define=PAPERCAST_API_BASE_URL='<HTTPS_API_URL>'
+  ```

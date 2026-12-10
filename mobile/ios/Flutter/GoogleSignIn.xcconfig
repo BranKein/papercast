@@ -1,0 +1,3 @@
+PAPERCAST_GOOGLE_IOS_CLIENT_ID =
+PAPERCAST_GOOGLE_REVERSED_CLIENT_ID = papercast-google-unconfigured
+#include? "Secrets.xcconfig"
