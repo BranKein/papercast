@@ -29,6 +29,11 @@ define_class!(
             (self.ivars().0)(Command::OpenWindow);
         }
 
+        #[unsafe(method(toggleAutoRun:))]
+        fn toggle_auto_run(&self, _sender: Option<&AnyObject>) {
+            (self.ivars().0)(Command::ToggleAutoRun);
+        }
+
         #[unsafe(method(stopRun:))]
         fn stop_run(&self, _sender: Option<&AnyObject>) {
             (self.ivars().0)(Command::Stop);
@@ -70,6 +75,9 @@ impl StatusItem {
         }
         menu.addItem(&NSMenuItem::separatorItem(self.mtm));
         menu.addItem(&self.entry("창 열기", Some(sel!(openWindow:))));
+        if let Some(title) = model.auto_run_action() {
+            menu.addItem(&self.entry(title, Some(sel!(toggleAutoRun:))));
+        }
         if model.can_stop {
             menu.addItem(&self.entry("중지", Some(sel!(stopRun:))));
         }
