@@ -59,11 +59,13 @@ impl RunState {
                         ..
                     } = self
                     {
-                        *current = Some(item.clone());
-                        if state == "started" {
-                            *stage = None;
-                            *pct = None;
+                        match state.as_str() {
+                            "started" => *current = Some(item.clone()),
+                            "finished" if current.as_deref() == Some(item) => *current = None,
+                            _ => return,
                         }
+                        *stage = None;
+                        *pct = None;
                     }
                 }
                 WorkerEvent::Stage {
@@ -81,14 +83,8 @@ impl RunState {
                     } = self
                     {
                         *current = Some(item.clone());
-                        // A terminal audio event has no percent, but audio is no longer preparing.
-                        if stage == "audio" && state != "running" {
-                            *current_stage = None;
-                            *progress = None;
-                        } else {
-                            *current_stage = Some(stage.clone());
-                            *progress = *pct;
-                        }
+                        *current_stage = (state == "running").then(|| stage.clone());
+                        *progress = current_stage.as_ref().and(*pct);
                     }
                 }
                 WorkerEvent::Stopped {

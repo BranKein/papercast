@@ -223,7 +223,7 @@ fn service_ignores_overlapping_requests_and_runs_manually_while_paused() {
     assert_started(&rx, "tick");
     service.pause();
     service.run_now();
-    service.run_item("paper".into(), "review".into());
+    service.run_item("paper".into(), Some("review".into()));
     service.stop_current();
     assert_stopped(&rx);
     assert!(matches!(
@@ -231,7 +231,7 @@ fn service_ignores_overlapping_requests_and_runs_manually_while_paused() {
         Err(mpsc::RecvTimeoutError::Timeout)
     ));
 
-    service.run_item("paper".into(), "review".into());
+    service.run_item("paper".into(), Some("review".into()));
     assert_started(&rx, "run");
     service.shutdown();
     assert_stopped(&rx);
@@ -341,7 +341,7 @@ fn command_args_keep_home_global_and_leave_scheduling_to_the_service() {
     config.home = Some("some home".into());
     let job = Job::RunItem {
         item: "paper".into(),
-        until: "review".into(),
+        until: Some("review".into()),
     };
     assert_eq!(
         command_args(&config, &job),

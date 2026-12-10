@@ -123,24 +123,84 @@ fn choose_cli(
     }
 }
 
-/// The worker calls any partly done item `in_progress` (cli.md), and a stopped run leaves its
-/// stage `running`. Show an item as running only while a run is really on it.
-fn settle(items: &mut [Item], worker_alive: bool, ours: Option<&str>) {
-    for item in items {
-        // When the app knows which item its run is on, any other `running` is a leftover.
-        let live = match ours {
-            Some(id) => id == item.id,
-            None => worker_alive && item.stages.values().any(|stage| stage.state == "running"),
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemDisplay<'a> {
+    Running { stage: &'a str, last: bool },
+    Queued,
+    Blocked,
+    Failed,
+    Finished,
+}
+
+pub(crate) fn item_display<'a>(
+    item: &'a Item,
+    run: &'a RunState,
+    external_run: bool,
+) -> ItemDisplay<'a> {
+    const STAGES: [&str; 4] = ["fetch", "review", "script", "audio"];
+    let target = match item.target {
+        Target::Review => 1,
+        Target::Script => 2,
+        Target::Audio => 3,
+    };
+    let active_stage = match run {
+        RunState::Running {
+            item: current,
+            stage,
+            ..
+        } => stage.as_deref().filter(|key| {
+            current.as_deref() == Some(&item.id)
+                && item
+                    .stages
+                    .get(*key)
+                    .is_none_or(|stage| stage.state != "done")
+        }),
+        _ if external_run => STAGES.into_iter().find(|key| {
+            item.stages
+                .get(*key)
+                .is_some_and(|stage| stage.state == "running")
+        }),
+        _ => None,
+    };
+    if let Some(stage) = active_stage {
+        return ItemDisplay::Running {
+            stage,
+            last: STAGES[target..].contains(&stage),
         };
-        if !live {
-            for stage in item.stages.values_mut() {
-                if stage.state == "running" {
-                    stage.state = "pending".into();
-                }
+    }
+    if item
+        .stages
+        .get(STAGES[target])
+        .is_some_and(|stage| stage.state == "done")
+    {
+        return ItemDisplay::Finished;
+    }
+    match item.status.as_str() {
+        "ready" | "done" => ItemDisplay::Finished,
+        "blocked" => ItemDisplay::Blocked,
+        "failed" => ItemDisplay::Failed,
+        _ => ItemDisplay::Queued,
+    }
+}
+
+/// A stopped worker can leave a stage marked `running` in the database.
+fn settle(items: &mut [Item], run: &RunState, external_run: bool) {
+    for item in items {
+        let running = matches!(
+            item_display(item, run, external_run),
+            ItemDisplay::Running { .. }
+        );
+        if !running {
+            for stage in item
+                .stages
+                .values_mut()
+                .filter(|stage| stage.state == "running")
+            {
+                stage.state = "pending".into();
             }
         }
         if matches!(item.status.as_str(), "queued" | "in_progress") {
-            item.status = if live { "in_progress" } else { "queued" }.into();
+            item.status = if running { "in_progress" } else { "queued" }.into();
         }
     }
 }
@@ -480,17 +540,39 @@ impl AppState {
         self.service.is_some() && self.run_requested
     }
 
+    pub fn external_run(&self, status: &Status) -> bool {
+        status.running.as_ref().is_some_and(|running| {
+            self.events
+                .back()
+                .is_none_or(|line| line.run_id != running.run_id)
+        })
+    }
+
+    pub fn item_display<'a>(&'a self, item: &'a Item) -> ItemDisplay<'a> {
+        item_display(
+            item,
+            &self.run,
+            self.status
+                .as_ref()
+                .is_some_and(|status| self.external_run(status)),
+        )
+    }
+
+    pub fn active_stage(&self) -> Option<(&Item, &str, bool)> {
+        self.items
+            .iter()
+            .find_map(|item| match self.item_display(item) {
+                ItemDisplay::Running { stage, last } => Some((item, stage, last)),
+                _ => None,
+            })
+    }
+
     pub fn run_now(&mut self, cx: &mut Context<Self>) {
         self.request_run(Service::run_now, cx);
     }
 
-    pub fn run_item(&mut self, item: String, until: Target, cx: &mut Context<Self>) {
-        let until = match until {
-            Target::Review => "review",
-            Target::Script => "script",
-            Target::Audio => "audio",
-        };
-        self.request_run(move |service| service.run_item(item, until.into()), cx);
+    pub fn run_item(&mut self, item: String, cx: &mut Context<Self>) {
+        self.request_run(move |service| service.run_item(item, None), cx);
     }
 
     fn request_run(&mut self, send: impl FnOnce(&Service), cx: &mut Context<Self>) {
@@ -524,6 +606,7 @@ impl AppState {
                     line.event,
                     WorkerEvent::Item { .. }
                         | WorkerEvent::Stage { .. }
+                        | WorkerEvent::Stopped { .. }
                         | WorkerEvent::Finished { .. }
                 );
                 self.push_event(line);
@@ -627,11 +710,7 @@ impl AppState {
                         engine.remaining = self.usage.get(name).cloned();
                     }
                 }
-                let ours = match &self.run {
-                    RunState::Running { item, .. } => item.as_deref(),
-                    _ => None,
-                };
-                settle(&mut items, status.running.is_some(), ours);
+                settle(&mut items, &self.run, self.external_run(&status));
                 if self.source == DataSource::Real {
                     for notice in notify::notices(&self.items, &items) {
                         notify::send(&notice);
@@ -761,24 +840,106 @@ mod tests {
 
     #[test]
     fn only_a_live_run_makes_an_item_in_progress() {
-        let view = |worker_alive, ours: Option<&str>| {
+        let view = |external_run, run: &RunState| {
             let mut items = sample_cli().items;
-            let id = items[0].id.clone();
             assert_eq!(items[0].status, "in_progress");
-            settle(&mut items, worker_alive, ours.map(|_| id.as_str()));
+            settle(&mut items, run, external_run);
             let running = items[0]
                 .stages
                 .values()
                 .any(|stage| stage.state == "running");
             (items[0].status.clone(), running)
         };
-        assert_eq!(view(false, None), ("queued".into(), false));
-        assert_eq!(view(true, None), ("in_progress".into(), true));
-        assert_eq!(view(false, Some("ours")), ("in_progress".into(), true));
+        assert_eq!(view(false, &RunState::Idle), ("queued".into(), false));
+        assert_eq!(view(true, &RunState::Idle), ("in_progress".into(), true));
 
-        let mut items = sample_cli().items;
-        settle(&mut items, true, Some("another item"));
-        assert_eq!(items[0].status, "queued");
+        let running = |item| RunState::Running {
+            started: std::time::Instant::now(),
+            item: Some(item),
+            stage: Some("review".into()),
+            pct: None,
+        };
+        assert_eq!(
+            view(false, &running(sample_cli().items.remove(0).id)),
+            ("in_progress".into(), true)
+        );
+        assert_eq!(
+            view(true, &running("another item".into())),
+            ("queued".into(), false)
+        );
+    }
+
+    #[test]
+    fn lowered_target_keeps_the_active_stage_visible_until_it_ends() {
+        use papercast_service::{event::parse_line, worker::RunOutcome};
+
+        let mut cli = sample_cli();
+        let id = cli.items[0].id.clone();
+        let mut state = state();
+        let send = |state: &mut AppState, fields: &str| {
+            let line =
+                format!(r#"{{"v":1,"ts":"now","run_id":"sample-run","item":"{id}",{fields}}}"#);
+            state.apply_run_message(ServiceMessage::Event(parse_line(&line).unwrap()))
+        };
+
+        send(
+            &mut state,
+            r#""event":"started","trigger":"app","mode":"tick","pid":1"#,
+        );
+        assert!(send(
+            &mut state,
+            r#""event":"stage","stage":"review","state":"running""#
+        ));
+        state.apply_snapshot(snapshot(&mut cli));
+        assert_eq!(
+            state.active_stage().map(|(_, stage, last)| (stage, last)),
+            Some(("review", false))
+        );
+
+        cli.set_target(&id, Target::Review).unwrap();
+        state.apply_snapshot(snapshot(&mut cli));
+        assert_eq!(
+            state.active_stage().map(|(_, stage, last)| (stage, last)),
+            Some(("review", true))
+        );
+
+        cli.items[0].stages.get_mut("review").unwrap().state = "done".into();
+        cli.items[0].stages.get_mut("script").unwrap().state = "running".into();
+        let item = cli.set_target(&id, Target::Review).unwrap();
+        assert_eq!(item.status, "ready");
+        state.apply_snapshot(snapshot(&mut cli));
+        assert_eq!(state.item_display(&state.items[0]), ItemDisplay::Finished);
+        assert!(state.active_stage().is_none());
+        send(
+            &mut state,
+            r#""event":"stage","stage":"script","state":"running""#,
+        );
+        state.apply_snapshot(snapshot(&mut cli));
+        assert_eq!(
+            state.item_display(&state.items[0]),
+            ItemDisplay::Running {
+                stage: "script",
+                last: true
+            }
+        );
+
+        assert!(send(
+            &mut state,
+            r#""event":"stage","stage":"script","state":"done""#
+        ));
+        assert_eq!(state.item_display(&state.items[0]), ItemDisplay::Finished);
+        assert!(state.active_stage().is_none());
+        assert!(send(
+            &mut state,
+            r#""event":"item","state":"finished","status":"ready""#
+        ));
+        assert!(
+            state.apply_run_message(ServiceMessage::RunFinished(RunOutcome {
+                exit_code: Some(0),
+                ..RunOutcome::default()
+            }))
+        );
+        assert!(state.active_stage().is_none());
     }
     use std::{fs, os::unix::fs::PermissionsExt};
 
@@ -820,11 +981,11 @@ mod tests {
                 "tick --trigger app --events jsonl")
                     printf '{"v":1,"ts":"finish","run_id":"test","event":"finished","exit_code":0,"summary":{}}\n'
                     ;;
-                "run --item paper --until review --trigger app --events jsonl")
+                "run --item paper --trigger app --events jsonl")
                     printf 'fake worker failure\n' >&2
                     exit 1
                     ;;
-                "run --item wait --until review --trigger app --events jsonl")
+                "run --item wait --trigger app --events jsonl")
                     exec /bin/sleep 30
                     ;;
                 *) exit 99 ;;
@@ -851,7 +1012,7 @@ mod tests {
             if tick {
                 service.run_now();
             } else {
-                service.run_item("paper".into(), "review".into());
+                service.run_item("paper".into(), None);
             }
             state.run_requested = true;
             assert!(!state.can_run());
@@ -887,7 +1048,7 @@ mod tests {
         assert_eq!(state.run_notice, Some("이미 다른 실행이 돌고 있어요"));
         assert!(state.can_run());
         let start_waiting_worker = |service: &Service| {
-            service.run_item("wait".into(), "review".into());
+            service.run_item("wait".into(), None);
             let message = rx.recv_timeout(Duration::from_secs(3)).unwrap();
             match message {
                 ServiceMessage::Event(EventLine {

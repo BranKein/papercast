@@ -15,7 +15,7 @@ use crate::{
         mini_player::{Handle, MiniPlayer},
     },
     run::RunState,
-    state::AppState,
+    state::{AppState, ItemDisplay},
     theme::{
         Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, R_MD, SP_1, SP_2, SP_3, SP_4, SP_5, Theme,
     },
@@ -364,12 +364,12 @@ impl Library {
                             .flex()
                             .gap(SP_3)
                             .children(STAGES.into_iter().map(|(key, label)| {
-                                let step = timeline_step(key, label, item, &state.run, c);
-                                if next_stage(item) != Some(key) {
+                                let display = state.item_display(item);
+                                let step = timeline_step(key, label, item, display, &state.run, c);
+                                if next_stage(item, display) != Some(key) {
                                     return step;
                                 }
                                 let id = item.id.clone();
-                                let until = item.target;
                                 step.child(
                                     button(
                                         "run-item",
@@ -381,7 +381,7 @@ impl Library {
                                     .on_click(cx.listener(
                                         move |view, _, _, cx| {
                                             view.state.update(cx, |state, cx| {
-                                                state.run_item(id.clone(), until, cx)
+                                                state.run_item(id.clone(), cx)
                                             });
                                         },
                                     )),
@@ -401,7 +401,10 @@ impl Library {
                     .flex_wrap()
                     .gap(SP_2)
                     .when(
-                        matches!(item.status.as_str(), "failed" | "blocked"),
+                        matches!(
+                            state.item_display(item),
+                            ItemDisplay::Failed | ItemDisplay::Blocked
+                        ),
                         |actions| {
                             actions.child(
                                 button(
@@ -598,13 +601,22 @@ impl Render for Library {
     }
 }
 
-fn timeline_step(key: &str, label: &'static str, item: &Item, run: &RunState, c: &Colors) -> Div {
+fn timeline_step(
+    key: &str,
+    label: &'static str,
+    item: &Item,
+    display: ItemDisplay<'_>,
+    run: &RunState,
+    c: &Colors,
+) -> Div {
     let stage = item.stages.get(key);
     let progress = run.audio_progress(&item.id, key);
-    let status = if progress.is_some() {
-        StageStatus::Running
-    } else {
-        item_stage_status(key, stage, item.target)
+    let (status, marker) = match display {
+        ItemDisplay::Running { stage, last } if stage == key => (StageStatus::Running, last),
+        _ => {
+            let stored = stage.filter(|stage| stage.state != "running");
+            (item_stage_status(key, stored, item.target), false)
+        }
     };
     let metadata = stage_metadata(stage);
     div()
@@ -625,7 +637,8 @@ fn timeline_step(key: &str, label: &'static str, item: &Item, run: &RunState, c:
                 .gap(SP_2)
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
                 .child(stage_dot(status, c))
-                .child(status.label()),
+                .child(status.label())
+                .when(marker, |el| el.child("(마지막 단계)")),
         )
         .when_some(progress, |el, pct| {
             el.child(
@@ -668,8 +681,8 @@ fn timeline_step(key: &str, label: &'static str, item: &Item, run: &RunState, c:
 }
 
 /// The stage "지금 실행" would start next; only waiting items have one.
-fn next_stage(item: &Item) -> Option<&'static str> {
-    if item.status != "queued" {
+fn next_stage(item: &Item, display: ItemDisplay<'_>) -> Option<&'static str> {
+    if display != ItemDisplay::Queued {
         return None;
     }
     STAGES
@@ -899,9 +912,8 @@ mod tests {
         for (key, state) in [("fetch", "done"), ("review", "done"), ("script", "pending")] {
             item.stages.get_mut(key).unwrap().state = state.into();
         }
-        assert_eq!(next_stage(&item), Some("script"));
-        item.status = "in_progress".into();
-        assert_eq!(next_stage(&item), None);
+        assert_eq!(next_stage(&item, ItemDisplay::Queued), Some("script"));
+        assert_eq!(next_stage(&item, ItemDisplay::Finished), None);
     }
 
     #[test]

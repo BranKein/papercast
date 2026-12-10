@@ -76,27 +76,18 @@ impl TopBar {
             controls = controls.child(div().text_color(c.text_2).child(notice));
         }
         match &state.run {
-            RunState::Running {
-                started,
-                item,
-                stage,
-                pct,
-            } => {
-                let title = item.as_deref().map_or("논문 확인 중", |id| {
-                    state
-                        .items
-                        .iter()
-                        .find(|paper| paper.id == id)
-                        .and_then(|paper| paper.title.as_deref())
-                        .unwrap_or(id)
-                });
-                let stage = stage.as_deref();
-                let progress = if stage == Some("audio") {
+            RunState::Running { started, pct, .. } => {
+                let Some((item, stage, last)) = state.active_stage() else {
+                    return controls.child(detail("지금 하는 일", "지금 하는 일 없음", c));
+                };
+                let title = item.title.as_deref().unwrap_or(&item.id);
+                let progress = if stage == "audio" {
                     format!(" {}", audio_progress_text(*pct))
                 } else {
                     pct.map_or_else(String::new, |pct| format!(" {pct}%"))
                 };
-                let stage = stage.map_or("실행", |stage| stage_name(Some(stage)));
+                let stage = stage_name(stage);
+                let marker = if last { " (마지막 단계)" } else { "" };
                 let elapsed = started.elapsed().as_secs() / 60;
                 let time = if elapsed == 0 {
                     "1분 미만".into()
@@ -105,7 +96,7 @@ impl TopBar {
                 };
                 controls.child(detail(
                     "지금 하는 일",
-                    format!("{stage}{progress} · {title} · {time}"),
+                    format!("{stage}{progress}{marker} · {title} · {time}"),
                     c,
                 ))
             }
@@ -180,26 +171,29 @@ impl Render for TopBar {
         if !self.popover_open || !matches!(state.run, RunState::Failed { .. }) {
             self.run_detail_open = false;
         }
-        let (label, stage) = match &state.run {
-            RunState::Running { stage, pct, .. } if stage.as_deref() == Some("audio") => (
-                format!("오디오 {}", audio_progress_text(*pct)),
-                StageStatus::Running,
-            ),
-            RunState::Running { stage, .. } => (
-                format!(
-                    "{} 진행 중",
-                    stage
-                        .as_deref()
-                        .map_or("실행", |stage| stage_name(Some(stage)))
+        let (label, stage) = if let Some((item, stage, _)) = state.active_stage() {
+            let label = match state.run.audio_progress(&item.id, stage) {
+                Some(pct) => format!("오디오 {}", audio_progress_text(pct)),
+                None => format!("{} 진행 중", stage_name(stage)),
+            };
+            (label, StageStatus::Running)
+        } else {
+            match &state.run {
+                RunState::Running { .. } => ("실행 중".into(), StageStatus::Running),
+                RunState::Failed { .. } => ("실행 실패".into(), StageStatus::Failed),
+                RunState::Stopped {
+                    engine: Some(_), ..
+                } => ("실행 대기".into(), StageStatus::Blocked),
+                RunState::Stopped { .. } => ("실행 중지".into(), StageStatus::Todo),
+                _ => chip_state(
+                    state.status.as_ref(),
+                    state.error.as_deref(),
+                    state
+                        .status
+                        .as_ref()
+                        .is_some_and(|status| state.external_run(status)),
                 ),
-                StageStatus::Running,
-            ),
-            RunState::Failed { .. } => ("실행 실패".into(), StageStatus::Failed),
-            RunState::Stopped {
-                engine: Some(_), ..
-            } => ("실행 대기".into(), StageStatus::Blocked),
-            RunState::Stopped { .. } => ("실행 중지".into(), StageStatus::Todo),
-            _ => chip_state(state.status.as_ref(), state.error.as_deref()),
+            }
         };
         let was_open = self.popover_open;
         let chip = div()
@@ -351,30 +345,26 @@ fn search(c: &Colors) -> impl IntoElement {
         .child(div().flex_none().text_size(FS_XS).child("⌘K"))
 }
 
-fn stage_name(stage: Option<&str>) -> &str {
+fn stage_name(stage: &str) -> &str {
     match stage {
-        Some("fetch") => "PDF",
-        Some("review") => "리뷰",
-        Some("script") => "대본",
-        Some("audio") => "오디오",
-        Some(stage) => stage,
-        None => "결과",
+        "fetch" => "PDF",
+        "review" => "리뷰",
+        "script" => "대본",
+        "audio" => "오디오",
+        _ => stage,
     }
 }
 
-fn chip_state(status: Option<&Status>, error: Option<&str>) -> (String, StageStatus) {
+fn chip_state(
+    status: Option<&Status>,
+    error: Option<&str>,
+    external_run: bool,
+) -> (String, StageStatus) {
     let Some(status) = status else {
         return ("불러오는 중".into(), StageStatus::Todo);
     };
-    if let Some(running) = &status.running {
-        return (
-            format!(
-                "{} 만드는 중 · {}",
-                stage_name(running.stage.as_deref()),
-                running.item.as_deref().unwrap_or("항목 확인 중")
-            ),
-            StageStatus::Running,
-        );
+    if external_run {
+        return ("실행 중".into(), StageStatus::Running);
     }
     let warnings = status.warnings.len() + usize::from(error.is_some());
     if warnings > 0 {
@@ -517,22 +507,29 @@ fn activity_popover(
         .child(div().font_weight(FontWeight::SEMIBOLD).child("활동"))
         .child(controls);
     if let Some(status) = &state.status {
+        let external = status
+            .running
+            .as_ref()
+            .filter(|_| state.external_run(status));
         panel = panel
             .when(
-                matches!(state.run, RunState::Idle) && !state.can_stop(),
+                !matches!(state.run, RunState::Running { .. })
+                    && (external.is_some()
+                        || (matches!(state.run, RunState::Idle) && !state.can_stop())),
                 |el| {
-                    el.child(match &status.running {
-                        Some(running) => detail(
+                    el.child(match (external, state.active_stage()) {
+                        (Some(running), Some((item, stage, last))) => detail(
                             "지금 하는 일",
                             format!(
-                                "{} · {}\n시작 {}",
-                                stage_name(running.stage.as_deref()),
-                                running.item.as_deref().unwrap_or("항목 확인 중"),
+                                "{}{} · {}\n시작 {}",
+                                stage_name(stage),
+                                if last { " (마지막 단계)" } else { "" },
+                                item.title.as_deref().unwrap_or(&item.id),
                                 local_label(&running.started_at)
                             ),
                             c,
                         ),
-                        None => detail("지금 하는 일", "지금 하는 일 없음", c),
+                        _ => detail("지금 하는 일", "지금 하는 일 없음", c),
                     })
                 },
             )
@@ -601,7 +598,7 @@ fn activity_popover(
                 WorkerEvent::Item { item, state, .. } => format!("{item} · {state}"),
                 WorkerEvent::Stage {
                     item, stage, state, ..
-                } => format!("{item} · {} · {state}", stage_name(Some(stage))),
+                } => format!("{item} · {} · {state}", stage_name(stage)),
                 WorkerEvent::Stopped { reason, .. } => format!("중지 · {reason}"),
                 WorkerEvent::Warning { message, .. } => format!("경고 · {message}"),
                 WorkerEvent::Finished { exit_code, .. } => {
@@ -627,33 +624,28 @@ mod tests {
     #[test]
     fn chip_priority_and_idle_schedule() {
         assert_eq!(
-            chip_state(None, Some("error")),
+            chip_state(None, Some("error"), false),
             ("불러오는 중".into(), StageStatus::Todo)
         );
         let mut status = sample_cli().status;
         assert_eq!(
-            chip_state(Some(&status), Some("error")).1,
-            StageStatus::Running
-        );
-        assert!(
-            chip_state(Some(&status), None)
-                .0
-                .starts_with("리뷰 만드는 중 · arxiv-")
+            chip_state(Some(&status), Some("error"), true),
+            ("실행 중".into(), StageStatus::Running)
         );
         status.running = None;
         assert_eq!(
-            chip_state(Some(&status), Some("error")),
+            chip_state(Some(&status), Some("error"), false),
             ("경고 2".into(), StageStatus::Failed)
         );
         status.warnings.clear();
         status.engines.get_mut("codex").unwrap().available = false;
         assert_eq!(
-            chip_state(Some(&status), None),
+            chip_state(Some(&status), None, false),
             ("한도 대기".into(), StageStatus::Blocked)
         );
         status.engines.clear();
         assert_eq!(
-            chip_state(Some(&status), None),
+            chip_state(Some(&status), None, false),
             (
                 format!(
                     "쉬는 중 · 다음 실행 {}",
@@ -663,7 +655,7 @@ mod tests {
             )
         );
         status.next_run_due_at = None;
-        assert_eq!(chip_state(Some(&status), None).0, "쉬는 중");
+        assert_eq!(chip_state(Some(&status), None, false).0, "쉬는 중");
     }
 
     #[test]

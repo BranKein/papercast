@@ -14,7 +14,7 @@ use papercast_service::{
 use crate::{
     actions::ToggleQueue,
     layout::{QUEUE_EDGE_W, QUEUE_W, QueueMode},
-    state::AppState,
+    state::{AppState, ItemDisplay},
     theme::{Colors, FS_SM, FS_XS, R_MD, SP_1, SP_2, SP_3, SP_4, SP_5, Theme},
     widgets::{
         ButtonKind, StageStatus, audio_progress_text, button, order_badge, status_chip, step_dots,
@@ -29,15 +29,18 @@ const STAGES: [(&str, &str); 4] = [
     ("audio", "오디오"),
 ];
 
-fn sections(items: &[Item]) -> [Vec<&Item>; 4] {
+fn sections<'a>(
+    items: &'a [Item],
+    display: impl Fn(&'a Item) -> ItemDisplay<'a>,
+) -> [Vec<&'a Item>; 4] {
     let mut groups = [vec![], vec![], vec![], vec![]];
     // The CLI returns items in tier and position order.
     for item in items {
-        let group = match item.status.as_str() {
-            "in_progress" => 0,
-            "blocked" | "failed" => 2,
-            "ready" | "done" => 3,
-            _ => 1,
+        let group = match display(item) {
+            ItemDisplay::Running { .. } => 0,
+            ItemDisplay::Queued => 1,
+            ItemDisplay::Blocked | ItemDisplay::Failed => 2,
+            ItemDisplay::Finished => 3,
         };
         groups[group].push(item);
     }
@@ -57,12 +60,13 @@ fn stage_status(state: &str) -> StageStatus {
     }
 }
 
-fn item_status(item: &Item) -> (&'static str, StageStatus) {
-    match item.status.as_str() {
-        "in_progress" => ("진행 중", StageStatus::Running),
-        "blocked" => ("막힘", StageStatus::Blocked),
-        "failed" => ("실패", StageStatus::Failed),
-        "ready" | "done" => ("완료", StageStatus::Done),
+fn item_status(item: &Item, display: ItemDisplay<'_>) -> (&'static str, StageStatus) {
+    match display {
+        ItemDisplay::Running { last: true, .. } => ("진행 중 (마지막 단계)", StageStatus::Running),
+        ItemDisplay::Running { .. } => ("진행 중", StageStatus::Running),
+        ItemDisplay::Blocked => ("막힘", StageStatus::Blocked),
+        ItemDisplay::Failed => ("실패", StageStatus::Failed),
+        ItemDisplay::Finished => ("완료", StageStatus::Done),
         _ if item.tier == 0 => ("지금 바로", StageStatus::Todo),
         _ => ("대기", StageStatus::Todo),
     }
@@ -203,17 +207,25 @@ impl QueuePanel {
         let target = item.id.clone();
         let open = self.open_menu.as_deref() == Some(id.as_str());
         let title = item.title.as_ref().unwrap_or(&item.source.reference);
+        let state = self.state.read(cx);
+        let display = state.item_display(item);
         let stages = STAGES.map(|(key, label)| {
-            let status = item.stages.get(key).map_or(StageStatus::Todo, |stage| {
-                StageStatus::from_import(stage).unwrap_or_else(|| stage_status(&stage.state))
-            });
+            let status = if matches!(display, ItemDisplay::Running { stage, .. } if stage == key) {
+                StageStatus::Running
+            } else {
+                item.stages
+                    .get(key)
+                    .filter(|stage| !matches!(stage.state.as_str(), "running" | "in_progress"))
+                    .map_or(StageStatus::Todo, |stage| {
+                        StageStatus::from_import(stage)
+                            .unwrap_or_else(|| stage_status(&stage.state))
+                    })
+            };
             (label, status)
         });
-        let (label, status) = item_status(item);
-        let state = self.state.read(cx);
+        let (label, status) = item_status(item, display);
         let run_id = item.id.clone();
-        let until = item.target;
-        let stop = item.status == "in_progress";
+        let stop = matches!(display, ItemDisplay::Running { .. });
         let can_stop = state.can_stop()
             && state.run_notice.is_none()
             && matches!(&state.run, crate::run::RunState::Running { item: Some(current), .. } if current == &item.id);
@@ -302,6 +314,7 @@ impl QueuePanel {
                 div()
                     .flex()
                     .items_center()
+                    .flex_wrap()
                     .gap(SP_2)
                     .pl(SP_5 + SP_2)
                     .text_size(FS_XS)
@@ -313,7 +326,7 @@ impl QueuePanel {
                     .child(target_label(item.target))
                     .child(status_chip(label, status, c)),
             )
-            .when(stop || item.status == "queued", |el| {
+            .when(stop || display == ItemDisplay::Queued, |el| {
                 el.child(
                     div().flex().justify_end().child(
                         button(
@@ -337,7 +350,7 @@ impl QueuePanel {
                                 if stop {
                                     state.stop_run(cx);
                                 } else {
-                                    state.run_item(run_id.clone(), until, cx);
+                                    state.run_item(run_id.clone(), cx);
                                 }
                             });
                         })),
@@ -453,7 +466,7 @@ impl Render for QueuePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.global::<Theme>().colors();
         let state = self.state.read(cx);
-        let groups = sections(&state.items);
+        let groups = sections(&state.items, |item| state.item_display(item));
         let waiting = Rc::new(
             groups[1]
                 .iter()
@@ -617,11 +630,15 @@ mod tests {
     use crate::sample::sample_cli;
     use papercast_service::cli::{Call, ListOptions};
 
+    fn sample_display(item: &Item) -> ItemDisplay<'_> {
+        crate::state::item_display(item, &crate::run::RunState::Idle, true)
+    }
+
     #[test]
     fn groups_sample_items_and_promotes_the_last_waiting_paper() {
         let mut cli = sample_cli();
         let items = cli.list(&ListOptions::default()).unwrap();
-        let [running, waiting, interrupted, finished] = sections(&items);
+        let [running, waiting, interrupted, finished] = sections(&items, sample_display);
         assert_eq!(
             [
                 running.len(),
@@ -635,9 +652,9 @@ mod tests {
         let id = &waiting[1].id;
         QueueAction::MoveTop.run(&mut cli, id).unwrap();
         let updated = cli.list(&ListOptions::default()).unwrap();
-        let next = sections(&updated)[1][0];
+        let next = sections(&updated, sample_display)[1][0];
         assert_eq!(&next.id, id);
-        assert_eq!(item_status(next).0, "지금 바로");
+        assert_eq!(item_status(next, sample_display(next)).0, "지금 바로");
     }
 
     #[test]
@@ -653,7 +670,7 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            sections(&items)[3]
+            sections(&items, sample_display)[3]
                 .iter()
                 .map(|item| item.id.as_str())
                 .collect::<Vec<_>>(),
@@ -706,8 +723,9 @@ mod tests {
     fn move_after_sends_the_target_and_only_waiting_rows_can_drop() {
         let mut cli = sample_cli();
         let items = cli.list(&ListOptions::default()).unwrap();
-        let waiting: Vec<String> = sections(&items)[1].iter().map(|i| i.id.clone()).collect();
-        let running = sections(&items)[0][0].id.clone();
+        let [running, waiting, _, _] = sections(&items, sample_display);
+        let waiting: Vec<String> = waiting.iter().map(|i| i.id.clone()).collect();
+        let running = running[0].id.clone();
         let [first, second] = [&waiting[0], &waiting[1]];
 
         assert!(can_drop(&waiting, first, second));

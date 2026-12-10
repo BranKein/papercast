@@ -35,7 +35,7 @@ impl Default for WorkerConfig {
 #[derive(Debug)]
 pub enum Job {
     Tick,
-    RunItem { item: String, until: String },
+    RunItem { item: String, until: Option<String> },
 }
 
 pub fn command_args(config: &WorkerConfig, job: &Job) -> Vec<OsString> {
@@ -46,13 +46,10 @@ pub fn command_args(config: &WorkerConfig, job: &Job) -> Vec<OsString> {
     match job {
         Job::Tick => args.push("tick".into()),
         Job::RunItem { item, until } => {
-            args.extend([
-                "run".into(),
-                "--item".into(),
-                item.into(),
-                "--until".into(),
-                until.into(),
-            ]);
+            args.extend(["run".into(), "--item".into(), item.into()]);
+            if let Some(until) = until {
+                args.extend(["--until".into(), until.into()]);
+            }
         }
     }
     args.extend(["--trigger", "app", "--events", "jsonl"].map(OsString::from));
