@@ -179,6 +179,12 @@ impl Library {
                     )
                     .child(
                         div()
+                            .text_color(c.text_2)
+                            .text_size(FS_SM)
+                            .child(short_meta(item)),
+                    )
+                    .child(
+                        div()
                             .flex()
                             .flex_wrap()
                             .items_center()
@@ -223,6 +229,16 @@ impl Library {
                     .flex_col()
                     .gap(SP_1)
                     .child(paper_title(item))
+                    .child(
+                        div()
+                            .text_color(c.text_2)
+                            .child(format!("저자 · {}", authors_text(item, usize::MAX))),
+                    )
+                    .child(div().text_color(c.text_2).child(format!(
+                        "연도 · {} · 학회 · {}",
+                        year_text(item),
+                        venue_text(item)
+                    )))
                     .child(div().text_color(c.text_2).child(format!(
                         "출처 · {} · {}",
                         item.source.kind, item.source.reference
@@ -528,6 +544,46 @@ fn paper_title(item: &Item) -> Div {
         .child(item_title(item).to_owned())
 }
 
+const UNKNOWN: &str = "알 수 없음";
+
+/// Names up to `shown`, then "외 N명"; empty when no author is known.
+fn authors_text(item: &Item, shown: usize) -> String {
+    let names: Vec<_> = item
+        .authors
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .collect();
+    match names.len() {
+        0 => UNKNOWN.into(),
+        len if len <= shown => names.join(", "),
+        len => format!("{} 외 {}명", names[..shown].join(", "), len - shown),
+    }
+}
+
+fn year_text(item: &Item) -> String {
+    item.year.map_or(UNKNOWN.into(), |year| year.to_string())
+}
+
+fn venue_text(item: &Item) -> String {
+    item.venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|venue| !venue.is_empty())
+        .unwrap_or(UNKNOWN)
+        .into()
+}
+
+/// One line for the list: first author and the rest as a count, year, venue.
+fn short_meta(item: &Item) -> String {
+    format!(
+        "{} · {} · {}",
+        authors_text(item, 1),
+        year_text(item),
+        venue_text(item)
+    )
+}
+
 fn item_title(item: &Item) -> &str {
     item.title
         .as_deref()
@@ -655,6 +711,20 @@ mod tests {
         assert_eq!(&all[..2], &[&items[0], &items[2]]);
         assert_eq!(all.last(), Some(&&items[5]));
         assert_eq!(item_title(&items[5]), items[5].id);
+        let mut item = items[5].clone();
+        assert_eq!(short_meta(&item), "알 수 없음 · 알 수 없음 · 알 수 없음");
+        item.authors = vec![
+            "Ada Kim".into(),
+            " ".into(),
+            "Bo Lee".into(),
+            "Cy Oh".into(),
+        ];
+        item.year = Some(2024);
+        item.venue = Some(" ICML ".into());
+        assert_eq!(short_meta(&item), "Ada Kim 외 2명 · 2024 · ICML");
+        assert_eq!(authors_text(&item, usize::MAX), "Ada Kim, Bo Lee, Cy Oh");
+        item.authors.truncate(1);
+        assert_eq!(authors_text(&item, 1), "Ada Kim");
     }
 
     #[test]

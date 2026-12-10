@@ -98,6 +98,13 @@ pub struct Source {
 pub struct Item {
     pub id: String,
     pub title: Option<String>,
+    /// Unknown values stay empty or `None`; the app never guesses them.
+    #[serde(default)]
+    pub authors: Vec<String>,
+    #[serde(default)]
+    pub year: Option<u16>,
+    #[serde(default)]
+    pub venue: Option<String>,
     pub source: Source,
     pub target: Target,
     pub status: String,
@@ -677,6 +684,9 @@ impl Cli for FakeCli {
                 self.items.push(Item {
                     id: reference.clone(),
                     title: None,
+                    authors: Vec::new(),
+                    year: None,
+                    venue: None,
                     source: Source {
                         kind: "fake".into(),
                         reference: reference.clone(),
