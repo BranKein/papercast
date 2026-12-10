@@ -231,6 +231,7 @@ pub struct AddOptions {
 /// Metadata fields to change; `None` leaves a field as it is.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EditFields {
+    pub title: Option<String>,
     pub authors: Option<Vec<String>>,
     pub year: Option<u16>,
     pub venue: Option<String>,
@@ -420,6 +421,9 @@ impl Cli for ProcessCli {
 
     fn edit_item(&mut self, id: &str, fields: &EditFields) -> Result<Item> {
         let mut args: Vec<OsString> = vec!["edit".into(), id.into()];
+        if let Some(title) = &fields.title {
+            args.push(format!("--title={title}").into());
+        }
         if let Some(authors) = &fields.authors {
             args.push(format!("--authors={}", authors.join(";")).into());
         }
@@ -790,6 +794,9 @@ impl Cli for FakeCli {
         self.calls.push(Call::Edit(id.into(), fields.clone()));
         let index = self.index(id)?;
         let item = &mut self.items[index];
+        if let Some(title) = &fields.title {
+            item.title = Some(title.clone());
+        }
         if let Some(authors) = &fields.authors {
             item.authors = authors.clone();
         }
@@ -1133,6 +1140,7 @@ if [ -f fail ]; then exit 1; fi
         let mut fixture = PromptFixture::new();
         fixture.response(json!({"item": item}));
         let fields = EditFields {
+            title: Some("A New Title".into()),
             authors: Some(vec!["Ada Kim".into(), "Bo Lee".into()]),
             year: None,
             venue: Some(String::new()),
@@ -1144,11 +1152,13 @@ if [ -f fail ]; then exit 1; fi
                 "--json",
                 "edit",
                 "2611.00001",
+                "--title=A New Title",
                 "--authors=Ada Kim;Bo Lee",
                 "--venue="
             ]
         );
         let edited = fake.edit_item(&item.id, &fields).unwrap();
+        assert_eq!(edited.title.as_deref(), Some("A New Title"));
         assert_eq!(edited.authors, ["Ada Kim", "Bo Lee"]);
         assert_eq!(edited.venue, None);
     }

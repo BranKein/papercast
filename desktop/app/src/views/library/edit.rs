@@ -1,4 +1,4 @@
-//! Inline form on the library detail for fixing a paper's authors, year and venue.
+//! Inline form on the library detail for fixing a paper's title, authors, year and venue.
 
 use gpui::{Div, Entity, Stateful, div, prelude::*, px};
 use papercast_service::cli::{EditFields, Item};
@@ -11,6 +11,7 @@ use crate::{
 pub(super) struct Editor {
     pub id: String,
     pub error: Option<String>,
+    title: Entity<TextArea>,
     authors: Entity<TextArea>,
     year: Entity<TextArea>,
     venue: Entity<TextArea>,
@@ -23,6 +24,7 @@ impl Editor {
         Self {
             id: item.id.clone(),
             error: None,
+            title: field(item.title.as_deref().unwrap_or(""), cx),
             authors: field(&item.authors.join("\n"), cx),
             year: field(
                 &item.year.map(|year| year.to_string()).unwrap_or_default(),
@@ -37,6 +39,7 @@ impl Editor {
     /// `None` means nothing changed.
     pub fn fields(&self, cx: &gpui::App) -> Result<Option<EditFields>, String> {
         let mut fields = parse_fields(
+            self.title.read(cx).text(),
             self.authors.read(cx).text(),
             self.year.read(cx).text(),
             self.venue.read(cx).text(),
@@ -44,13 +47,19 @@ impl Editor {
         )?;
         let original = &self.original;
         fields
+            .title
+            .take_if(|title| Some(title.as_str()) == original.title.as_deref());
+        fields
             .authors
             .take_if(|authors| *authors == original.authors);
         fields.year.take_if(|year| Some(*year) == original.year);
         fields
             .venue
             .take_if(|venue| venue == original.venue.as_deref().unwrap_or(""));
-        let changed = fields.authors.is_some() || fields.year.is_some() || fields.venue.is_some();
+        let changed = fields.title.is_some()
+            || fields.authors.is_some()
+            || fields.year.is_some()
+            || fields.venue.is_some();
         Ok(changed.then_some(fields))
     }
 
@@ -71,6 +80,7 @@ impl Editor {
             .gap(SP_2)
             .w_full()
             .max_w(px(520.0))
+            .child(field("edit-title", "제목", &self.title, px(44.0)))
             .child(field(
                 "edit-authors",
                 "저자 (한 줄에 한 명)",
@@ -104,11 +114,16 @@ fn boxed(id: &'static str, input: &Entity<TextArea>, height: gpui::Pixels) -> St
 }
 
 fn parse_fields(
+    title: &str,
     authors: &str,
     year: &str,
     venue: &str,
     current_year: Option<u16>,
 ) -> Result<EditFields, String> {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.is_empty() {
+        return Err("제목은 비울 수 없어요".into());
+    }
     let authors: Vec<String> = authors
         .lines()
         .map(|name| name.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -126,6 +141,7 @@ fn parse_fields(
         },
     };
     Ok(EditFields {
+        title: Some(title),
         authors: Some(authors),
         year,
         venue: Some(venue.split_whitespace().collect::<Vec<_>>().join(" ")),
@@ -138,25 +154,34 @@ mod tests {
 
     #[test]
     fn cleans_names_and_sends_empty_lists_to_clear() {
-        let fields = parse_fields(" Ada  Kim \n\n Bo Lee ", "2024", " IC\nML ", None).unwrap();
+        let fields = parse_fields(
+            " My  Paper ",
+            " Ada  Kim \n\n Bo Lee ",
+            "2024",
+            " IC\nML ",
+            None,
+        )
+        .unwrap();
         assert_eq!(
             fields.authors,
             Some(vec!["Ada Kim".into(), "Bo Lee".into()])
         );
+        assert_eq!(fields.title.as_deref(), Some("My Paper"));
         assert_eq!(fields.year, Some(2024));
         assert_eq!(fields.venue.as_deref(), Some("IC ML"));
-        let cleared = parse_fields("", "", "", None).unwrap();
+        let cleared = parse_fields("T", "", "", "", None).unwrap();
         assert_eq!(cleared.authors, Some(vec![]));
         assert_eq!((cleared.year, cleared.venue.as_deref()), (None, Some("")));
     }
 
     #[test]
     fn rejects_values_the_worker_would_misread() {
-        assert!(parse_fields("A; B", "", "", None).is_err());
+        assert!(parse_fields(" ", "", "", "", None).is_err());
+        assert!(parse_fields("T", "A; B", "", "", None).is_err());
         for year in ["abc", "999", "3000", "-1"] {
-            assert!(parse_fields("", year, "", None).is_err(), "{year}");
+            assert!(parse_fields("T", "", year, "", None).is_err(), "{year}");
         }
-        assert!(parse_fields("", "", "", Some(2020)).is_err());
-        assert!(parse_fields("", "2021", "", Some(2020)).is_ok());
+        assert!(parse_fields("T", "", "", "", Some(2020)).is_err());
+        assert!(parse_fields("T", "", "2021", "", Some(2020)).is_ok());
     }
 }
