@@ -67,6 +67,7 @@ fn item(
         tier,
         note: None,
         files,
+        listening: None,
         created_at: Some("2026-12-05T09:00:00Z".into()),
         updated_at: Some("2026-12-06T09:00:00Z".into()),
     }

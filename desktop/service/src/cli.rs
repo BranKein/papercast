@@ -99,6 +99,24 @@ pub struct Source {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Listening {
+    pub state: String,
+    pub position_s: f64,
+    pub duration_s: Option<f64>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Progress {
+    Position {
+        position_s: f64,
+        duration_s: Option<f64>,
+        finished: bool,
+    },
+    Reset,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Item {
     pub id: String,
     pub title: Option<String>,
@@ -118,6 +136,8 @@ pub struct Item {
     pub note: Option<String>,
     #[serde(default)]
     pub files: BTreeMap<String, Option<PathBuf>>,
+    #[serde(default)]
+    pub listening: Option<Listening>,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
 }
@@ -301,6 +321,7 @@ pub trait Cli {
     fn move_item(&mut self, id: &str, position: Move) -> Result<Item>;
     fn set_target(&mut self, id: &str, target: Target) -> Result<Item>;
     fn edit_item(&mut self, id: &str, fields: &EditFields) -> Result<Item>;
+    fn set_progress(&mut self, id: &str, progress: &Progress) -> Result<Item>;
     fn tts_sample(&mut self, backend: Option<&str>, speed: Option<f32>) -> Result<TtsSample>;
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item>;
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult>;
@@ -493,6 +514,26 @@ impl Cli for ProcessCli {
         }
         self.request::<OneItem>(&args).map(|result| result.item)
     }
+    fn set_progress(&mut self, id: &str, progress: &Progress) -> Result<Item> {
+        let mut args = vec!["progress".into(), id.into()];
+        match *progress {
+            Progress::Position {
+                position_s,
+                duration_s,
+                finished,
+            } => {
+                args.push(format!("--position={position_s}").into());
+                if let Some(duration) = duration_s {
+                    args.push(format!("--duration={duration}").into());
+                }
+                if finished {
+                    args.push("--state=finished".into());
+                }
+            }
+            Progress::Reset => args.push("--reset".into()),
+        }
+        self.request::<OneItem>(&args).map(|result| result.item)
+    }
     fn tts_sample(&mut self, backend: Option<&str>, speed: Option<f32>) -> Result<TtsSample> {
         let mut args = vec!["tts-sample".into()];
         if let Some(backend) = backend {
@@ -594,6 +635,7 @@ pub enum Call {
     Move(String, Move),
     Target(String, Target),
     Edit(String, EditFields),
+    Progress(String, Progress),
     TtsSample(Option<String>, Option<f32>),
     Retry(String, Option<String>),
     Remove(String, bool),
@@ -806,6 +848,7 @@ impl Cli for FakeCli {
                     tier: options.tier.unwrap_or(1),
                     note: options.note.clone(),
                     files: BTreeMap::new(),
+                    listening: None,
                     created_at: None,
                     updated_at: None,
                 });
@@ -888,6 +931,7 @@ impl Cli for FakeCli {
                 ("timings".into(), None),
             ]
             .into(),
+            listening: None,
             created_at: None,
             updated_at: None,
         };
@@ -956,6 +1000,33 @@ impl Cli for FakeCli {
         if let Some(venue) = &fields.venue {
             item.venue = Some(venue.clone()).filter(|venue| !venue.is_empty());
         }
+        Ok(item.clone())
+    }
+    fn set_progress(&mut self, id: &str, progress: &Progress) -> Result<Item> {
+        self.calls.push(Call::Progress(id.into(), *progress));
+        let index = self.index(id)?;
+        let item = &mut self.items[index];
+        item.listening = match *progress {
+            Progress::Position {
+                position_s,
+                duration_s,
+                finished,
+            } => {
+                if !position_s.is_finite()
+                    || position_s < 0.0
+                    || duration_s.is_some_and(|duration| !duration.is_finite() || duration <= 0.0)
+                {
+                    return Err(fake_error(2, "usage", "Invalid listening progress"));
+                }
+                Some(Listening {
+                    state: if finished { "finished" } else { "in_progress" }.into(),
+                    position_s: duration_s.map_or(position_s, |duration| position_s.min(duration)),
+                    duration_s,
+                    updated_at: None,
+                })
+            }
+            Progress::Reset => None,
+        };
         Ok(item.clone())
     }
     fn tts_sample(&mut self, backend: Option<&str>, speed: Option<f32>) -> Result<TtsSample> {
@@ -1352,6 +1423,123 @@ if [ -f fail ]; then exit 1; fi
         assert_eq!(edited.title.as_deref(), Some("A New Title"));
         assert_eq!(edited.authors, ["Ada Kim", "Bo Lee"]);
         assert_eq!(edited.venue, None);
+    }
+
+    #[test]
+    fn process_progress_passes_exact_args_and_reads_the_stored_item() {
+        let mut fake = FakeCli::default();
+        let id = "episode";
+        fake.add(&[id.into()], &AddOptions::default()).unwrap();
+        let mut item = serde_json::to_value(&fake.items[0]).unwrap();
+        item.as_object_mut().unwrap().remove("listening");
+        assert_eq!(
+            serde_json::from_value::<Item>(item.clone())
+                .unwrap()
+                .listening,
+            None
+        );
+        item["listening"] = json!({
+            "state": "finished",
+            "position_s": 12.5,
+            "duration_s": 20.0,
+            "updated_at": "2026-12-10T00:00:00Z"
+        });
+        let mut fixture = PromptFixture::new();
+        fixture.response(json!({"item": item, "applied": false}));
+        let stored = fixture
+            .cli
+            .set_progress(
+                id,
+                &Progress::Position {
+                    position_s: 12.5,
+                    duration_s: Some(20.0),
+                    finished: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            stored.listening.unwrap(),
+            Listening {
+                state: "finished".into(),
+                position_s: 12.5,
+                duration_s: Some(20.0),
+                updated_at: Some("2026-12-10T00:00:00Z".into()),
+            }
+        );
+        assert_eq!(
+            fixture.args(),
+            [
+                "--json",
+                "progress",
+                id,
+                "--position=12.5",
+                "--duration=20",
+                "--state=finished"
+            ]
+        );
+        fixture
+            .cli
+            .set_progress(
+                id,
+                &Progress::Position {
+                    position_s: 5.0,
+                    duration_s: None,
+                    finished: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(fixture.args(), ["--json", "progress", id, "--position=5"]);
+        fixture.response(json!({"item": fake.items[0], "applied": true}));
+        assert_eq!(
+            fixture
+                .cli
+                .set_progress(id, &Progress::Reset)
+                .unwrap()
+                .listening,
+            None
+        );
+        assert_eq!(fixture.args(), ["--json", "progress", id, "--reset"]);
+    }
+
+    #[test]
+    fn fake_progress_records_positions_finish_and_reset() {
+        let mut cli = FakeCli::default();
+        let id = "episode";
+        cli.add(&[id.into()], &AddOptions::default()).unwrap();
+        let partial = Progress::Position {
+            position_s: 12.5,
+            duration_s: None,
+            finished: false,
+        };
+        let finished = Progress::Position {
+            position_s: 25.0,
+            duration_s: Some(20.0),
+            finished: true,
+        };
+
+        let saved = cli.set_progress(id, &partial).unwrap();
+        let listening = saved.listening.unwrap();
+        assert_eq!(listening.state, "in_progress");
+        assert_eq!(listening.position_s, 12.5);
+        assert_eq!(listening.duration_s, None);
+        let saved = cli.set_progress(id, &finished).unwrap();
+        let listening = saved.listening.unwrap();
+        assert_eq!(listening.state, "finished");
+        assert_eq!(listening.position_s, 20.0);
+        assert_eq!(listening.duration_s, Some(20.0));
+        assert_eq!(
+            cli.set_progress(id, &Progress::Reset).unwrap().listening,
+            None
+        );
+        assert_eq!(cli.items[0].listening, None);
+        assert_eq!(
+            &cli.calls[1..],
+            [
+                Call::Progress(id.into(), partial),
+                Call::Progress(id.into(), finished),
+                Call::Progress(id.into(), Progress::Reset),
+            ]
+        );
     }
 
     #[test]
