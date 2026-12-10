@@ -62,20 +62,15 @@ impl Library {
             .border_color(c.line)
             .rounded(R_MD)
             .child(section_heading("듣기"));
-        let Some(path) = item.files.get("audio").and_then(Option::as_ref) else {
+        let Some(path) = self.item_file(item, "audio", cx) else {
             return section.child(div().text_color(c.text_2).child("오디오가 아직 없어요"));
         };
         let player = self.player.read(cx);
         let controls = if player.current() == Some(item.id.as_str()) {
             self.playback_controls(&player.snapshot(), c, cx)
         } else {
-            let path = self
-                .state
-                .read(cx)
-                .status
-                .as_ref()
-                .map_or_else(|| path.clone(), |status| status.home.join(path));
             let resume = player.resume_point(&item.id);
+            let has_script = tab_available(item, DetailTab::Script);
             let mut starts = vec![("episode-play", "재생".to_owned(), ButtonKind::Primary, None)];
             if let Some(position) = resume {
                 starts[0] = (
@@ -102,7 +97,14 @@ impl Library {
                     button(key, &label, kind, false, c).on_click(cx.listener(
                         move |view, _, _, cx| {
                             view.player.update(cx, |player, cx| {
-                                player.play(id.clone(), path.clone(), title.clone(), start, cx);
+                                player.play(
+                                    id.clone(),
+                                    path.clone(),
+                                    title.clone(),
+                                    start,
+                                    has_script,
+                                    cx,
+                                );
                             });
                         },
                     ))
@@ -257,18 +259,7 @@ impl Library {
             ]
             .into_iter()
             .map(|(id, label, tab, document)| {
-                let path = document.and_then(|document| {
-                    item.files
-                        .get(document.key())
-                        .and_then(Option::as_ref)
-                        .map(|path| {
-                            self.state
-                                .read(cx)
-                                .status
-                                .as_ref()
-                                .map_or_else(|| path.clone(), |status| status.home.join(path))
-                        })
-                });
+                let path = document.and_then(|document| self.item_file(item, document.key(), cx));
                 button(
                     id,
                     label,
