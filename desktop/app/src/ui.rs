@@ -58,9 +58,8 @@ impl Shell {
         // Key bindings are scoped to the "Shell" context, so the shell holds focus by default.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let mini_player = cx.new(|_| MiniPlayer::new());
+        let mini_player = cx.global::<mini_player::Handle>().0.clone();
         cx.observe(&mini_player, |_, _, cx| cx.notify()).detach();
-        cx.set_global(mini_player::Handle(mini_player.clone()));
         Self {
             _settings: settings,
             top_bar: cx.new(|cx| TopBar::new(state.clone(), cx)),

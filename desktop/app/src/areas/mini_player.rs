@@ -82,6 +82,10 @@ impl MiniPlayer {
         self.item.as_deref()
     }
 
+    pub fn title(&self) -> Option<&str> {
+        self.current().map(|_| self.title.as_str())
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             playing: self.playing,
