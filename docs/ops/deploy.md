@@ -42,3 +42,17 @@ papercast/
 | worker | 4단계부터 데스크톱 앱에 들어가 앱이 실행. 그 전엔 Mac에서 `uv sync` 후 launchd 등록(또는 Claude Desktop 예약 작업). 버전은 하트비트로 보고 |
 | desktop | `cargo bundle` 등으로 `.app` 빌드, 안에 `uv`·일꾼 wheel을 같이 넣음([runner](../architecture/runner.md) 5절). 혼자 쓸 때는 서명 없이 로컬 설치, 남에게 줄 때는 Developer ID 서명·공증 |
 | mobile | Xcode로 내 iPhone에 직접 설치(무료 계정은 7일마다 다시 설치) → 유료 개발자 계정이 생기면 TestFlight |
+
+### TTS 설치
+
+로컬에서 음성을 만들려면 저장소 루트에서 TTS 의존성을 포함해 일꾼을 설치해 주세요.
+
+```sh
+uv tool install --reinstall --editable "./worker[tts]" --python 3.12
+```
+
+`uv tool list`에서 `papercast`와 `papercast-cli`가 보이는지 확인해 주세요. `[tts]`를 빼고 설치하면 오디오 단계가 `tts_not_installed` 오류로 실패해요.
+
+첫 오디오 실행 때 VoiceDesign이 데이터 폴더에 `voices/A.wav`와 `voices/B.wav`를 자동으로 만들어요. 모델을 처음 한 번 내려받아야 하고, 목소리를 만드는 데 몇 분 걸릴 수 있어요. 새 데이터 폴더를 쓰면 새 목소리가 만들어져요. 지금 목소리를 유지하려면 기존 데이터 폴더의 `voices/` 폴더를 새 데이터 폴더에 복사해 주세요.
+
+미정: 확정한 목소리를 새 데이터 폴더에 자동으로 넣어 줄지(저장소에 음성 파일을 둘지)는 사용자 결정 필요
