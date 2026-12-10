@@ -43,7 +43,7 @@ paths:
     post:
       operationId: refreshSession
       summary: Rotate the refresh token and issue a new token pair
-      description: A previously rotated token triggers revocation of its entire session family, an audit entry, and a security notification.
+      description: A previously rotated token triggers revocation of its entire session family and an audit entry (v0 writes a structured log record only; the push notification channel is undecided and not implemented in v0).
       security: []
       requestBody:
         required: true
@@ -671,7 +671,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Unauthorized:
-      description: Credentials are invalid, expired, revoked, or outside the required scope.
+      description: Credentials are invalid, expired, revoked, or outside the required scope. Rejections issued by the API Gateway Lambda authorizer itself are API Gateway's default 401 response (HTTP API has no custom gateway responses), not the ErrorEnvelope; clients must treat any 401 as unauthorized.
       content:
         application/json:
           schema:
@@ -690,7 +690,7 @@ components:
             $ref: '#/components/schemas/ErrorEnvelope'
           example: {v: 1, ok: false, error: {code: not_found, message: Resource does not exist.}}
     RateLimited:
-      description: Request limit exceeded. The server records limit violations in the audit log.
+      description: Request limit exceeded. v0 relies on API Gateway throttling, which answers with its own default 429 body (not the ErrorEnvelope) and without an audit entry; clients must treat any 429 as rate limited. Application-level limits that return the ErrorEnvelope and an audit entry are not in v0.
       headers:
         Retry-After:
           description: Seconds until the caller may retry, when known.
