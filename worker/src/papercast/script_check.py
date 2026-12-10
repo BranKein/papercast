@@ -14,7 +14,7 @@ STYLES = {
     "thoughtful",
     "warm",
 }
-MIN_DEEP = 8400
+MIN_DEEP = 10200
 BAD_TTS = re.compile(r"[^가-힣\s.,?!…~]")
 
 

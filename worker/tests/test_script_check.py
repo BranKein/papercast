@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from papercast.script_check import check, fill_start_lines, summarize, to_md
+from papercast.script_check import MIN_DEEP, check, fill_start_lines, summarize, to_md
 
 
-def make_script(total=8400):
+def make_script(total=10200):
     titles = ["오프닝", "연구 설계", "실험 결과", "적용 범위", "큰 그림", "마무리"]
     starts = [0, 10, 20, 30, 55, 65]
     length, extra = divmod(total, 70)
@@ -40,21 +40,21 @@ def test_accepts_minimum_deep_script_without_printing(capsys):
     assert capsys.readouterr().out == ""
     assert summarize(script) == {
         "lines": 70,
-        "tts_chars": 8400,
-        "minutes": 20,
-        "longest": 120,
-        "over120": 0,
+        "tts_chars": 10200,
+        "minutes": 10200 / 420,
+        "longest": 146,
+        "over120": 70,
         "a_share": 0.5,
         "chapters": [c["title"] for c in script["chapters"]],
         "critique_lines": 6,
         "critique_chapters": 3,
         "listener_mentions": 4,
-        "chapter_chars": [1200, 1200, 1200, 3000, 1200, 600],
+        "chapter_chars": [1460, 1460, 1460, 3645, 1450, 725],
     }
 
 
 def test_rejects_short_deep_script():
-    assert check(make_script(8399)) == ["total 8399 chars, want 8400-inf (1 short)"]
+    assert check(make_script(10199)) == ["total 10199 chars, want 10200-inf (1 short)"]
 
 
 def test_rejects_long_line():
@@ -64,12 +64,12 @@ def test_rejects_long_line():
     assert error.startswith("line over 180 chars:")
 
 
-@pytest.mark.parametrize(("speaker", "share"), [("A", "35%"), ("B", "65%")])
+@pytest.mark.parametrize(("speaker", "share"), [("A", "39%"), ("B", "61%")])
 def test_rejects_unbalanced_speaker_share(speaker, share):
-    script = make_script(11200)
+    script = make_script(12600)
     for line in script["lines"]:
         if line["speaker"] == speaker:
-            line["tts_text"] = line["tts_text"][:84] + line["tts_text"][-1]
+            line["tts_text"] = line["tts_text"][:112] + line["tts_text"][-1]
     assert check(script) == [f"A (릴리) has {share} of chars"]
 
 
@@ -93,7 +93,9 @@ def test_rejects_insufficient_critique(line, critique_lines, chapters):
 def test_rejects_listener_mention_count(replacement, count):
     script = make_script()
     line = script["lines"][0]
-    line["tts_text"] = line["tts_text"].replace("사용자님", replacement)[:120]
+    line["tts_text"] = line["tts_text"].replace("사용자님", replacement)[
+        : len(line["tts_text"])
+    ]
     assert check(script) == [f"'사용자님' {count} times, want 4-8"]
 
 
@@ -164,7 +166,7 @@ def test_rejects_invalid_chapter_start(index, start):
     ],
 )
 def test_rejects_invalid_line(field, value, expected):
-    script = make_script(8540)
+    script = make_script(10340)
     script["lines"][1][field] = value
     assert expected in check(script)
 
@@ -241,6 +243,7 @@ def test_matches_poc_checker_and_markdown_without_writing_bytecode(monkeypatch):
     poc = importlib.util.module_from_spec(spec)
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     spec.loader.exec_module(poc)
+    monkeypatch.setattr(poc, "MIN_DEEP", MIN_DEEP)
 
     # The POC checker still says 여러분/지윤/도현; same-width swaps keep every count equal.
     def theirs(script, **kwargs):

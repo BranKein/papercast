@@ -19,7 +19,7 @@ AVAILABLE = Usage((Window("5h", 90, None),), limit_reached=False)
 LOW = Usage((Window("5h", 10, RESET),), limit_reached=False)
 
 
-def draft(chars=125):
+def draft(chars=155):
     lines = []
     for i, chapter in enumerate(TITLES):
         for j in range(12):
@@ -138,7 +138,7 @@ def test_expansion_budget_spans_writer_and_editor(home, paper):
     assert editor.calls[0].model == "edit"
     assert "short)" in expander.calls[0].prompt
     assert "short)" in expander.calls[1].prompt
-    assert "설계 1516자" in editor.calls[0].prompt
+    assert "설계 1876자" in editor.calls[0].prompt
     assert "PASS" in editor.calls[0].prompt
 
 
