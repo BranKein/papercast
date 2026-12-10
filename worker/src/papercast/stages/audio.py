@@ -17,6 +17,7 @@ PCM16_MONO = (1, 2, SR)
 QWEN = "mlx-community/Qwen3-TTS-12Hz-1.7B-{}-bf16"
 BASE_SETTINGS = {"lang_code": "Korean"}
 REFERENCE_STRATEGY = "first-line-anchor-v1"
+BUNDLED_VOICES = Path(__file__).resolve().parent.parent / "voices"
 REF_TEXT = {
     "A": "안녕하세요, 지윤입니다. 오늘 여러분이랑 같이 파고들 자료는 로봇과 사람이 대화하면서 서로의 표현을 어떻게 맞춰 가는지에 대한 연구예요.",
     "B": "안녕하세요, 도현입니다. 오늘은 로봇이랑 사람이 서로를 어떻게 부르게 되는지, 그 얘기를 좀 해 보려고 해요. 생각보다 재밌는 결과가 나왔거든요.",
@@ -110,13 +111,30 @@ def ensure_voices(voices_dir: Path) -> None:
     ]
     if not missing:
         return
+    voices_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=voices_dir) as temp:
+        for speaker in missing:
+            voice = f"{speaker}.wav"
+            bundled = BUNDLED_VOICES / voice
+            if not bundled.is_file():
+                continue
+            staging = Path(temp) / voice
+            shutil.copyfile(bundled, staging)
+            try:
+                (voices_dir / voice).hardlink_to(staging)
+            except FileExistsError:
+                pass  # Another render published this voice while it was being copied.
+    missing = [
+        speaker for speaker in missing if not (voices_dir / f"{speaker}.wav").exists()
+    ]
+    if not missing:
+        return
     try:
         import mlx_audio.tts.utils as tts
         import soundfile as sf
     except ImportError as exc:
         raise RuntimeError("install the tts extra: uv sync --extra tts") from exc
 
-    voices_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=voices_dir) as temp:
         design = tts.load_model(QWEN.format("VoiceDesign"))
         for speaker in missing:

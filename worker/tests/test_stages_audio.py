@@ -1,10 +1,14 @@
+import builtins
 import sys
 import wave
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from papercast.stages import audio
 from papercast.stages.audio import (
+    BUNDLED_VOICES,
     REF_TEXT,
     SR,
     AudioResult,
@@ -298,10 +302,62 @@ def test_median_pitch_detects_fundamental(frequency):
     assert _median_pitch(np.zeros(SR), SR) == float("inf")
 
 
+@pytest.mark.parametrize("existing_a", [False, True])
+def test_ensure_voices_copies_bundled_without_tts(tmp_path, monkeypatch, existing_a):
+    voices = tmp_path / "voices"
+    if existing_a:
+        voices.mkdir()
+        (voices / "A.wav").write_bytes(b"existing reference")
+    original_import = builtins.__import__
+
+    def guard_import(name, *args, **kwargs):
+        assert name.split(".")[0] not in {"mlx", "mlx_audio", "soundfile"}
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guard_import)
+    ensure_voices(voices)
+    ensure_voices(voices)
+
+    for speaker in REF_TEXT:
+        expected = (
+            b"existing reference"
+            if speaker == "A" and existing_a
+            else (BUNDLED_VOICES / f"{speaker}.wav").read_bytes()
+        )
+        assert (voices / f"{speaker}.wav").read_bytes() == expected
+    assert sorted(path.name for path in voices.iterdir()) == ["A.wav", "B.wav"]
+
+
+def test_bundled_copy_preserves_concurrently_published_voice(tmp_path, monkeypatch):
+    original_link = Path.hardlink_to
+
+    def publish_first(path, target):
+        path.write_bytes(b"concurrent reference")
+        original_link(path, target)
+
+    monkeypatch.setattr(Path, "hardlink_to", publish_first)
+    ensure_voices(tmp_path)
+
+    for speaker in REF_TEXT:
+        assert (tmp_path / f"{speaker}.wav").read_bytes() == b"concurrent reference"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["A.wav", "B.wav"]
+
+
+@pytest.mark.parametrize("speaker", ["A", "B"])
+def test_bundled_voices_are_pcm16_mono_24khz(speaker):
+    with wave.open(str(BUNDLED_VOICES / f"{speaker}.wav"), "rb") as wav:
+        assert wav.getnchannels() == 1
+        assert wav.getsampwidth() == 2
+        assert wav.getframerate() == SR
+        assert wav.getcomptype() == "NONE"
+        assert wav.getnframes() > 0
+
+
 @pytest.mark.parametrize("pitches", [(250, 110), (250,) * 8])
 def test_b_reference_retries_and_only_publishes_low_pitch(
     tmp_path, monkeypatch, pitches
 ):
+    monkeypatch.setattr(audio, "BUNDLED_VOICES", tmp_path / "no-bundled-voices")
     np = pytest.importorskip("numpy")
     existing = tmp_path / "A.wav"
     existing.write_bytes(b"existing reference")
