@@ -1,16 +1,25 @@
 mod account;
 mod security;
 
+use std::time::Duration;
+
 use gpui::{
     App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
     PathPromptOptions, Render, Role, StatefulInteractiveElement, Styled, Subscription, Toggled,
     Window, div, prelude::*,
 };
-use papercast_service::time::{format_local, parse_utc};
+use papercast_audio::Player;
+use papercast_service::{
+    cli::{Error as CliError, TtsSample},
+    time::{format_local, parse_utc},
+};
 
 use crate::{
-    areas::cli_guide,
-    settings::{Settings, SubtitleStyle},
+    areas::{cli_guide, mini_player::Handle},
+    settings::{
+        AudioBackend, DEFAULT_AUDIO_SPEED, MAX_AUDIO_SPEED, MIN_AUDIO_SPEED, Settings,
+        SubtitleStyle,
+    },
     state::{AppState, CLI_MISSING_MESSAGE, DataSource},
     theme::{
         Colors, FONT_UI, FS_2XL, FS_LG, FS_SM, FS_XS, Mode, Palette, R_LG, R_MD, SP_1, SP_2, SP_3,
@@ -29,6 +38,10 @@ const SCROLL_ID: &str = "settings-scroll";
 const WELCOME_OPEN_ID: &str = "settings-welcome-open";
 const WELCOME_CLOSE_ID: &str = "settings-welcome-close";
 const AUTO_RUN_ID: &str = "settings-auto-run";
+const TTS_SAMPLE_ID: &str = "settings-tts-sample";
+const TTS_SLOWER_ID: &str = "settings-tts-slower";
+const TTS_FASTER_ID: &str = "settings-tts-faster";
+const TTS_RESET_SPEED_ID: &str = "settings-tts-reset-speed";
 const OPEN_DATA_HOME_ID: &str = "settings-open-data-home";
 const PICK_DATA_HOME_ID: &str = "settings-pick-data-home";
 const RESET_DATA_HOME_ID: &str = "settings-reset-data-home";
@@ -38,6 +51,14 @@ const MODES: [Mode; 3] = [Mode::Light, Mode::Dark, Mode::System];
 const SUBTITLE_STYLES: [(SubtitleStyle, &str, &str); 2] = [
     (SubtitleStyle::List, "settings-subtitle-list", "목록"),
     (SubtitleStyle::Chat, "settings-subtitle-chat", "채팅"),
+];
+const TTS_BACKENDS: [(AudioBackend, &str, &str); 2] = [
+    (AudioBackend::Qwen3, "settings-tts-qwen3", "Qwen3"),
+    (
+        AudioBackend::Supertonic,
+        "settings-tts-supertonic",
+        "Supertonic 3 (릴리·제임스)",
+    ),
 ];
 
 fn palette_label(palette: Palette) -> &'static str {
@@ -83,17 +104,33 @@ pub struct SettingsView {
     state: Entity<AppState>,
     pub(super) engines: Entity<super::engines::EnginesView>,
     welcome: Option<Entity<Welcome>>,
+    sample_pending: bool,
+    sample_player: Option<(TtsSample, Player)>,
+    sample_error: Option<String>,
     _observer: Subscription,
+    _episode_observer: Subscription,
 }
 
 impl SettingsView {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let observer = cx.observe(&state, |_, _, cx| cx.notify());
+        let episode = cx.global::<Handle>().0.clone();
+        let episode_observer = cx.observe(&episode, |this, episode, cx| {
+            if episode.read(cx).snapshot().playing
+                && let Some((_, sample)) = this.sample_player.take()
+            {
+                sample.pause();
+            }
+        });
         Self {
             engines: cx.new(|cx| super::engines::EnginesView::new(state.clone(), cx)),
             state,
             welcome: None,
+            sample_pending: false,
+            sample_player: None,
+            sample_error: None,
             _observer: observer,
+            _episode_observer: episode_observer,
         }
     }
 
@@ -178,6 +215,208 @@ impl SettingsView {
             .children(
                 next_run.map(|time| div().text_size(FS_SM).child(format!("다음 실행: {time}"))),
             )
+    }
+
+    fn tts_card(&self, ui: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let current = &state.settings;
+        let speed = current.audio_speed;
+        let unavailable = state.finding_cli || state.cli_missing.is_some();
+        let can_sample = !unavailable && state.source == DataSource::Real && !self.sample_pending;
+        let backends = TTS_BACKENDS.map(|(backend, id, label)| {
+            let selected = current.audio_backend == backend;
+            button(
+                id,
+                label,
+                if selected {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Secondary
+                },
+                unavailable,
+                ui,
+            )
+            .aria_toggled(if selected {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let settings = Settings {
+                    audio_backend: backend,
+                    ..this.state.read(cx).settings
+                };
+                this.apply(settings, cx);
+            }))
+        });
+        let speed_button = |id, label, aria_label, value, disabled| {
+            button(
+                id,
+                label,
+                ButtonKind::Secondary,
+                unavailable || disabled,
+                ui,
+            )
+            .aria_label(aria_label)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let settings = Settings {
+                    audio_speed: value,
+                    ..this.state.read(cx).settings
+                };
+                this.apply(settings, cx);
+            }))
+        };
+        let slower = speed_button(
+            TTS_SLOWER_ID,
+            "−",
+            "합성 속도 낮추기",
+            step_audio_speed(speed, -5),
+            speed <= MIN_AUDIO_SPEED,
+        );
+        let faster = speed_button(
+            TTS_FASTER_ID,
+            "+",
+            "합성 속도 높이기",
+            step_audio_speed(speed, 5),
+            speed >= MAX_AUDIO_SPEED,
+        );
+        let reset = speed_button(
+            TTS_RESET_SPEED_ID,
+            "기본값",
+            "합성 속도 기본값으로",
+            DEFAULT_AUDIO_SPEED,
+            speed == DEFAULT_AUDIO_SPEED,
+        );
+        let sample = button(
+            TTS_SAMPLE_ID,
+            if self.sample_pending {
+                "만드는 중…"
+            } else {
+                "샘플 듣기"
+            },
+            ButtonKind::Secondary,
+            !can_sample,
+            ui,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.play_sample(cx)));
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(SP_2)
+            .p(SP_3)
+            .rounded(R_LG)
+            .border_1()
+            .border_color(ui.line)
+            .child(
+                div()
+                    .text_size(FS_LG)
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("목소리(TTS)"),
+            )
+            .child(div().text_size(FS_SM).text_color(ui.text_2).child("엔진"))
+            .child(div().flex().flex_wrap().gap(SP_2).children(backends))
+            .child(
+                div()
+                    .text_size(FS_SM)
+                    .text_color(ui.text_2)
+                    .child("합성 속도"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(SP_2)
+                    .child(slower)
+                    .child(div().text_size(FS_SM).child(format!("{speed:.2}×")))
+                    .child(faster)
+                    .child(reset),
+            )
+            .child(div().flex().child(sample))
+            .children(self.sample_error.as_ref().map(|message| {
+                div()
+                    .text_size(FS_SM)
+                    .text_color(ui.fail_text)
+                    .child(format!("샘플을 재생하지 못했어요. {message}"))
+            }))
+    }
+
+    fn play_sample(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        if self.sample_pending
+            || state.source != DataSource::Real
+            || state.finding_cli
+            || state.cli_missing.is_some()
+        {
+            return;
+        }
+        let backend = state.settings.audio_backend.as_str();
+        let speed = state.settings.audio_speed;
+        self.sample_error = None;
+        if let Some((sample, mut player)) = self.sample_player.take() {
+            player.pause();
+            let position = player.position();
+            if sample.backend == backend
+                && sample.speed as f32 == speed
+                && player.duration().map_or_else(
+                    || position.as_secs_f64() < sample.duration_s,
+                    |duration| position < duration,
+                )
+            {
+                match player.seek(Duration::ZERO) {
+                    Ok(()) => {
+                        self.start_sample(sample, player, cx);
+                        cx.notify();
+                        return;
+                    }
+                    Err(error) => {
+                        self.sample_error = Some(error.to_string());
+                        cx.notify();
+                        return;
+                    }
+                }
+            }
+        }
+
+        self.sample_pending = true;
+        cx.notify();
+        let view = cx.weak_entity();
+        self.state.update(cx, |state, cx| {
+            state.with_cli(
+                cx,
+                move |cli| cli.tts_sample(Some(backend), Some(speed)),
+                move |_, result, cx| {
+                    view.update(cx, |view, cx| {
+                        view.sample_pending = false;
+                        match result {
+                            Ok(sample) => match Player::open(&sample.path) {
+                                Ok(player) => view.start_sample(sample, player, cx),
+                                Err(error) => view.sample_error = Some(error.to_string()),
+                            },
+                            Err(CliError::Command(failure)) if failure.error.is_some() => {
+                                view.sample_error = failure.error.map(|error| error.message);
+                            }
+                            Err(error) => view.sample_error = Some(error.to_string()),
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                },
+            );
+        });
+    }
+
+    fn start_sample(&mut self, sample: TtsSample, player: Player, cx: &mut Context<Self>) {
+        // Pause the episode in place so both players cannot be heard at once.
+        let episode = cx.global::<Handle>().0.clone();
+        episode.update(cx, |episode, cx| {
+            if episode.snapshot().playing {
+                episode.toggle(cx);
+            }
+        });
+        player.play();
+        self.sample_player = Some((sample, player));
     }
 
     fn data_home_card(&self, ui: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -502,6 +741,7 @@ impl Render for SettingsView {
                         .child(div().flex().gap(SP_2).children(subtitle_styles)),
                 )
                 .child(self.auto_run_card(ui, cx))
+                .child(self.tts_card(ui, cx))
                 .child(self.data_home_card(ui, cx))
                 .child(self.engines.clone())
                 .children(error.map(|message| {
@@ -516,6 +756,11 @@ impl Render for SettingsView {
     }
 }
 
+fn step_audio_speed(speed: f32, step: i32) -> f32 {
+    let hundredths = (speed * 100.0).round() as i32;
+    ((hundredths + step) as f32 / 100.0).clamp(MIN_AUDIO_SPEED, MAX_AUDIO_SPEED)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -528,12 +773,24 @@ mod tests {
     }
 
     #[test]
+    fn audio_speed_steps_by_five_hundredths_and_stays_in_range() {
+        assert_eq!(step_audio_speed(1.0, -5), 0.95);
+        assert_eq!(step_audio_speed(1.05, 5), 1.10);
+        assert_eq!(step_audio_speed(0.82, -5), MIN_AUDIO_SPEED);
+        assert_eq!(step_audio_speed(1.48, 5), MAX_AUDIO_SPEED);
+    }
+
+    #[test]
     fn element_ids_are_distinct() {
         let mut ids: Vec<gpui::ElementId> = vec![
             SCROLL_ID.into(),
             WELCOME_OPEN_ID.into(),
             WELCOME_CLOSE_ID.into(),
             AUTO_RUN_ID.into(),
+            TTS_SAMPLE_ID.into(),
+            TTS_SLOWER_ID.into(),
+            TTS_FASTER_ID.into(),
+            TTS_RESET_SPEED_ID.into(),
             OPEN_DATA_HOME_ID.into(),
             PICK_DATA_HOME_ID.into(),
             RESET_DATA_HOME_ID.into(),
@@ -545,6 +802,7 @@ mod tests {
         ids.extend(PALETTES.iter().map(|p| ("palette", *p as usize).into()));
         ids.extend(MODES.iter().map(|m| ("mode", *m as usize).into()));
         ids.extend(SUBTITLE_STYLES.map(|(_, id, _)| id.into()));
+        ids.extend(TTS_BACKENDS.map(|(_, id, _)| id.into()));
         ids.extend(security::ACTION_IDS.map(Into::into));
         ids.extend((0..SampleSource.devices().len()).map(|i| (security::REVOKE_ID, i).into()));
         for (index, id) in ids.iter().enumerate() {
