@@ -166,6 +166,14 @@ impl Library {
                 let id = item.id.clone();
                 let title = item_title(item);
                 let status = stage_status(&item.status);
+                let mut label = format!("{title}, {}", status.label());
+                let mut metadata = short_meta(item);
+                if let Some(listening) = listening_label(item) {
+                    label.push_str(", ");
+                    label.push_str(&listening);
+                    metadata.push_str(" · ");
+                    metadata.push_str(&listening);
+                }
                 let date = item
                     .updated_at
                     .as_deref()
@@ -176,7 +184,7 @@ impl Library {
                 div()
                     .id(gpui::SharedString::from(format!("library-item-{id}")))
                     .role(Role::Button)
-                    .aria_label(format!("{title}, {}", status.label()))
+                    .aria_label(label)
                     .tab_index(0)
                     .cursor_pointer()
                     .border_t_1()
@@ -199,12 +207,7 @@ impl Library {
                             .text_size(FS_LG)
                             .child(title.to_owned()),
                     )
-                    .child(
-                        div()
-                            .text_color(c.text_2)
-                            .text_size(FS_SM)
-                            .child(short_meta(item)),
-                    )
+                    .child(div().text_color(c.text_2).text_size(FS_SM).child(metadata))
                     .child(
                         div()
                             .flex()
@@ -773,6 +776,23 @@ fn short_meta(item: &Item) -> String {
     )
 }
 
+fn listening_label(item: &Item) -> Option<String> {
+    item.files.get("audio")?.as_ref()?;
+    match &item.listening {
+        None => Some("안 들음".into()),
+        Some(listening) if listening.state == "finished" => Some("다 들음".into()),
+        Some(listening) if listening.state == "in_progress" => {
+            let minutes = (listening.position_s / 60.0) as u64;
+            Some(if minutes == 0 {
+                "듣는 중 1분 미만".into()
+            } else {
+                format!("듣는 중 {minutes}분")
+            })
+        }
+        Some(_) => None,
+    }
+}
+
 fn is_imported(item: &Item) -> bool {
     item.stages.values().any(|stage| stage.imported)
 }
@@ -869,7 +889,7 @@ fn stage_dots(item: &Item) -> [(&'static str, StageStatus); 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use papercast_service::cli::{Cli, FakeCli, ImportFields};
+    use papercast_service::cli::{Cli, FakeCli, ImportFields, Listening};
 
     #[test]
     fn only_a_waiting_item_offers_its_first_unfinished_stage() {
@@ -1020,5 +1040,36 @@ mod tests {
         assert_eq!(source_text(&item), "출처 · 가져옴 (오디오)");
         assert_eq!(stage_dots(&item)[2].1, StageStatus::ImportedSkipped);
         assert!(!can_continue_import(&item));
+    }
+
+    #[test]
+    fn listening_labels_follow_audio_availability_and_progress() {
+        let mut item = FakeCli::default()
+            .import_item(&ImportFields {
+                title: "Imported episode".into(),
+                audio: Some("episode.m4a".into()),
+                ..ImportFields::default()
+            })
+            .unwrap()
+            .item;
+        assert_eq!(listening_label(&item).as_deref(), Some("안 들음"));
+        for (state, position_s, expected) in [
+            ("in_progress", 59.0, "듣는 중 1분 미만"),
+            ("in_progress", 60.0, "듣는 중 1분"),
+            ("in_progress", 125.0, "듣는 중 2분"),
+            ("finished", 125.0, "다 들음"),
+        ] {
+            item.listening = Some(Listening {
+                state: state.into(),
+                position_s,
+                duration_s: Some(125.0),
+                updated_at: None,
+            });
+            assert_eq!(listening_label(&item).as_deref(), Some(expected));
+        }
+        item.files.insert("audio".into(), None);
+        assert_eq!(listening_label(&item), None);
+        item.listening = None;
+        assert_eq!(listening_label(&item), None);
     }
 }
