@@ -100,11 +100,53 @@ abstract class AppLocalizations {
   /// **'Papercast'**
   String get appTitle;
 
-  /// No description provided for @signInTitle.
+  /// No description provided for @signInDescription.
   ///
   /// In ko, this message translates to:
-  /// **'로그인'**
-  String get signInTitle;
+  /// **'논문 팟캐스트를 휴대폰에서 들어요'**
+  String get signInDescription;
+
+  /// No description provided for @signInWithGoogle.
+  ///
+  /// In ko, this message translates to:
+  /// **'Google로 로그인'**
+  String get signInWithGoogle;
+
+  /// No description provided for @signInLoading.
+  ///
+  /// In ko, this message translates to:
+  /// **'로그인 중이에요'**
+  String get signInLoading;
+
+  /// No description provided for @sessionLoading.
+  ///
+  /// In ko, this message translates to:
+  /// **'세션을 확인하는 중이에요'**
+  String get sessionLoading;
+
+  /// No description provided for @signInSessionExpired.
+  ///
+  /// In ko, this message translates to:
+  /// **'세션이 만료됐어요'**
+  String get signInSessionExpired;
+
+  /// No description provided for @signInInvitationDenied.
+  ///
+  /// In ko, this message translates to:
+  /// **'초대된 계정으로만 로그인할 수 있어요'**
+  String get signInInvitationDenied;
+
+  /// No description provided for @signInConnectionError.
+  ///
+  /// In ko, this message translates to:
+  /// **'연결을 확인해 주세요'**
+  String get signInConnectionError;
+
+  /// No description provided for @signInError.
+  ///
+  /// In ko, this message translates to:
+  /// **'로그인하지 못했어요. 다시 시도해 주세요'**
+  String get signInError;
 
   /// No description provided for @episodesTitle.
   ///

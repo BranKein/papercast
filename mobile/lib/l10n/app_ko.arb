@@ -1,7 +1,14 @@
 {
   "@@locale": "ko",
   "appTitle": "Papercast",
-  "signInTitle": "로그인",
+  "signInDescription": "논문 팟캐스트를 휴대폰에서 들어요",
+  "signInWithGoogle": "Google로 로그인",
+  "signInLoading": "로그인 중이에요",
+  "sessionLoading": "세션을 확인하는 중이에요",
+  "signInSessionExpired": "세션이 만료됐어요",
+  "signInInvitationDenied": "초대된 계정으로만 로그인할 수 있어요",
+  "signInConnectionError": "연결을 확인해 주세요",
+  "signInError": "로그인하지 못했어요. 다시 시도해 주세요",
   "episodesTitle": "에피소드",
   "playerTitle": "재생"
 }
