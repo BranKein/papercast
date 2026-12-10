@@ -1,7 +1,7 @@
 # PC 데스크톱 앱 (Rust + GPUI)
 
 2026-12-05 결정: PC에서 쓰는 화면은 웹 페이지가 아니라 **Rust + GPUI(Zed 에디터의 GUI 프레임워크) 데스크톱 앱**이에요. 결정 기록은 [ADR 0002](../adr/0002-rust-gpui-desktop.md).
-앱은 클라우드 API만 불러요([api](api.md)). 일꾼(Python)과는 직접 이야기하지 않아요.
+앱은 [일꾼 CLI](cli.md)로 로컬 데이터를 조회하고 수정해요. 클라우드 연동은 [API 설계](api.md)를 따르게 돼요.
 
 ## 1. 맡는 일
 
@@ -26,13 +26,19 @@
 | HTTP | `reqwest` + `serde`, 비동기는 GPUI의 executor(`cx.spawn`) 위에서 |
 | 로그인 | 시스템 브라우저 + `127.0.0.1` 루프백 OAuth(PKCE), 토큰은 `keyring` 크레이트로 macOS 키체인 |
 | PDF 올리기 | `POST /uploads/pdf`로 서명 URL 받기 → S3에 PUT → 큐에 추가 |
-| 오디오 재생 | `rodio`(또는 `kira`), 재생 위치는 `/episodes/{id}/progress`로 저장 |
+| 오디오 재생 | `rodio`로 재생하고 `papercast-cli progress`로 로컬 재생 기록 저장 |
 | 프롬프트 편집 | gpui-component의 여러 줄 입력/코드 편집기, 버전 비교는 `similar` 크레이트로 줄 단위 차이 |
 | 상태 | 화면 상태는 GPUI `Entity`, 서버 데이터는 메모리 캐시 + 새로고침 버튼/주기 폴링 (실시간 푸시 없음). 이 Mac의 진행 상태는 일꾼 JSON 이벤트로 바로 |
 | 메뉴 막대·로그인 항목 | `NSStatusItem`(`tray-icon` 또는 `objc2`), `SMAppService` — [runner](runner.md) 2절 |
 | 일꾼 실행 | `std::process::Command`(프로세스 그룹), 표준 출력 JSON 줄 읽기 |
 
 엔진 사용량은 시작 시와 이후 5분마다 별도 백그라운드 CLI로 조회하며, 일반 상태 갱신이나 조회 실패 사이에는 마지막 조회 값을 유지해요.
+
+### 재생 기록
+
+재생 중에는 [`papercast-cli progress`](cli.md#progress)를 10초 간격 이상으로 백그라운드에서 호출해요. 일시 정지·에피소드 전환·창 닫기·앱 종료·재생 완료 시에는 즉시 저장을 요청해요. 같은 항목에 대기 중인 요청이 여러 개면 최신 위치를 보내고, 호출은 순서대로 처리해요. 길이를 아는 오디오의 끝까지 10초 이하로 남았거나 재생이 끝나면 `finished`를 기록해요.
+
+이어 듣기와 라이브러리 표시는 일꾼이 돌려준 항목의 `listening`을 사용해요. 처음 이전할 때는 `listening`이 비어 있는 항목에 한해 기존 `playback.json`의 위치를 사용하고, CLI 저장이 성공하면 이전 위치를 정리해요. 배속은 계속 `playback.json`에 저장해요. 앱 종료 시에는 GPUI의 종료 대기 시간 안에서 저장을 시도해요.
 
 ### 끌어 놓기 (GPUI에서 되는 것)
 
