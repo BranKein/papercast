@@ -409,7 +409,7 @@ fn timeline_step(key: &str, label: &'static str, item: &Item, c: &Colors) -> Div
                 .text_size(FS_SM)
                 .text_color(c.fail_text)
                 .whitespace_normal()
-                .child(error.to_owned())
+                .child(stage_error_text(error))
         }))
 }
 
@@ -422,6 +422,16 @@ fn next_stage(item: &Item) -> Option<&'static str> {
         .into_iter()
         .map(|(key, _)| key)
         .find(|key| item_stage_status(key, item.stages.get(*key), item.target) == StageStatus::Todo)
+}
+
+fn stage_error_text(code: &str) -> String {
+    match code {
+        "tts_not_installed" => "음성 만들기 도구(TTS)가 설치되지 않았어요. docs/ops/deploy.md의 'TTS 설치'대로 설치한 뒤 다시 실행해 주세요.",
+        "audio_error" => "오디오를 만들다 실패했어요. 다시 실행해 보고, 계속되면 실행 기록을 확인해 주세요.",
+        "script_missing" => "대본 파일이 없어요. 대본 단계부터 다시 실행해 주세요.",
+        _ => code,
+    }
+    .to_owned()
 }
 
 fn stage_metadata(stage: Option<&Stage>) -> Vec<String> {
@@ -532,6 +542,27 @@ mod tests {
         assert_eq!(next_stage(&item), Some("script"));
         item.status = "in_progress".into();
         assert_eq!(next_stage(&item), None);
+    }
+
+    #[test]
+    fn stage_errors_explain_known_codes_and_preserve_unknown_codes() {
+        for (code, expected) in [
+            (
+                "tts_not_installed",
+                "음성 만들기 도구(TTS)가 설치되지 않았어요. docs/ops/deploy.md의 'TTS 설치'대로 설치한 뒤 다시 실행해 주세요.",
+            ),
+            (
+                "audio_error",
+                "오디오를 만들다 실패했어요. 다시 실행해 보고, 계속되면 실행 기록을 확인해 주세요.",
+            ),
+            (
+                "script_missing",
+                "대본 파일이 없어요. 대본 단계부터 다시 실행해 주세요.",
+            ),
+            ("unknown_error", "unknown_error"),
+        ] {
+            assert_eq!(stage_error_text(code), expected);
+        }
     }
 
     #[test]
