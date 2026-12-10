@@ -405,6 +405,28 @@ class Remove:
         )
 
 
+class Timings:
+    @staticmethod
+    def register(subparsers):
+        return subparsers.add_parser(
+            "timings", help="Backfill missing episode timings", allow_abbrev=False
+        )
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        root = paths.home(args.home)
+        with (
+            lock.acquire(paths.lock_path(root), {}),
+            closing(db.connect(paths.db_path(root))) as connection,
+        ):
+            data = runner.backfill_timings(connection, root)
+        return ok(
+            data,
+            json_output=args.json,
+            summary=f"Episode timings: {data['written']} written, {data['skipped']} skipped",
+        )
+
+
 TRIGGERS = ("launchd", "app", "agent", "manual")
 RUN_MESSAGES = {
     ERROR: "Unexpected error during the run",
@@ -489,6 +511,14 @@ def _execute(args: argparse.Namespace, mode: str, pick, until: str | None) -> in
         stack.callback(runlog.close)
         connection = stack.enter_context(closing(db.connect(paths.db_path(root))))
         queue.reset_running(connection)
+        try:
+            runner.backfill_timings(connection, root)
+        except Exception:  # noqa: BLE001 -- Backfill must not interrupt the run.
+            runlog.write(
+                "exception",
+                code="timings_backfill",
+                traceback=traceback.format_exc()[-4000:],
+            )
         item_ids = pick(connection, settings)
         with connection:
             connection.execute(
@@ -819,6 +849,7 @@ COMMANDS = [
     Target,
     Retry,
     Remove,
+    Timings,
     Tick,
     Run,
     Stop,

@@ -211,6 +211,7 @@ papercast-cli run  --item <id> --until fetch|review|script|audio [--trigger NAME
 
 - 같은 실행 엔진을 써요. 차이는 **무엇을 고르나**: `tick`은 큐 순서대로 최대 `items_per_tick`(기본 1)편을 골라 **목표 단계까지** 이어서, `run`은 지정한 항목 하나를 `--until` 단계까지(목표보다 높아도 됨, 목표는 안 바뀜).
 - 시작할 때 `papercast.lock`을 비차단으로 잡고, 이미 있으면 바로 종료 코드 4(`busy`).
+- 실행할 항목을 고르기 전에 완료된 오디오의 누락된 줄별 재생 시각을 복구해요(4.11절).
 - 순서(항목마다): **이미 `done`인 단계는 건너뛰고**(ADR 0011) `fetch → review → script → audio` 중 남은 것을 진행. 단계마다 시작 전에 엔진 선택·사용량 확인([engines](engines.md) 4~5절):
   1. 주 엔진 사용 가능(설치됨 + 남은 양 ≥ 기준) → 사용
   2. 아니면 폴백 엔진
@@ -283,6 +284,16 @@ papercast-cli prompt reset <kind> [--json]
 | `script_expander`, `script_editor` | `paper_text`, `review`, `writer_guide`, `script_json`, `check_report`, `research_profile`, `paper_meta` |
 
 `research_profile`·`paper_meta`는 모든 kind에서 선택값으로 허용해요. 이 명령은 placeholder 문법·허용 이름을 검증하며, 각 단계의 필수 placeholder 포함 여부는 기존 단계 실행 시 검사해요. `review` 지침 본문은 기존 방식대로 리뷰 규칙에 삽입돼요.
+
+### 4.11 `timings`
+
+```
+papercast-cli timings [--json]
+```
+
+- 오디오 단계가 `done`이고 `episode.m4a`와 `script.json`이 있는 항목의 누락된 `timings.json`을 복구해요. 줄별 WAV가 모두 있는 캐시 중 수정 시각이 가장 최근인 폴더를 사용해요. 저장된 `timings.json`은 그대로 둬요.
+- 캐시를 사용할 수 없거나, 64 kbps 기준으로 파일 크기에서 추정한 재생 시간이 캐시로 계산한 재생 시간과 15% 넘게 차이 나면 해당 항목을 건너뛰어요.
+- `--json` 출력 `data`의 `written`은 복구한 항목 수, `skipped`는 복구 대상 중 건너뛴 항목 수예요. 일꾼이 잠금을 사용 중이면 종료 코드 4(`busy`)로 끝나요.
 
 ## 5. 6시간 스케줄 (GUI 없을 때)
 

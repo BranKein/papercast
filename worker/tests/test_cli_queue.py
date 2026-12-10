@@ -216,6 +216,21 @@ def test_remove_rejects_worker_lock_and_preserves_or_deletes_files(
     assert not copy.parent.exists()
 
 
+def test_timings_reports_counts_and_uses_worker_lock(home, invoke, rendered_episode):
+    restored = rendered_episode() / "timings.json"
+    restored.unlink()
+    skipped = rendered_episode("2611.00002") / "timings.json"
+    skipped.unlink()
+    (skipped.parent / "audio_cache" / "legacy" / "000.wav").unlink()
+
+    with lock.acquire(paths.lock_path(home), {}):
+        assert invoke("timings", exit_code=4)["error"]["code"] == "busy"
+    assert not restored.exists()
+    assert invoke("timings") == {"written": 1, "skipped": 1}
+    assert restored.is_file()
+    assert not skipped.exists()
+
+
 @pytest.mark.parametrize(
     "args",
     [

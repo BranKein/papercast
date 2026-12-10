@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import subprocess
 from contextlib import closing
 from hashlib import sha256
@@ -74,6 +76,73 @@ def run(connection, home, config, engine, *items, **kwargs):
 
 def stage_results(connection, item):
     return json.loads(queue.get_row(connection, item)["stages"])
+
+
+def test_backfill_timings_recreates_original(connection, home, rendered_episode):
+    timings = rendered_episode() / "timings.json"
+    original = timings.read_bytes()
+    timings.unlink()
+
+    assert runner.backfill_timings(connection, home) == {"written": 1, "skipped": 0}
+    assert timings.read_bytes() == original
+
+
+@pytest.mark.parametrize("issue", ["missing_cache", "incomplete_cache", "size", "json"])
+def test_backfill_timings_skips_bad_episode_and_continues(
+    connection, home, rendered_episode, issue
+):
+    invalid = rendered_episode()
+    if issue == "missing_cache":
+        shutil.rmtree(invalid / "audio_cache")
+    elif issue == "incomplete_cache":
+        (invalid / "audio_cache" / "legacy" / "001.wav").unlink()
+    elif issue == "size":
+        (invalid / "episode.m4a").write_bytes(b"too small")
+    else:
+        (invalid / "script.json").write_bytes(b"{")
+    valid = rendered_episode("2611.00002")
+    for directory in (invalid, valid):
+        (directory / "timings.json").unlink()
+
+    assert runner.backfill_timings(connection, home) == {"written": 1, "skipped": 1}
+    assert not (invalid / "timings.json").exists()
+    assert (valid / "timings.json").is_file()
+
+
+def test_backfill_timings_preserves_existing_file(connection, home, rendered_episode):
+    timings = rendered_episode() / "timings.json"
+    timings.write_bytes(b"existing timings")
+    os.utime(timings, (1, 1))
+    mtime = timings.stat().st_mtime_ns
+
+    assert runner.backfill_timings(connection, home) == {"written": 0, "skipped": 0}
+    assert timings.read_bytes() == b"existing timings"
+    assert timings.stat().st_mtime_ns == mtime
+
+
+def test_backfill_timings_uses_newest_complete_cache(
+    connection, home, rendered_episode
+):
+    directory = rendered_episode()
+    timings = directory / "timings.json"
+    original = json.loads(timings.read_bytes())
+    timings.unlink()
+    old = directory / "audio_cache" / "legacy"
+    newer = old.with_name("newer")
+    newer.mkdir()
+    shutil.copyfile(old / "000.wav", newer / "001.wav")
+    shutil.copyfile(old / "001.wav", newer / "000.wav")
+    incomplete = old.with_name("incomplete")
+    incomplete.mkdir()
+    shutil.copyfile(old / "000.wav", incomplete / "000.wav")
+    for mtime, cache in enumerate((old, newer, incomplete), start=1):
+        os.utime(cache, (mtime, mtime))
+
+    assert runner.backfill_timings(connection, home) == {"written": 1, "skipped": 0}
+    recovered = json.loads(timings.read_bytes())
+    assert recovered["duration_s"] == original["duration_s"]
+    assert recovered["lines"][0]["end_s"] == 0.4
+    assert recovered != original
 
 
 def test_local_pdf_runs_remaining_stages_and_emits_events(

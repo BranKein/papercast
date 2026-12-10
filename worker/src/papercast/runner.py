@@ -52,6 +52,57 @@ def select_items(
     return selected
 
 
+def backfill_timings(connection: Connection, home: Path) -> dict[str, int]:
+    counts = {"written": 0, "skipped": 0}
+    for row in connection.execute("SELECT id, stages FROM items"):
+        try:
+            if queue._stages(row)["audio"]["state"] != "done":
+                continue
+            directory = queue._writable_item_dir(home, row["id"])
+            output = directory / "timings.json"
+            episode = directory / "episode.m4a"
+            script_path = directory / "script.json"
+            if output.exists() or output.is_symlink():
+                continue
+            if not episode.is_file() or not script_path.is_file():
+                continue
+
+            parsed_script = json.loads(script_path.read_bytes())
+            filenames = [f"{i:03d}.wav" for i in range(len(parsed_script["lines"]))]
+            complete_caches = (
+                cache
+                for cache in (directory / "audio_cache").glob("*/")
+                if all((cache / name).is_file() for name in filenames)
+            )
+            cache = max(
+                complete_caches, key=lambda path: path.stat().st_mtime_ns, default=None
+            )
+            if cache is None:
+                counts["skipped"] += 1
+                continue
+
+            timings = audio.timings_from_cache(parsed_script, cache)
+            duration = timings["duration_s"]
+            # shortcut: Estimate duration from 64 kbps AAC size, decode the M4A if more precision is needed.
+            estimated = episode.stat().st_size / 8000
+            if duration <= 0 or abs(estimated - duration) / duration > 0.15:
+                counts["skipped"] += 1
+                continue
+            audio.write_timings(output, timings)
+        except (
+            ValueError,
+            OSError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            OverflowError,
+        ):
+            counts["skipped"] += 1
+        else:
+            counts["written"] += 1
+    return counts
+
+
 def _render_audio(
     home: Path, item_id: str, backend: str, emitter: events.Emitter
 ) -> StageOutcome:

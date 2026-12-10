@@ -144,6 +144,33 @@ def test_run_resets_stale_stages_before_selecting_items(home, fake, capsys, mode
     assert stage_state(home, stale, "audio") == "pending"
 
 
+def test_tick_backfills_completed_episode(fake, capsys, rendered_episode):
+    timings = rendered_episode() / "timings.json"
+    original = timings.read_bytes()
+    timings.unlink()
+
+    assert main(["tick", "--json"]) == 0
+    assert lines(capsys)[0]["data"]["items"] == []
+    assert timings.read_bytes() == original
+
+
+def test_tick_logs_unexpected_backfill_error_and_runs(home, fake, monkeypatch, capsys):
+    item = add_paper(home)
+
+    def broken_backfill(connection, root):
+        raise RuntimeError("unexpected backfill failure")
+
+    monkeypatch.setattr(cli.runner, "backfill_timings", broken_backfill)
+
+    assert main(["tick", "--json"]) == 0
+    assert lines(capsys)[0]["data"]["items"][0]["item"] == item
+    logged = (paths.logs_dir(home) / "papercast.jsonl").read_text(encoding="utf-8")
+    entries = [json.loads(line) for line in logged.splitlines()]
+    [failure] = [entry for entry in entries if entry["event"] == "exception"]
+    assert failure["code"] == "timings_backfill"
+    assert "unexpected backfill failure" in failure["traceback"]
+
+
 def test_human_output(home, fake, capsys):
     add_paper(home)
     assert main(["tick"]) == 0
