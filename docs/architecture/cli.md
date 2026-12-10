@@ -35,7 +35,7 @@
 |---|---|---|
 | arXiv ID·주소 | `arxiv-<id>` (버전 접미사 `vN` 뗌) | `arxiv-2611.01234` |
 | DOI | `doi-<소문자 DOI, / 를 _ 로>` | `doi-10.1145_3411764.3445518` |
-| PDF 파일 | `pdf-<파일 sha256 앞 12자>` | `pdf-3fa9c1d2e4ab` |
+| PDF 파일 | `pdf-<파일 sha256 앞 12자>` | `pdf-3fa9c1d2e4ab` | — 제목 기본값은 파일명(확장자 제외)
 | 그 밖의 URL | `url-<URL sha256 앞 12자>` | `url-91c0d7a3b2ef` |
 
 ## 2. 출력 모양 (`--json`)
