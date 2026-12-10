@@ -1,9 +1,12 @@
 use std::{fs, path::Path, time::Duration};
 
-use gpui::{Div, FontWeight, HighlightStyle, StyledText, div, prelude::*};
+use gpui::{Div, FontWeight, HighlightStyle, StyledText, div, prelude::*, px, relative};
 use serde::Deserialize;
 
-use crate::theme::{Colors, FS_2XL, FS_XL, R_SM, SP_2, SP_5};
+use crate::{
+    settings::SubtitleStyle,
+    theme::{Colors, FS_2XL, FS_SM, FS_XL, R_LG, R_SM, SP_1, SP_2, SP_3, SP_5},
+};
 
 #[derive(Deserialize)]
 struct Script {
@@ -61,22 +64,25 @@ fn current_line(timings: &[LineTiming], position: Duration) -> Option<usize> {
 
 pub(super) struct SubtitleScript {
     script: Script,
-    timings: Vec<LineTiming>,
+    timings: Option<Vec<LineTiming>>,
 }
 
 impl SubtitleScript {
     pub(super) fn load(script: &Path, timings: Option<&Path>) -> Option<Self> {
-        let timings = fs::read_to_string(timings?).ok()?;
+        let timings = timings.and_then(|path| fs::read_to_string(path).ok());
         let script = fs::read_to_string(script.with_extension("json")).ok()?;
-        Self::parse(&script, &timings)
+        Self::parse(&script, timings.as_deref())
     }
 
-    fn parse(script: &str, timings: &str) -> Option<Self> {
-        let script: Script = serde_json::from_str(script).ok()?;
+    pub(super) fn has_timings(&self) -> bool {
+        self.timings.is_some()
+    }
+
+    fn parse_timings(timings: &str, line_count: usize) -> Option<Vec<LineTiming>> {
         let timings: Timings = serde_json::from_str(timings).ok()?;
         if timings.version != 1
             || timings.duration_s < 0.0
-            || timings.lines.len() != script.lines.len()
+            || timings.lines.len() != line_count
             || timings.lines.iter().any(|line| {
                 line.start_s < 0.0 || line.end_s < line.start_s || line.end_s > timings.duration_s
             })
@@ -84,10 +90,18 @@ impl SubtitleScript {
                 .lines
                 .windows(2)
                 .any(|pair| pair[0].end_s > pair[1].start_s)
-            || script
-                .chapters
-                .iter()
-                .any(|chapter| chapter.start_line >= script.lines.len())
+        {
+            return None;
+        }
+        Some(timings.lines)
+    }
+
+    fn parse(script: &str, timings: Option<&str>) -> Option<Self> {
+        let script: Script = serde_json::from_str(script).ok()?;
+        if script
+            .chapters
+            .iter()
+            .any(|chapter| chapter.start_line >= script.lines.len())
             || script
                 .chapters
                 .windows(2)
@@ -95,14 +109,18 @@ impl SubtitleScript {
         {
             return None;
         }
-        Some(Self {
-            script,
-            timings: timings.lines,
-        })
+        let timings = timings.and_then(|text| Self::parse_timings(text, script.lines.len()));
+        Some(Self { script, timings })
     }
 
-    pub(super) fn render(&self, position: Duration, c: &Colors) -> Div {
-        let current = current_line(&self.timings, position);
+    pub(super) fn render(
+        &self,
+        position: Option<Duration>,
+        style: SubtitleStyle,
+        c: &Colors,
+    ) -> Div {
+        let current =
+            position.and_then(|position| current_line(self.timings.as_deref()?, position));
         let mut chapters = self.script.chapters.iter().peekable();
         let mut body = div().flex().flex_col().gap(SP_2).line_height(SP_5).child(
             div()
@@ -115,21 +133,41 @@ impl SubtitleScript {
 
         for (index, line) in self.script.lines.iter().enumerate() {
             if let Some(chapter) = chapters.next_if(|chapter| chapter.start_line == index) {
-                body = body.child(
-                    div()
+                body = body.child(match style {
+                    SubtitleStyle::List => div()
                         .px(SP_2)
                         .pt(SP_2)
                         .text_size(FS_XL)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(chapter.title.clone()),
-                );
+                    SubtitleStyle::Chat => {
+                        let rule = || div().flex_1().h(px(1.)).bg(c.line);
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(SP_3)
+                            .pt(SP_3)
+                            .child(rule())
+                            .child(
+                                div()
+                                    .max_w(relative(0.8))
+                                    .text_center()
+                                    .text_size(FS_SM)
+                                    .text_color(c.text_2)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(chapter.title.clone()),
+                            )
+                            .child(rule())
+                    }
+                });
             }
             let speaker = line.speaker.name();
-            body = body.child(
-                div()
+            let active = current == Some(index);
+            body = body.child(match style {
+                SubtitleStyle::List => div()
                     .px(SP_2)
                     .rounded(R_SM)
-                    .when(current == Some(index), |row| row.bg(c.selection))
+                    .when(active, |row| row.bg(c.selection))
                     .child(
                         StyledText::new(format!("{speaker}: {}", line.text)).with_highlights([(
                             0..speaker.len(),
@@ -139,7 +177,31 @@ impl SubtitleScript {
                             },
                         )]),
                     ),
-            );
+                SubtitleStyle::Chat => div()
+                    .flex()
+                    .flex_col()
+                    .gap(SP_1)
+                    .when(matches!(line.speaker, Speaker::A), |row| row.items_start())
+                    .when(matches!(line.speaker, Speaker::B), |row| row.items_end())
+                    .child(
+                        div()
+                            .px(SP_2)
+                            .text_size(FS_SM)
+                            .text_color(c.text_2)
+                            .child(speaker),
+                    )
+                    .child(
+                        div()
+                            .max_w(relative(0.85))
+                            .px(SP_3)
+                            .py(SP_2)
+                            .rounded(R_LG)
+                            .border_1()
+                            .border_color(if active { c.accent } else { c.line })
+                            .bg(if active { c.selection } else { c.side })
+                            .child(line.text.clone()),
+                    ),
+            });
         }
         body
     }
@@ -164,7 +226,8 @@ mod tests {
 
     #[test]
     fn selects_latest_line_that_has_started() {
-        let script = SubtitleScript::parse(SCRIPT, TIMINGS).unwrap();
+        let script = SubtitleScript::parse(SCRIPT, Some(TIMINGS)).unwrap();
+        let timings = script.timings.as_deref().unwrap();
         for (millis, expected) in [
             (0, None),
             (499, None),
@@ -174,7 +237,7 @@ mod tests {
             (4_000, Some(1)),
         ] {
             assert_eq!(
-                current_line(&script.timings, Duration::from_millis(millis)),
+                current_line(timings, Duration::from_millis(millis)),
                 expected
             );
         }
@@ -183,7 +246,7 @@ mod tests {
 
     #[test]
     fn parses_script_chapters_and_speaker_names() {
-        let subtitles = SubtitleScript::parse(SCRIPT, TIMINGS).unwrap();
+        let subtitles = SubtitleScript::parse(SCRIPT, Some(TIMINGS)).unwrap();
         assert_eq!(subtitles.script.title, "논문 제목");
         assert_eq!(subtitles.script.chapters[1].start_line, 1);
         assert_eq!(subtitles.script.chapters[1].title, "마무리");
@@ -193,26 +256,50 @@ mod tests {
     }
 
     #[test]
-    fn rejects_malformed_or_mismatched_files() {
-        assert!(SubtitleScript::parse("{", TIMINGS).is_none());
-        assert!(SubtitleScript::parse(SCRIPT, "{").is_none());
-        assert!(
-            SubtitleScript::parse(SCRIPT, r#"{"version":1,"duration_s":0.0,"lines":[]}"#).is_none()
-        );
-        assert!(SubtitleScript::parse(SCRIPT, &TIMINGS.replace("2.0", "0.1")).is_none());
+    fn rejects_malformed_script_and_ignores_invalid_timings() {
+        assert!(SubtitleScript::parse("{", Some(TIMINGS)).is_none());
+        for invalid in [
+            "{",
+            r#"{"version":1,"duration_s":0.0,"lines":[]}"#,
+            &TIMINGS.replace("2.0", "0.1"),
+        ] {
+            let script = SubtitleScript::parse(SCRIPT, Some(invalid)).unwrap();
+            assert!(!script.has_timings());
+        }
     }
 
     #[test]
-    fn quietly_skips_missing_timing_files() {
+    fn builds_both_styles_with_and_without_playback() {
+        use crate::theme::{Palette, Scheme};
+
+        let script = SubtitleScript::parse(SCRIPT, Some(TIMINGS)).unwrap();
+        let colors = Colors::of(Palette::Ink, Scheme::Light);
+        for style in [SubtitleStyle::List, SubtitleStyle::Chat] {
+            for position in [None, Some(Duration::from_secs(2))] {
+                script.render(position, style, colors);
+            }
+        }
+    }
+
+    #[test]
+    fn loads_script_with_optional_timing_file() {
         let dir = std::env::temp_dir().join(format!("papercast-subtitles-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let script = dir.join("script.json");
         let timings = dir.join("timings.json");
         fs::write(&script, SCRIPT).unwrap();
-        assert!(SubtitleScript::load(&script, None).is_none());
-        assert!(SubtitleScript::load(&script, Some(&timings)).is_none());
+        assert!(!SubtitleScript::load(&script, None).unwrap().has_timings());
+        assert!(
+            !SubtitleScript::load(&script, Some(&timings))
+                .unwrap()
+                .has_timings()
+        );
         fs::write(&timings, TIMINGS).unwrap();
-        assert!(SubtitleScript::load(&script, Some(&timings)).is_some());
+        assert!(
+            SubtitleScript::load(&script, Some(&timings))
+                .unwrap()
+                .has_timings()
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }

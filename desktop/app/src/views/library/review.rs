@@ -5,6 +5,7 @@ use papercast_service::cli::Item;
 
 use super::{DetailTab, Library, markdown, paper_title, subtitles::SubtitleScript};
 use crate::{
+    settings::SubtitleStyle,
     theme::{Colors, FS_SM, SP_1, SP_2, SP_4},
     widgets::{ButtonKind, button},
 };
@@ -38,7 +39,9 @@ impl Reader {
     }
 
     pub(super) fn has_timings(&self) -> bool {
-        self.subtitles.is_some()
+        self.subtitles
+            .as_ref()
+            .is_some_and(SubtitleScript::has_timings)
     }
 }
 
@@ -64,7 +67,9 @@ impl Library {
             let (contents, subtitles) = cx
                 .background_executor()
                 .spawn(async move {
-                    let subtitles = SubtitleScript::load(&file, timings.as_deref());
+                    let subtitles = matches!(document, Document::Script)
+                        .then(|| SubtitleScript::load(&file, timings.as_deref()))
+                        .flatten();
                     (read_document(document, file), subtitles)
                 })
                 .await;
@@ -115,12 +120,14 @@ impl Library {
                         .update(cx, |player, cx| player.toggle_subtitles(cx));
                 }))
         });
-        let subtitles = reader
-            .subtitles
-            .as_ref()
-            .filter(|_| enabled && player.current() == Some(item.id.as_str()));
+        let style = self.state.read(cx).settings.subtitle_style;
+        let position = (enabled && player.current() == Some(item.id.as_str()))
+            .then(|| player.snapshot().position);
+        let subtitles = reader.subtitles.as_ref().filter(|script| {
+            style == SubtitleStyle::Chat || (position.is_some() && script.has_timings())
+        });
         let body = match (&reader.contents, subtitles) {
-            (_, Some(script)) => script.render(player.snapshot().position, c),
+            (_, Some(script)) => script.render(position, style, c),
             (None, _) => div().text_color(c.text_2).child("불러오는 중"),
             (Some(Err(error)), _) => {
                 let document = reader.document;
