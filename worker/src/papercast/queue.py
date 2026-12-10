@@ -148,19 +148,21 @@ def add(
 ) -> tuple[dict, bool]:
     kind, source_ref, item_id = resolver.resolve(ref)
     stages = {stage: {"state": "pending"} for stage in STAGES}
+    title = None
     if kind == "pdf":
         stages["fetch"]["state"] = "done"
+        title = " ".join(Path(source_ref).stem.split()) or None
     now = _now()
     with connection:
         cursor = connection.execute(
             """
             INSERT INTO items (
                 id, source_kind, source_ref, target, tier, position,
-                note, stages, created_at, updated_at
+                note, stages, title, created_at, updated_at
             ) VALUES (
                 ?, ?, ?, ?, ?,
                 (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE tier = ?),
-                ?, ?, ?, ?
+                ?, ?, ?, ?, ?
             ) ON CONFLICT(id) DO NOTHING
             """,
             (
@@ -172,6 +174,7 @@ def add(
                 tier,
                 note,
                 json.dumps(stages),
+                title,
                 now,
                 now,
             ),

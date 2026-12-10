@@ -49,6 +49,14 @@ def test_add_deduplication_and_target_escalation(home, invoke):
     assert invoke("list")["total"] == 1
 
 
+def test_add_pdf_defaults_title_to_file_name(home, tmp_path, invoke):
+    paper = tmp_path / "What Do We See  in Them?.pdf"
+    paper.write_bytes(b"%PDF-title")
+    item = invoke("add", str(paper))["items"][0]
+    assert item["id"].startswith("pdf-")
+    assert item["title"] == "What Do We See in Them?"
+
+
 def test_add_copies_pdf_and_show_exposes_files(home, tmp_path, invoke):
     paper = tmp_path / "example.pdf"
     paper.write_bytes(b"%PDF-example")
