@@ -144,7 +144,9 @@ def run(
         with (directory / "paper.txt").open(encoding="utf-8") as paper:
             paper_text = paper.read(prompts.MAX_PAPER_CHARS + 1)
     except FileNotFoundError:
-        return ScriptOutcome("failed", error="paper_text_missing")
+        if not item.get("stages", {}).get("fetch", {}).get("imported"):
+            return ScriptOutcome("failed", error="paper_text_missing")
+        paper_text = ""
     except (OSError, UnicodeError):
         return ScriptOutcome("failed", error="paper_text_error")
     try:

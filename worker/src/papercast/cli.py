@@ -407,6 +407,55 @@ class Edit:
         return _item_output(args, root, row)
 
 
+class Import:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "import", help="Import audio or a review", allow_abbrev=False
+        )
+        parser.add_argument("--title", required=True)
+        parser.add_argument("--audio", type=Path)
+        parser.add_argument("--review", type=Path)
+        parser.add_argument("--pdf", type=Path)
+        parser.add_argument("--authors", help="Semicolon-separated author names")
+        parser.add_argument("--year", type=int)
+        parser.add_argument("--venue")
+        parser.add_argument("--target", choices=queue.TARGETS, default="review")
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        root = paths.home(args.home)
+        authors = args.authors.split(";") if args.authors is not None else None
+        try:
+            with closing(db.connect(paths.db_path(root))) as connection:
+                item, created, warnings = queue.add_import(
+                    connection,
+                    root,
+                    title=args.title,
+                    audio_path=args.audio,
+                    review_path=args.review,
+                    pdf_path=args.pdf,
+                    authors=authors,
+                    year=args.year,
+                    venue=args.venue,
+                    target=args.target,
+                )
+        except ValueError as error:
+            raise UsageError(str(error)) from error
+        except (OSError, RuntimeError) as error:
+            return fail(ERROR, str(error), json_output=args.json)
+        except subprocess.CalledProcessError:
+            return fail(ERROR, "Audio conversion to M4A failed", json_output=args.json)
+        return ok(
+            {"item": item, "created": created, "warnings": warnings},
+            json_output=args.json,
+            summary="\n".join(
+                [_item_summary(item), *(f"Warning: {warning}" for warning in warnings)]
+            ),
+        )
+
+
 class Metadata:
     @staticmethod
     def register(subparsers):
@@ -1006,6 +1055,7 @@ class Service:
 COMMANDS = [
     Status,
     Add,
+    Import,
     List,
     Show,
     Move,

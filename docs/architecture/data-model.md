@@ -81,3 +81,9 @@ papers(
 )
 runs(id, started_at, finished_at, trigger, result_json)   -- tick 실행 기록
 ```
+
+### 2.1 가져온 항목
+
+현재 워커 큐의 `items` 테이블에서 가져온 항목은 `source_kind`가 `import`이고 `source_ref`는 가져올 때 쓴 제목이에요. `stages`의 각 단계 객체에는 `state`와 함께 선택 필드 `imported`와 `skipped`를 둘 수 있어요. 가져온 항목의 `fetch`와 입력 파일에 해당하는 단계는 `{"state": "done", "imported": true}`예요. 가져오기 때문에 생략한 단계는 `{"state": "done", "imported": true, "skipped": true}`예요.
+
+`library/<id>/meta.json`에는 `imported_parts` 배열을 저장해요. 실제로 받은 파일 종류만 `audio`, `review`, `pdf` 순서로 담아요. 예를 들어 리뷰와 PDF를 가져오면 `{"imported_parts": ["review", "pdf"]}`예요. [CLI 가져오기](cli.md#413-import)

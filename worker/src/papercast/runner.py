@@ -228,7 +228,14 @@ def execute(
             return outcome
         handler = _TEXT_STAGES[stage]
         extracted = _extract_if_needed(item, home)
-        if extracted is not None and extracted.state != "done":
+        can_use_review_alone = stage == "script" and item["stages"]["fetch"].get(
+            "imported"
+        )
+        if (
+            extracted is not None
+            and extracted.state != "done"
+            and not can_use_review_alone
+        ):
             outcome = StageOutcome("failed", error=extracted.error)
         else:
             warned = set()
