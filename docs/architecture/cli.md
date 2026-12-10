@@ -23,6 +23,7 @@
 ├── papercast.lock           파일 잠금(flock) + {pid, run_id, trigger, started_at} JSON
 ├── library/<id>/            paper.pdf  paper.txt  review.md  script.json  script.md  episode.m4a  timings.json  meta.json
 ├── jobs/<job_id>/           엔진 작업 폴더(끝나면 지움)
+├── tmp/                     tts-sample.m4a
 ├── prompts/                 프롬프트 캐시(나중에 백엔드에서 받은 것)
 └── logs/                    papercast.jsonl(실행 로그, 아래 "실행 로그" 절), launchd.log. 프롬프트·논문 전문은 안 남김
 ```
@@ -315,6 +316,16 @@ papercast-cli timings [--json]
 - 캐시를 사용할 수 없거나, 64 kbps 기준으로 파일 크기에서 추정한 재생 시간이 캐시로 계산한 재생 시간과 15% 넘게 차이 나면 해당 항목을 건너뛰어요.
 - `--json` 출력 `data`의 `written`은 복구한 항목 수, `skipped`는 복구 대상 중 건너뛴 항목 수예요. 일꾼이 잠금을 사용 중이면 종료 코드 4(`busy`)로 끝나요.
 
+### 4.12 `tts-sample`
+
+```
+papercast-cli tts-sample [--speed X] [--backend qwen3|supertonic|fake] [--json]
+```
+
+- 한국어 대사 두 줄을 로컬에서 합성해 `<home>/tmp/tts-sample.m4a`를 새로 쓰거나 덮어써요. 큐·DB·실행 잠금과 독립적으로 실행해요.
+- 옵션을 생략하면 각각 `audio.speed`와 `audio.backend`를 사용해요. 1.0배 이외 속도에는 `ffmpeg`가 필요해요.
+- `--json` 출력의 `data`에는 `path`(절대 경로), `duration_s`(초), `backend`, `speed`가 들어가요. 선택한 백엔드가 설치되어 있지 않으면 종료 코드 1(`error`)과 설치 방법을 반환해요.
+
 ## 5. 6시간 스케줄 (GUI 없을 때)
 
 - LaunchAgent `com.papercast.tick`(제안): 자주(예: **30분마다** + 로그인 때) `papercast-cli tick --if-due --trigger launchd --events jsonl`을 불러요. 로그는 `<home>/logs/launchd.log`.
@@ -344,6 +355,7 @@ codex_min_remaining_pct = 15
 
 [audio]
 backend = "qwen3"       # qwen3 | supertonic | fake(테스트용)
+speed = 1.0
 
 [ui]
 palette = "ink"        # ink | metro | celadon
@@ -353,6 +365,12 @@ subtitle_style = "list"  # list | chat
 ```
 
 - 위 키는 `config get/set`으로 읽고 쓸 수 있어요.
+
+| 오디오 설정 키 | 기본값 | 허용값 |
+|---|---|---|
+| `audio.backend` | `qwen3` | `qwen3`, `supertonic`, `fake`(테스트용) |
+| `audio.speed` | `1.0` | 0.8~1.5배 |
+
 - `ui`는 데스크톱 앱 설정이에요(외관, 주기 실행 켜짐, 대본 보기). 워커는 쓰지 않고 앱이 `config get/set`으로 읽고 써요.
 - 한도 기본값은 사용자 규칙 "남은 사용량 15% 아래면 멈춤"(5시간·주간 어느 창이든)에 맞춰요([engines](engines.md) 2절의 20/10은 제안값이었음).
 - 설정 파일이 없어도 위 기본값으로 돌아요. 알 수 없는 키는 경고만.

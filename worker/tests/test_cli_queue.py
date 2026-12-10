@@ -4,22 +4,6 @@ from contextlib import closing
 import pytest
 
 from papercast import db, lock, paths
-from papercast.cli import main
-
-
-@pytest.fixture
-def invoke(home, capsys):
-    def run(*args, exit_code=0):
-        assert main(["--home", str(home), "--json", *args]) == exit_code
-        out, err = capsys.readouterr()
-        assert err == ""
-        assert len(out.splitlines()) == 1
-        payload = json.loads(out)
-        assert payload["v"] == 1
-        assert payload["ok"] == (exit_code == 0)
-        return payload["data"] if exit_code == 0 else payload
-
-    return run
 
 
 def write_stages(home, item_id, **stages):
