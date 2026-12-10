@@ -3,7 +3,7 @@ TEAM_STATUS.md
 MANAGER_NOTES.md
 # local data
 *.pdf
-library/
+/library/
 poc/inputs/
 poc/out/
 .venv/
