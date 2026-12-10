@@ -1,0 +1,56 @@
+import os
+from functools import cache, cached_property
+
+import boto3
+from botocore.config import Config
+
+from .storage import Store
+from .tokens import Tokens
+
+
+class Services:
+    @cached_property
+    def aws(self):
+        return boto3.Session()
+
+    @cached_property
+    def store(self):
+        return Store(self.aws.resource("dynamodb").Table(os.environ["TABLE_NAME"]))
+
+    @cached_property
+    def s3(self):
+        return self.aws.client("s3", config=Config(signature_version="s3v4"))
+
+    @cached_property
+    def bucket(self):
+        return os.environ["BUCKET_NAME"]
+
+    @cached_property
+    def tokens(self):
+        return Tokens(
+            kms=self.aws.client("kms"),
+            key_id=os.environ["JWT_KMS_KEY_ID"],
+            issuer=os.environ["ISSUER"],
+            audience=os.getenv("AUDIENCE", "papercast"),
+        )
+
+    @cached_property
+    def google_client_ids(self):
+        ids = tuple(
+            part.strip() for part in os.environ["GOOGLE_CLIENT_IDS"].split(",") if part.strip()
+        )
+        if not ids:
+            raise ValueError("GOOGLE_CLIENT_IDS must contain at least one client ID")
+        return ids
+
+    @cached_property
+    def device_pepper(self):
+        pepper = os.environ["DEVICE_PEPPER"].encode()
+        if len(pepper) < 32:
+            raise ValueError("DEVICE_PEPPER must be at least 32 UTF-8 bytes")
+        return pepper
+
+
+@cache
+def services():
+    return Services()

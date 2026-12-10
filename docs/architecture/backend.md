@@ -2,6 +2,15 @@
 
 전체 그림은 [overview](overview.md). API는 [api](api.md), 저장 구조는 [data-model](data-model.md), 감시는 [watchdog](../ops/watchdog.md), 배포 위치는 [deploy](../ops/deploy.md).
 
+## v0 범위
+
+- Google 로그인과 자체 토큰, 기기 등록·폐기, 에피소드 목록·상세, 재생 파일의 서명 URL, 재생 진행 상태 동기화, Mac 일꾼의 완성된 오디오·대본·줄별 시각 파일 업로드를 포함해요. 타입은 [OpenAPI 계약](../../backend/openapi.yaml)에 있어요.
+- 큐·추천·PDF 업로드, 설정·프롬프트·RSS, 다시 만들기·평점, 운영자 API와 등급·사용량 API, 워치독·하트비트, 서버가 관리하는 파이프라인은 이후 범위예요.
+
+### 구현 상태
+
+Python 3.12 Lambda의 v0 작업 18개를 `backend/`에 구현했어요. moto로 DynamoDB·S3·KMS를 구성해 로컬에서 테스트하고 OpenAPI 응답을 검사해요. 실환경 검증에는 [백엔드 README의 사용자 작업](../../backend/README.md#사용자가-해야-할-목록)이 필요해요.
+
 ## 1. EC2 vs 서버리스
 
 | | EC2 (예: t4g.small) | 서버리스 (Lambda + API Gateway + DynamoDB) |

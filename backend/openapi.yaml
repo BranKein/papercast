@@ -1,0 +1,1004 @@
+openapi: 3.1.0
+info:
+  title: Papercast API
+  version: 0.1.0
+  description: |
+    Listen-only backend v0. Clients send requests over HTTPS (TLS 1.2 or later).
+    Protected operations derive user identity from the access token's sub claim.
+    User identity is never supplied in the path or request body.
+    A resource owned by another user is indistinguishable from a missing resource (404).
+    Provisional wire details and unresolved decisions are listed in docs/architecture/api.md.
+
+paths:
+  /auth/google:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      operationId: signInWithGoogle
+      summary: Exchange a Google ID token for a Papercast session
+      description: Verify signature, issuer, audience, expiration, and verified email, then check the v0 invite list before issuing a session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleSignInRequest'
+            example: {id_token: example-google-id-token}
+      responses:
+        '200':
+          $ref: '#/components/responses/UserTokens'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /auth/refresh:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      operationId: refreshSession
+      summary: Rotate the refresh token and issue a new token pair
+      description: A previously rotated token triggers revocation of its entire session family, a DynamoDB audit entry, and a structured log record. The push notification channel is undecided and is not implemented in v0.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            example: {refresh: example-refresh-token}
+      responses:
+        '200':
+          $ref: '#/components/responses/UserTokens'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /auth/logout:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      operationId: logOut
+      summary: Revoke the current refresh token family
+      security:
+        - userAccess: []
+      responses:
+        '204':
+          description: The current session's refresh token family has been revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /auth/device:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      operationId: authenticateWorkerDevice
+      summary: Exchange worker device credentials for a worker access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceAuthRequest'
+            example: {device_id: device-mac, device_secret: example-device-secret}
+      responses:
+        '200':
+          description: A worker JWT valid for 15 minutes for /worker/* only.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerToken'
+              example: {access: example-worker-access-token}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /me:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: getProfile
+      summary: Read the signed-in user's profile
+      security:
+        - userAccess: []
+      responses:
+        '200':
+          description: User profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+              example:
+                user_id: user-123
+                email: listener@example.com
+                name: Listener
+                created_at: '2026-12-10T00:00:00Z'
+                status: active
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /devices:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: listDevices
+      summary: List the user's registered devices
+      security:
+        - userAccess: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of devices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePage'
+              example:
+                items:
+                  - device_id: device-mac
+                    name: My Mac
+                    kind: worker
+                    last_seen_at: '2026-12-10T01:00:00Z'
+                    status: active
+                next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: registerDevice
+      summary: Register a worker or an iPhone
+      description: Worker registration returns a device secret once. iPhone registration binds the current refresh token family to the device.
+      security:
+        - userAccess: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterDeviceRequest'
+            examples:
+              worker:
+                value: {name: My Mac, kind: worker}
+              iphone:
+                value: {name: My iPhone, kind: iphone}
+      responses:
+        '201':
+          description: Device registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceRegistration'
+              examples:
+                worker:
+                  value: {device_id: device-mac, device_secret: example-device-secret}
+                iphone:
+                  value: {device_id: device-iphone}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /devices/{id}:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+      - $ref: '#/components/parameters/RequestId'
+    delete:
+      operationId: revokeDevice
+      summary: Revoke a device
+      description: Revokes worker device credentials or terminates the refresh token family bound to an iPhone. Subsequent requests with revoked device access are rejected.
+      security:
+        - userAccess: []
+      responses:
+        '204':
+          description: Device revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /episodes:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: listEpisodes
+      summary: List the user's playable episodes and listening summaries
+      security:
+        - userAccess: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of episodes with verified audio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpisodePage'
+              example:
+                items:
+                  - id: episode-123
+                    title: A Paper on Graphs
+                    authors: []
+                    year: null
+                    venue: null
+                    duration_s: 900.5
+                    imported: true
+                    created_at: '2026-12-10T01:00:00Z'
+                    listening: null
+                next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /episodes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: getEpisode
+      summary: Read episode metadata and file availability
+      security:
+        - userAccess: []
+      responses:
+        '200':
+          description: A playable episode. Both availability flags are false for an audio-only import.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpisodeDetail'
+              example:
+                id: episode-123
+                title: A Paper on Graphs
+                authors: []
+                year: null
+                venue: null
+                duration_s: 900.5
+                imported: true
+                created_at: '2026-12-10T01:00:00Z'
+                listening:
+                  position_s: 120.5
+                  duration_s: 900.5
+                  state: in_progress
+                  updated_at: '2026-12-10T01:02:00Z'
+                has_script: false
+                has_timings: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /episodes/{id}/audio:
+    parameters:
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: getEpisodeAudioUrl
+      summary: Issue a signed GET URL for streaming or downloading audio
+      security:
+        - userAccess: []
+      parameters:
+        - name: mode
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [stream, download]
+      responses:
+        '200':
+          description: Signed GET URL valid for 15 minutes. Downloads are verified against sha256 before storage.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AudioDownload'
+              example:
+                url: 'https://files.example.com/episode.m4a?signature=example'
+                expires_at: '2026-12-10T01:15:00Z'
+                sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                size: 24000000
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /episodes/{id}/script:
+    parameters:
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: getEpisodeScriptUrl
+      summary: Issue a signed GET URL for a verified script.md
+      security:
+        - userAccess: []
+      responses:
+        '200':
+          $ref: '#/components/responses/SignedDownload'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /episodes/{id}/timings:
+    parameters:
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: getEpisodeTimingsUrl
+      summary: Issue a signed GET URL for a verified timings.json
+      security:
+        - userAccess: []
+      responses:
+        '200':
+          $ref: '#/components/responses/SignedDownload'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /episodes/{id}/progress:
+    parameters:
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      operationId: getListeningProgress
+      summary: Read the stored listening progress
+      security:
+        - userAccess: []
+      responses:
+        '200':
+          description: Current progress. An episode with no listening record has null progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgressResponse'
+              example:
+                progress: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: putListeningProgress
+      summary: Save listening progress if its timestamp is at least as recent as the stored one
+      description: |
+        Compare updated_at as instants and save in UTC. A strictly older write returns 200
+        with applied false and the stored record. Equal timestamps follow the local CLI
+        rule and apply the incoming write. Clamp position_s to duration_s when supplied.
+      security:
+        - userAccess: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListeningProgress'
+            example:
+              position_s: 100
+              duration_s: 900.5
+              state: in_progress
+              updated_at: '2026-12-10T01:01:00Z'
+              device_id: device-iphone
+      responses:
+        '200':
+          description: The stored progress after the comparison, including when the write was too old.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgressWriteResult'
+              examples:
+                applied:
+                  value:
+                    applied: true
+                    progress:
+                      position_s: 100
+                      duration_s: 900.5
+                      state: in_progress
+                      updated_at: '2026-12-10T01:01:00Z'
+                      device_id: device-iphone
+                olderWrite:
+                  value:
+                    applied: false
+                    progress:
+                      position_s: 120.5
+                      duration_s: 900.5
+                      state: in_progress
+                      updated_at: '2026-12-10T01:02:00Z'
+                      device_id: device-mac
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /worker/episodes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/RequestId'
+    put:
+      operationId: upsertWorkerEpisode
+      summary: Create or update episode metadata
+      description: |
+        Upsert by episode id within the worker token's user scope. Repeating a request
+        for the same id does not create another episode or reset verified files or listening progress.
+      security:
+        - workerAccess: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EpisodeMetadata'
+            example:
+              title: A Paper on Graphs
+              authors: []
+              year: null
+              venue: null
+              duration_s: 900.5
+              imported: true
+              created_at: '2026-12-10T01:00:00Z'
+      responses:
+        '204':
+          description: Episode metadata stored.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /worker/episodes/{id}/artifacts:
+    parameters:
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      operationId: signEpisodeArtifactUpload
+      summary: Issue a signed PUT URL for one episode artifact
+      description: |
+        The server checks episode ownership, file kind, content type, and the size limit
+        for that kind. The server chooses the object key under the token user's prefix.
+        Send all returned headers with the PUT. An upload is pending until completion.
+      security:
+        - workerAccess: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArtifactUploadRequest'
+            example:
+              kind: audio
+              sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+              size: 24000000
+              content_type: audio/mp4
+      responses:
+        '200':
+          description: Signed PUT URL valid for 10 minutes, with the headers bound to its signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactUpload'
+              example:
+                upload_id: upload-456
+                url: 'https://files.example.com/episode.m4a?signature=example'
+                expires_at: '2026-12-10T01:10:00Z'
+                headers:
+                  Content-Type: audio/mp4
+                  Content-Length: '24000000'
+                  x-amz-checksum-sha256: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /worker/episodes/{id}/artifacts/{kind}/complete:
+    parameters:
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/ArtifactKind'
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      operationId: completeEpisodeArtifactUpload
+      summary: Verify and publish an uploaded artifact
+      description: |
+        The upload must belong to the authenticated worker device and match the episode
+        and kind. The server compares object size and SHA-256 against the signed upload
+        declaration using HeadObject. A mismatch rejects and removes the pending object.
+        Record successful verification and rejected checksum mismatches in the audit log.
+        Keep published files isolated from pending uploads. Retrying completion of the same
+        verified upload succeeds without duplicating the artifact. An episode becomes
+        playable when its audio passes verification.
+      security:
+        - workerAccess: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteArtifactUploadRequest'
+            example: {upload_id: upload-456}
+      responses:
+        '204':
+          description: Artifact verified and recorded.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: Uploaded object size or checksum does not match the declaration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example: {v: 1, ok: false, error: {code: checksum_mismatch, message: Uploaded checksum does not match.}}
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+components:
+  securitySchemes:
+    userAccess:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: ES256 user access token with sub=user_id and scope=user. Valid for 15 minutes.
+    workerAccess:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Worker access token with sub=user_id, device_id, and scope=worker. Valid for 15 minutes and accepted only on /worker/*.
+
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      description: Optional request correlation identifier.
+      schema:
+        type: string
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque next_cursor from the previous page of this list.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      description: Requested page size. The default and maximum are undecided.
+      schema:
+        type: integer
+        minimum: 1
+    DeviceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    EpisodeId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/EpisodeId'
+    ArtifactKind:
+      name: kind
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ArtifactKind'
+
+  responses:
+    UserTokens:
+      description: User access JWT valid for 15 minutes and a refresh token valid for 30 days.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/UserTokens'
+          example: {access: example-user-access-token, refresh: example-refresh-token}
+    SignedDownload:
+      description: Signed GET URL valid for 15 minutes for the requested file.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SignedDownload'
+          example:
+            url: 'https://files.example.com/artifact?signature=example'
+            expires_at: '2026-12-10T01:15:00Z'
+    Error:
+      description: Other request or server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Credentials are invalid, expired, revoked, or outside the required scope. Rejections issued by the API Gateway Lambda authorizer itself are API Gateway's default 401 response (HTTP API has no custom gateway responses), not the ErrorEnvelope; clients must treat any 401 as unauthorized.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ErrorEnvelope'
+              - $ref: '#/components/schemas/GatewayError'
+    Forbidden:
+      description: Google credentials were verified, but sign-in is not allowed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: No matching resource or available artifact in the authenticated user's scope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example: {v: 1, ok: false, error: {code: not_found, message: Resource does not exist.}}
+    RateLimited:
+      description: Request limit exceeded. v0 relies on API Gateway throttling, which answers with its own default 429 body (not the ErrorEnvelope) and without an audit entry; clients must treat any 429 as rate limited. Application-level limits that return the ErrorEnvelope and an audit entry are not in v0.
+      headers:
+        Retry-After:
+          description: Seconds until the caller may retry, when known.
+          schema:
+            type: integer
+            minimum: 0
+        X-RateLimit-Limit:
+          description: Request limit in the applicable window, when available.
+          schema:
+            type: integer
+            minimum: 0
+        X-RateLimit-Remaining:
+          description: Requests remaining in the applicable window, when available.
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GatewayError'
+          example: {message: Too Many Requests}
+
+  schemas:
+    GoogleSignInRequest:
+      type: object
+      additionalProperties: false
+      required: [id_token]
+      properties:
+        id_token: {type: string, minLength: 1}
+
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh]
+      properties:
+        refresh: {type: string, minLength: 1}
+
+    UserTokens:
+      type: object
+      required: [access, refresh]
+      properties:
+        access: {type: string}
+        refresh: {type: string}
+
+    DeviceAuthRequest:
+      type: object
+      additionalProperties: false
+      required: [device_id, device_secret]
+      properties:
+        device_id: {type: string, minLength: 1}
+        device_secret: {type: string, minLength: 1}
+
+    WorkerToken:
+      type: object
+      required: [access]
+      properties:
+        access: {type: string}
+
+    UserProfile:
+      type: object
+      required: [user_id, email, name, created_at, status]
+      properties:
+        user_id: {type: string}
+        email: {type: string, format: email}
+        name: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        status: {type: string, enum: [active, suspended]}
+
+    DeviceKind:
+      type: string
+      enum: [worker, iphone]
+
+    Device:
+      type: object
+      required: [device_id, name, kind, last_seen_at, status]
+      properties:
+        device_id: {type: string}
+        name: {type: string}
+        kind:
+          $ref: '#/components/schemas/DeviceKind'
+        last_seen_at: {type: [string, 'null'], format: date-time}
+        status: {type: string, enum: [active, revoked]}
+
+    DevicePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+        next_cursor: {type: [string, 'null']}
+
+    RegisterDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [name, kind]
+      properties:
+        name: {type: string, minLength: 1}
+        kind:
+          $ref: '#/components/schemas/DeviceKind'
+
+    DeviceRegistration:
+      type: object
+      required: [device_id]
+      properties:
+        device_id: {type: string}
+        device_secret:
+          type: string
+          description: Returned once for a worker registration. Omitted for an iPhone.
+
+    EpisodeId:
+      type: string
+      minLength: 1
+      description: Opaque episode identifier carried in a single path segment. The ID format is undecided.
+
+    EpisodeMetadata:
+      type: object
+      required: [title, authors, year, venue, duration_s, imported, created_at]
+      properties:
+        title: {type: string, minLength: 1}
+        authors:
+          type: array
+          description: Empty when unknown.
+          items: {type: string}
+        year: {type: [integer, 'null']}
+        venue: {type: [string, 'null']}
+        duration_s: {type: [number, 'null'], exclusiveMinimum: 0}
+        imported: {type: boolean}
+        created_at: {type: string, format: date-time}
+
+    Episode:
+      allOf:
+        - $ref: '#/components/schemas/EpisodeMetadata'
+        - type: object
+          required: [id, listening]
+          properties:
+            id:
+              $ref: '#/components/schemas/EpisodeId'
+            listening:
+              oneOf:
+                - $ref: '#/components/schemas/ListeningSummary'
+                - type: 'null'
+
+    EpisodeDetail:
+      allOf:
+        - $ref: '#/components/schemas/Episode'
+        - type: object
+          required: [has_script, has_timings]
+          properties:
+            has_script: {type: boolean}
+            has_timings: {type: boolean}
+
+    EpisodePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Episode'
+        next_cursor: {type: [string, 'null']}
+
+    SignedDownload:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url: {type: string, format: uri}
+        expires_at: {type: string, format: date-time}
+
+    AudioDownload:
+      allOf:
+        - $ref: '#/components/schemas/SignedDownload'
+        - type: object
+          required: [sha256, size]
+          properties:
+            sha256:
+              $ref: '#/components/schemas/Sha256'
+            size:
+              $ref: '#/components/schemas/FileSize'
+
+    ListeningSummary:
+      type: object
+      required: [position_s, state, updated_at]
+      properties:
+        position_s: {type: number, minimum: 0}
+        duration_s: {type: [number, 'null'], exclusiveMinimum: 0}
+        state: {type: string, enum: [in_progress, finished]}
+        updated_at: {type: string, format: date-time}
+
+    ListeningProgress:
+      allOf:
+        - $ref: '#/components/schemas/ListeningSummary'
+        - type: object
+          required: [device_id]
+          properties:
+            device_id: {type: string, minLength: 1}
+
+    ProgressResponse:
+      type: object
+      required: [progress]
+      properties:
+        progress:
+          oneOf:
+            - $ref: '#/components/schemas/ListeningProgress'
+            - type: 'null'
+
+    ProgressWriteResult:
+      type: object
+      required: [applied, progress]
+      properties:
+        applied: {type: boolean}
+        progress:
+          $ref: '#/components/schemas/ListeningProgress'
+
+    ArtifactKind:
+      type: string
+      enum: [audio, timings, script]
+      description: Maps to episode.m4a, timings.json, and script.md respectively.
+
+    Sha256:
+      type: string
+      description: SHA-256 of the complete file bytes. Lowercase hex is the proposed JSON representation.
+      pattern: '^[0-9a-f]{64}$'
+
+    FileSize:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Size in bytes. Per-kind upload limits are undecided.
+
+    ArtifactUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, sha256, size, content_type]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ArtifactKind'
+        sha256:
+          $ref: '#/components/schemas/Sha256'
+        size:
+          $ref: '#/components/schemas/FileSize'
+        content_type:
+          type: string
+      oneOf:
+        - properties:
+            kind: {type: string, const: audio}
+            content_type: {type: string, const: audio/mp4}
+        - properties:
+            kind: {type: string, const: timings}
+            content_type: {type: string, const: application/json}
+        - properties:
+            kind: {type: string, const: script}
+            content_type: {type: string, const: text/markdown}
+
+    ArtifactUpload:
+      type: object
+      required: [upload_id, url, expires_at, headers]
+      properties:
+        upload_id:
+          type: string
+          description: Opaque identifier for this signed upload, used to verify completion.
+        url: {type: string, format: uri}
+        expires_at: {type: string, format: date-time}
+        headers:
+          $ref: '#/components/schemas/SignedUploadHeaders'
+
+    SignedUploadHeaders:
+      type: object
+      required: [Content-Type, Content-Length, x-amz-checksum-sha256]
+      properties:
+        Content-Type: {type: string}
+        Content-Length:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        x-amz-checksum-sha256:
+          type: string
+          contentEncoding: base64
+
+    CompleteArtifactUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [upload_id]
+      properties:
+        upload_id: {type: string, minLength: 1}
+
+    ErrorEnvelope:
+      type: object
+      required: [v, ok, error]
+      properties:
+        v: {type: integer, const: 1}
+        ok: {type: boolean, const: false}
+        error:
+          $ref: '#/components/schemas/ApiError'
+
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string}
+
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message:
+          type: string
+          description: Diagnostic message in English. Clients use code to select localized copy.

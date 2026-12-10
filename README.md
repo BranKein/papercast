@@ -34,8 +34,8 @@
 | [엔진 설정](docs/architecture/engines.md) | 단계별 Claude/Codex·모델, 사용량 확인, 폴백 |
 | [Mac 일꾼 파이프라인](docs/architecture/worker-pipeline.md) | 실행 방식 비교, 모듈, 목표 단계·단계별 상태·6시간 tick과 수동 실행, 스택 |
 | [리뷰와 팟캐스트 생성](docs/architecture/review-and-podcast.md) | Claude 리뷰 프롬프트, NotebookLM 생성 옵션 |
-| [백엔드](docs/architecture/backend.md) | AWS 서버리스, Google 로그인, 비용 |
-| [API](docs/architecture/api.md) | 엔드포인트 초안 (사용자·일꾼·상태) |
+| [백엔드](docs/architecture/backend.md) | 듣기 전용 v0 범위, AWS 서버리스, Google 로그인, 비용 |
+| [API](docs/architecture/api.md) | [듣기 전용 v0 OpenAPI 계약](backend/openapi.yaml), 장기 엔드포인트 초안 |
 | [데이터 모델](docs/architecture/data-model.md) | DynamoDB 항목, S3 키, 일꾼 SQLite |
 | [PC 데스크톱 앱](docs/architecture/desktop-app.md) | GPUI 화면, 끌어 놓기, 성숙도·리스크·대안 |
 | [iPhone 앱](docs/architecture/mobile-app.md) | Flutter, yometeku에서 가져올 것, 알림 |
