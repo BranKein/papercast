@@ -81,6 +81,9 @@ def item_json(root: Path, row: Row) -> dict:
     return {
         "id": row["id"],
         "title": row["title"],
+        "authors": json.loads(row["authors"]) if row["authors"] is not None else [],
+        "year": row["year"],
+        "venue": row["venue"],
         "source": {"kind": row["source_kind"], "ref": row["source_ref"]},
         "target": row["target"],
         "status": item_status(row["target"], stages),
@@ -253,6 +256,49 @@ def set_target(connection: Connection, item_id: str, target: str) -> Row:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         return _set_target(connection, get_row(connection, item_id), target)
+
+
+def edit(
+    connection: Connection,
+    item_id: str,
+    *,
+    title: str | None = None,
+    authors: list[str] | None = None,
+    year: int | None = None,
+    venue: str | None = None,
+) -> Row:
+    if title is not None:
+        title = title.strip()
+        if not title:
+            raise ValueError("Title must not be blank")
+    if year is not None and (not isinstance(year, int) or not 1000 <= year <= 2999):
+        raise ValueError("Year must be an integer between 1000 and 2999")
+    authors_json = None
+    if authors is not None:
+        authors_json = json.dumps(
+            [name for author in authors if (name := author.strip())]
+        )
+
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            """
+            UPDATE items SET title = COALESCE(:title, title),
+                authors = COALESCE(:authors, authors), year = COALESCE(:year, year),
+                venue = CASE WHEN :venue IS NULL THEN venue ELSE NULLIF(:venue, '') END,
+                updated_at = :updated_at
+            WHERE id = :id
+            """,
+            {
+                "title": title,
+                "authors": authors_json,
+                "year": year,
+                "venue": venue,
+                "updated_at": _now(),
+                "id": item_id,
+            },
+        )
+        return get_row(connection, item_id)
 
 
 def set_fetch_result(

@@ -9,6 +9,64 @@ import pytest
 from papercast import db, paths, queue
 
 
+def test_edit_paper_metadata(home, monkeypatch):
+    with closing(db.connect(paths.db_path(home))) as connection:
+        item, _ = queue.add(
+            connection, home, "2611.00001", target="review", tier=1, note=None
+        )
+        item_id = item["id"]
+        assert (item["authors"], item["year"], item["venue"]) == ([], None, None)
+
+        edited_at = "2026-12-10T02:00:00Z"
+        monkeypatch.setattr(queue, "_now", lambda: edited_at)
+        row = queue.edit(
+            connection,
+            item_id,
+            title="Paper title",
+            authors=[" Ada ", "", " 보라 ", "  "],
+            year=2024,
+            venue="ICML",
+        )
+        assert queue.item_json(home, row) == {
+            **item,
+            "title": "Paper title",
+            "authors": ["Ada", "보라"],
+            "year": 2024,
+            "venue": "ICML",
+            "updated_at": edited_at,
+        }
+
+        row = queue.edit(connection, item_id, venue="")
+        assert (
+            row["title"],
+            json.loads(row["authors"]),
+            row["year"],
+            row["venue"],
+        ) == ("Paper title", ["Ada", "보라"], 2024, None)
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [({"year": 999}, "Year"), ({"year": 3000}, "Year"), ({"title": "  "}, "Title")],
+)
+def test_edit_rejects_invalid_metadata(home, fields, message):
+    with closing(db.connect(paths.db_path(home))) as connection:
+        item, _ = queue.add(
+            connection, home, "2611.00001", target="review", tier=1, note=None
+        )
+        with pytest.raises(ValueError, match=message):
+            queue.edit(connection, item["id"], venue="ICML", **fields)
+        assert queue.item_json(home, queue.get_row(connection, item["id"])) == item
+
+
+def test_edit_missing_item(home):
+    with (
+        closing(db.connect(paths.db_path(home))) as connection,
+        pytest.raises(queue.ItemNotFound, match="missing"),
+    ):
+        queue.edit(connection, "missing", title="Paper title")
+
+
 def test_reset_running_preserves_attempts_and_other_states(home):
     with closing(db.connect(paths.db_path(home))) as connection:
         item, _ = queue.add(

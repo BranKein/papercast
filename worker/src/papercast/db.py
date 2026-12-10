@@ -2,7 +2,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = f"""
 BEGIN IMMEDIATE;
@@ -19,7 +19,10 @@ CREATE TABLE IF NOT EXISTS items (
     attempts INTEGER NOT NULL DEFAULT 0,
     last_error TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    authors TEXT,
+    year INTEGER,
+    venue TEXT
 );
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY NOT NULL,
@@ -64,6 +67,15 @@ def connect(path: Path) -> sqlite3.Connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == 0:
             connection.executescript(_SCHEMA)
+        elif version == 1:
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                # Another connection may have migrated while we waited for the lock.
+                if connection.execute("PRAGMA user_version").fetchone()[0] == 1:
+                    connection.execute("ALTER TABLE items ADD COLUMN authors TEXT")
+                    connection.execute("ALTER TABLE items ADD COLUMN year INTEGER")
+                    connection.execute("ALTER TABLE items ADD COLUMN venue TEXT")
+                    connection.execute("PRAGMA user_version = 2")
         elif version != SCHEMA_VERSION:
             raise ValueError(f"Unsupported database schema version: {version}")
     except BaseException:
