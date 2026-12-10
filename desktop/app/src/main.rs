@@ -45,12 +45,18 @@ fn main() {
         theme::Theme::set(cx, settings.palette, settings.mode);
         let state = cx.new(|cx| AppState::new(settings, cx));
         cx.set_global(Resident(state.clone()));
-        let player = cx.new(|_| areas::mini_player::MiniPlayer::new());
-        cx.set_global(areas::mini_player::Handle(player));
-        cx.on_app_quit(|cx| {
+        let player = cx.new(|_| areas::mini_player::MiniPlayer::new(state.clone()));
+        cx.set_global(areas::mini_player::Handle(player.clone()));
+        cx.on_window_closed(|cx, _| {
+            let player = cx.global::<areas::mini_player::Handle>().0.clone();
+            player.update(cx, |player, cx| player.record_position(cx));
+        })
+        .detach();
+        cx.on_app_quit(move |cx| {
+            let flush = player.update(cx, |player, cx| player.flush_on_quit(cx));
             let state = cx.global::<Resident>().0.clone();
             state.update(cx, |state, _| state.shutdown_service());
-            std::future::ready(())
+            flush
         })
         .detach();
         // On macOS closing the last window does not quit (gpui `QuitMode::Default`), so the

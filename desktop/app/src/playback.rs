@@ -16,6 +16,7 @@ pub(crate) struct PlaybackStore {
     #[serde(skip)]
     path: Option<PathBuf>,
     pub speed: f32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     positions: BTreeMap<String, f64>,
 }
 
@@ -70,12 +71,8 @@ impl PlaybackStore {
         Duration::try_from_secs_f64(*self.positions.get(id)?).ok()
     }
 
-    pub fn set_position(&mut self, id: &str, position: Duration) {
-        self.positions.insert(id.to_owned(), position.as_secs_f64());
-    }
-
-    pub fn clear_position(&mut self, id: &str) {
-        self.positions.remove(id);
+    pub fn clear_position(&mut self, id: &str) -> bool {
+        self.positions.remove(id).is_some()
     }
 }
 
@@ -104,7 +101,9 @@ mod tests {
             assert_eq!(store.speed, 1.0);
             assert_eq!(store.position("episode"), None);
             store.speed = 1.25;
-            store.set_position("episode", position);
+            store
+                .positions
+                .insert("episode".into(), position.as_secs_f64());
             store.save().unwrap();
 
             let store = PlaybackStore::load(Some(path));
@@ -142,19 +141,31 @@ mod tests {
     }
 
     #[test]
-    fn clearing_one_position_preserves_other_episodes() {
+    fn clearing_legacy_positions_preserves_speed_and_other_episodes() {
         with_playback_path("clear", |path| {
             let mut store = PlaybackStore::load(Some(path.clone()));
             let position = Duration::from_secs(10);
-            store.set_position("first", position);
-            store.set_position("second", position);
+            store
+                .positions
+                .insert("first".into(), position.as_secs_f64());
+            store
+                .positions
+                .insert("second".into(), position.as_secs_f64());
+            store.speed = 1.25;
             store.save().unwrap();
-            store.clear_position("first");
+            assert!(store.clear_position("first"));
             store.save().unwrap();
 
-            let store = PlaybackStore::load(Some(path));
+            let mut store = PlaybackStore::load(Some(path.clone()));
             assert_eq!(store.position("first"), None);
             assert_eq!(store.position("second"), Some(position));
+            assert!(store.clear_position("second"));
+            assert!(!store.clear_position("first"));
+            store.save().unwrap();
+            let prefs: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(prefs, serde_json::json!({"speed": 1.25}));
+            assert_eq!(PlaybackStore::load(Some(path)).speed, 1.25);
         });
     }
 }

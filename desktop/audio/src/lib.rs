@@ -127,6 +127,10 @@ impl Player {
     pub fn duration(&self) -> Option<Duration> {
         self.duration
     }
+
+    pub fn has_ended(&self) -> bool {
+        self.sink.empty()
+    }
 }
 
 /// rodio asks for about 50 ms of buffer (2048 frames), which some Bluetooth headphones

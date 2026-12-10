@@ -78,7 +78,7 @@ impl Library {
         let controls = if player.current() == Some(item.id.as_str()) {
             self.playback_controls(&player.snapshot(), c, cx)
         } else {
-            let resume = player.resume_point(&item.id);
+            let resume = player.resume_point(item, cx);
             let has_script = tab_available(item, DetailTab::Script);
             let mut starts = vec![("episode-play", "재생".to_owned(), ButtonKind::Primary, None)];
             if let Some(position) = resume {

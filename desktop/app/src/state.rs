@@ -6,13 +6,15 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use std::{fs, io};
 
-use gpui::{Context, Task};
+use gpui::{App, BackgroundExecutor, Context, Task};
 use papercast_service::{
     Service, ServiceMessage,
-    cli::{Cli, Error, Item, ListOptions, ProcessCli, Remaining, Result, Status, Target},
+    cli::{
+        Cli, Error, Item, ListOptions, Listening, ProcessCli, Remaining, Result, Status, Target,
+    },
     event::{EventLine, WorkerEvent},
     locate::{AppConfig, Discovery, SearchPaths, is_usable},
     scheduler::DEFAULT_INTERVAL,
@@ -28,6 +30,13 @@ const REFRESH_EVERY: Duration = Duration::from_secs(5);
 const USAGE_EVERY: Duration = Duration::from_secs(300);
 
 type CliSlot = Option<Box<dyn Cli + Send>>;
+
+fn call_cli<R>(slot: &mut CliSlot, job: impl FnOnce(&mut dyn Cli) -> Result<R>) -> Result<R> {
+    match slot.as_deref_mut() {
+        Some(cli) => job(cli),
+        None => Err(Error::Protocol(CLI_MISSING_MESSAGE.into())),
+    }
+}
 
 pub const CLI_MISSING_MESSAGE: &str = "papercast-cli를 찾을 수 없어요";
 
@@ -138,6 +147,10 @@ fn settle(items: &mut [Item], worker_alive: bool, ours: Option<&str>) {
 
 fn snapshot(cli: &mut dyn Cli) -> Result<(Vec<Item>, Status)> {
     Ok((cli.list(&ListOptions::default())?, cli.status()?))
+}
+
+fn listening_time(listening: Option<&Listening>) -> Option<SystemTime> {
+    parse_utc(listening?.updated_at.as_deref()?)
 }
 
 impl AppState {
@@ -392,6 +405,8 @@ impl AppState {
         self.items.clear();
         self.status = None;
         self.events.clear();
+        // Pending playback writes keep the old slot and its data folder.
+        self.cli = Arc::new(Mutex::new(None));
         self.find_cli(None, cx);
     }
 
@@ -641,21 +656,53 @@ impl AppState {
         Self::with_cli_slot(self.cli.clone(), cx, job, done);
     }
 
+    /// The quit hook can await this job without a foreground completion callback.
+    pub fn start_cli_task<R: Send + 'static>(
+        &self,
+        cx: &App,
+        job: impl FnOnce(&mut dyn Cli) -> Result<R> + Send + 'static,
+    ) -> Task<Result<R>> {
+        Self::start_slot_task(self.cli.clone(), cx.background_executor(), move |slot| {
+            call_cli(slot, job)
+        })
+    }
+
+    pub fn apply_listening(&mut self, saved: Vec<Item>, cx: &mut Context<Self>) {
+        if self.finding_cli || saved.is_empty() {
+            return;
+        }
+        for update in saved {
+            if let Some(item) = self.items.iter_mut().find(|item| item.id == update.id)
+                && listening_time(item.listening.as_ref())
+                    <= listening_time(update.listening.as_ref())
+            {
+                item.listening = update.listening;
+            }
+        }
+        // A refresh that read the list before the write can still have a callback pending.
+        self.refresh_pending |= self.refreshing;
+        cx.notify();
+    }
+
     fn with_cli_slot<R: Send + 'static>(
         slot: Arc<Mutex<CliSlot>>,
         cx: &mut Context<Self>,
         job: impl FnOnce(&mut dyn Cli) -> Result<R> + Send + 'static,
         done: impl FnOnce(&mut Self, Result<R>, &mut Context<Self>) + 'static,
     ) {
-        Self::with_slot(
-            slot,
-            cx,
-            move |slot| match slot.as_deref_mut() {
-                Some(cli) => job(cli),
-                None => Err(Error::Protocol(CLI_MISSING_MESSAGE.into())),
-            },
-            done,
-        );
+        Self::with_slot(slot, cx, move |slot| call_cli(slot, job), done);
+    }
+
+    fn start_slot_task<R: Send + 'static>(
+        cli: Arc<Mutex<CliSlot>>,
+        executor: &BackgroundExecutor,
+        job: impl FnOnce(&mut CliSlot) -> R + Send + 'static,
+    ) -> Task<R> {
+        executor.spawn(async move {
+            // A panicked earlier job must not wedge every later call.
+            let mut slot = cli.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            job(&mut slot)
+        })
     }
 
     fn with_slot<R: Send + 'static>(
@@ -665,14 +712,7 @@ impl AppState {
         done: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
     ) {
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    // A panicked earlier job must not wedge every later call.
-                    let mut slot = cli.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    job(&mut slot)
-                })
-                .await;
+            let result = Self::start_slot_task(cli, cx.background_executor(), job).await;
             this.update(cx, |this, cx| done(this, result, cx)).ok();
         })
         .detach();

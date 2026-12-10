@@ -1,28 +1,33 @@
 //! E: mini player. Hidden until something has been played.
 use std::{
     cell::Cell,
+    collections::VecDeque,
     path::PathBuf,
     rc::Rc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use gpui::{
-    Bounds, Context, Entity, FontWeight, Global, InteractiveElement, IntoElement, MouseButton,
+    App, Bounds, Context, Entity, FontWeight, Global, InteractiveElement, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, Pixels, Render, Role, StatefulInteractiveElement, Styled, Task,
     Toggled, Window, canvas, div, prelude::FluentBuilder, px,
 };
 use papercast_audio::{Error as AudioError, Player};
+use papercast_service::cli::{Cli, Item, Listening, Progress};
 
 use crate::{
     layout::MINI_PLAYER_H,
     playback::{PlaybackStore, SPEEDS, store_path},
+    state::AppState,
     theme::{Colors, FS_SM, FS_XS, R_MD, SP_2, SP_3, SP_4, Theme},
 };
 
 const BACK: Duration = Duration::from_secs(15);
 const FORWARD: Duration = Duration::from_secs(15);
 const TICK: Duration = Duration::from_millis(400);
-const SAVE_INTERVAL: Duration = Duration::from_secs(5);
+const SAVE_INTERVAL: Duration = Duration::from_secs(10);
+const FINISH_MARGIN: Duration = Duration::from_secs(10);
 const RESUME_MARGIN: Duration = Duration::from_secs(5);
 const SAVE_ERROR: &str = "재생 기록을 저장하지 못했어요";
 
@@ -47,11 +52,65 @@ impl Snapshot {
     }
 }
 
+type ProgressWrite = (String, Progress);
+
+#[derive(Default)]
+struct ProgressQueue {
+    pending: VecDeque<ProgressWrite>,
+    writing: Option<ProgressWrite>,
+    scheduled: bool,
+}
+
+impl ProgressQueue {
+    fn push(&mut self, id: &str, progress: Progress) -> bool {
+        self.pending.retain(|(item, _)| item != id);
+        self.pending.push_back((id.to_owned(), progress));
+        !std::mem::replace(&mut self.scheduled, true)
+    }
+
+    fn next(&mut self) -> Option<ProgressWrite> {
+        self.writing = self.pending.pop_front();
+        self.scheduled = self.writing.is_some();
+        self.writing.clone()
+    }
+
+    fn latest(&self, id: &str) -> Option<Progress> {
+        self.pending
+            .iter()
+            .chain(self.writing.iter())
+            .find(|(item, _)| item == id)
+            .map(|(_, progress)| *progress)
+    }
+}
+
+fn write_progress(cli: &mut dyn Cli, writes: &Mutex<ProgressQueue>) -> Vec<Item> {
+    let mut saved = Vec::new();
+    let mut error = None;
+    loop {
+        let next = writes.lock().unwrap().next();
+        let Some((id, progress)) = next else { break };
+        match cli.set_progress(&id, &progress) {
+            Ok(item) => saved.push(item),
+            Err(failure) => {
+                error.get_or_insert(failure);
+            }
+        }
+    }
+    if let Some(error) = error {
+        eprintln!("listening progress: {error}");
+    }
+    saved
+}
+
 pub struct MiniPlayer {
     player: Option<Player>,
     item: Option<String>,
     title: String,
     store: PlaybackStore,
+    state: Entity<AppState>,
+    playback_home: Option<PathBuf>,
+    progress: Arc<Mutex<ProgressQueue>>,
+    last_progress: Instant,
     playing: bool,
     has_script: bool,
     subtitles: bool,
@@ -62,12 +121,16 @@ pub struct MiniPlayer {
 }
 
 impl MiniPlayer {
-    pub fn new() -> Self {
+    pub fn new(state: Entity<AppState>) -> Self {
         Self {
             player: None,
             item: None,
             title: String::new(),
             store: PlaybackStore::load(store_path()),
+            state,
+            playback_home: None,
+            progress: Arc::default(),
+            last_progress: Instant::now(),
             playing: false,
             has_script: false,
             subtitles: false,
@@ -111,8 +174,17 @@ impl MiniPlayer {
         }
     }
 
-    pub fn resume_point(&self, id: &str) -> Option<Duration> {
-        resume_point(self.store.position(id))
+    pub fn resume_point(&self, item: &Item, cx: &App) -> Option<Duration> {
+        let pending = if self.playback_home == self.state.read(cx).data_home() {
+            self.progress.lock().unwrap().latest(&item.id)
+        } else {
+            None
+        };
+        resume_point(
+            item.listening.as_ref(),
+            pending,
+            self.store.position(&item.id),
+        )
     }
 
     pub fn error_for(&self, id: &str) -> Option<&str> {
@@ -133,6 +205,11 @@ impl MiniPlayer {
     ) {
         self.error = None;
         self.set_playing(false, cx);
+        let home = self.state.read(cx).data_home();
+        if self.playback_home != home {
+            self.playback_home = home;
+            self.progress = Arc::default();
+        }
         self.item = Some(item_id);
         self.title = title;
         self.has_script = has_script;
@@ -150,7 +227,7 @@ impl MiniPlayer {
                 if !self.at_end() {
                     self.set_playing(true, cx);
                 } else {
-                    self.record_position();
+                    self.record_position(cx);
                 }
             }
             Err(error) => {
@@ -177,16 +254,15 @@ impl MiniPlayer {
         self.playing = playing;
         if playing {
             player.play();
+            self.last_progress = Instant::now();
             self.ticker = Some(cx.spawn(async move |this, cx| {
-                let mut last_saved = Instant::now();
                 loop {
                     cx.background_executor().timer(TICK).await;
                     let alive = this.update(cx, |this, cx| {
                         if this.at_end() {
                             this.set_playing(false, cx);
-                        } else if save_due(last_saved.elapsed()) {
-                            this.record_position();
-                            last_saved = Instant::now();
+                        } else if save_due(this.last_progress.elapsed()) {
+                            this.record_position(cx);
                         }
                         cx.notify();
                         this.playing
@@ -199,27 +275,89 @@ impl MiniPlayer {
         } else {
             player.pause();
             self.ticker = None;
-            self.record_position();
+            self.record_position(cx);
         }
     }
 
     fn at_end(&self) -> bool {
         self.player
             .as_ref()
-            .is_some_and(|p| p.duration().is_some_and(|d| p.position() >= d))
+            .is_some_and(|p| p.has_ended() || p.duration().is_some_and(|d| p.position() >= d))
     }
 
-    fn record_position(&mut self) {
+    fn queue_position(&mut self, cx: &Context<Self>) -> bool {
         let (Some(id), Some(player)) = (&self.item, &self.player) else {
-            return;
+            return false;
         };
-        let position = player.position();
-        if near_end(position, player.duration()) {
-            self.store.clear_position(id);
-        } else {
-            self.store.set_position(id, position);
+        self.last_progress = Instant::now();
+        if self.playback_home != self.state.read(cx).data_home() {
+            return false;
         }
-        self.save_store();
+        let progress = playback_progress(player.position(), player.duration(), self.at_end());
+        self.progress.lock().unwrap().push(id, progress)
+    }
+
+    pub fn record_position(&mut self, cx: &mut Context<Self>) {
+        if !self.queue_position(cx) {
+            return;
+        }
+        let writes = self.progress.clone();
+        let player = cx.weak_entity();
+        let home = self.playback_home.clone();
+        self.state.update(cx, |state, cx| {
+            let background_writes = writes.clone();
+            state.with_cli(
+                cx,
+                move |cli| Ok(write_progress(cli, &background_writes)),
+                move |state, result, cx| match result {
+                    Ok(saved) if state.data_home() == home => {
+                        player
+                            .update(cx, |player, _| player.clear_legacy_positions(&saved))
+                            .ok();
+                        state.apply_listening(saved, cx);
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        *writes.lock().unwrap() = ProgressQueue::default();
+                        eprintln!("listening progress: {error}");
+                    }
+                },
+            );
+        });
+    }
+
+    pub fn flush_on_quit(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        if let Some(player) = &self.player {
+            player.pause();
+        }
+        self.ticker = None;
+        self.queue_position(cx);
+        if self.playback_home != self.state.read(cx).data_home()
+            || !self.progress.lock().unwrap().scheduled
+        {
+            return Task::ready(());
+        }
+        let writes = self.progress.clone();
+        // GPUI can await this drain during quit without a foreground callback.
+        let task = self.state.read(cx).start_cli_task(cx, move |cli| {
+            write_progress(cli, &writes);
+            Ok(())
+        });
+        cx.background_executor().spawn(async move {
+            if let Err(error) = task.await {
+                eprintln!("listening progress: {error}");
+            }
+        })
+    }
+
+    fn clear_legacy_positions(&mut self, saved: &[Item]) {
+        let mut changed = false;
+        for item in saved {
+            changed |= self.store.clear_position(&item.id);
+        }
+        if changed && let Err(error) = self.store.save() {
+            eprintln!("listening progress: {error}");
+        }
     }
 
     fn save_store(&mut self) {
@@ -243,7 +381,7 @@ impl MiniPlayer {
         if self.at_end() {
             self.set_playing(false, cx);
         } else if !self.playing {
-            self.record_position();
+            self.record_position(cx);
         }
         cx.notify();
         true
@@ -467,11 +605,36 @@ fn save_due(elapsed: Duration) -> bool {
     elapsed >= SAVE_INTERVAL
 }
 
-fn near_end(position: Duration, duration: Option<Duration>) -> bool {
-    duration.is_some_and(|duration| duration.saturating_sub(position) < RESUME_MARGIN)
+fn playback_progress(position: Duration, duration: Option<Duration>, ended: bool) -> Progress {
+    let duration = duration.filter(|duration| !duration.is_zero());
+    Progress::Position {
+        position_s: position.as_secs_f64(),
+        duration_s: duration.map(|duration| duration.as_secs_f64()),
+        finished: ended
+            || duration.is_some_and(|duration| duration.saturating_sub(position) <= FINISH_MARGIN),
+    }
 }
 
-fn resume_point(position: Option<Duration>) -> Option<Duration> {
+fn resume_point(
+    listening: Option<&Listening>,
+    pending: Option<Progress>,
+    legacy: Option<Duration>,
+) -> Option<Duration> {
+    let position = match pending {
+        Some(Progress::Position {
+            position_s,
+            finished: false,
+            ..
+        }) => Duration::try_from_secs_f64(position_s).ok(),
+        Some(_) => None,
+        None => match listening {
+            Some(listening) if listening.state == "in_progress" => {
+                Duration::try_from_secs_f64(listening.position_s).ok()
+            }
+            Some(_) => None,
+            None => legacy,
+        },
+    };
     position.filter(|&position| position >= RESUME_MARGIN)
 }
 
@@ -525,16 +688,78 @@ mod tests {
     }
 
     #[test]
-    fn playback_history_has_five_second_boundaries() {
-        let just_under_five = Duration::from_millis(4_999);
-        assert!(!save_due(just_under_five));
-        assert!(save_due(s(5)));
-        assert!(!near_end(s(55), Some(s(60))));
-        assert!(near_end(s(60) - just_under_five, Some(s(60))));
-        assert!(near_end(s(60), Some(s(60))));
-        assert!(!near_end(s(60), None));
-        assert_eq!(resume_point(None), None);
-        assert_eq!(resume_point(Some(just_under_five)), None);
-        assert_eq!(resume_point(Some(s(5))), Some(s(5)));
+    fn periodic_saves_and_finish_have_ten_second_boundaries() {
+        let just_under_ten = Duration::from_millis(9_999);
+        assert!(!save_due(just_under_ten));
+        assert!(save_due(s(10)));
+        assert_eq!(
+            playback_progress(s(49), Some(s(60)), false),
+            Progress::Position {
+                position_s: 49.0,
+                duration_s: Some(60.0),
+                finished: false,
+            }
+        );
+        assert_eq!(
+            playback_progress(s(50), Some(s(60)), false),
+            Progress::Position {
+                position_s: 50.0,
+                duration_s: Some(60.0),
+                finished: true,
+            }
+        );
+        assert_eq!(
+            playback_progress(s(60), None, true),
+            Progress::Position {
+                position_s: 60.0,
+                duration_s: None,
+                finished: true,
+            }
+        );
+    }
+
+    #[test]
+    fn resume_uses_worker_state_with_a_legacy_fallback_and_five_second_minimum() {
+        let legacy = Some(s(30));
+        let mut listening = Listening {
+            state: "in_progress".into(),
+            position_s: 4.999,
+            duration_s: Some(120.0),
+            updated_at: None,
+        };
+        assert_eq!(resume_point(None, None, None), None);
+        assert_eq!(resume_point(None, None, legacy), legacy);
+        assert_eq!(resume_point(None, None, Some(s(4))), None);
+        assert_eq!(resume_point(Some(&listening), None, legacy), None);
+        listening.position_s = 5.0;
+        assert_eq!(resume_point(Some(&listening), None, legacy), Some(s(5)));
+        listening.state = "finished".into();
+        assert_eq!(resume_point(Some(&listening), None, legacy), None);
+        let pending = playback_progress(s(24), Some(s(120)), false);
+        assert_eq!(
+            resume_point(Some(&listening), Some(pending), legacy),
+            Some(s(24))
+        );
+    }
+
+    #[test]
+    fn progress_queue_keeps_the_latest_position_for_each_episode() {
+        let mut queue = ProgressQueue::default();
+        let first = playback_progress(s(10), None, false);
+        let later = playback_progress(s(20), None, false);
+        let finished = playback_progress(s(21), None, true);
+
+        assert!(queue.push("first", first));
+        assert_eq!(queue.next(), Some(("first".into(), first)));
+        assert_eq!(queue.latest("first"), Some(first));
+        assert!(!queue.push("first", later));
+        assert!(!queue.push("second", first));
+        assert!(!queue.push("first", finished));
+        assert_eq!(queue.latest("first"), Some(finished));
+        assert_eq!(queue.next(), Some(("second".into(), first)));
+        assert_eq!(queue.next(), Some(("first".into(), finished)));
+        assert_eq!(queue.next(), None);
+        assert_eq!(queue.latest("first"), None);
+        assert!(queue.push("second", later));
     }
 }
