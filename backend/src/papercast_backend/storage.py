@@ -43,10 +43,9 @@ def session_key(user_id, family_id):
 
 
 def object_key(user_id, episode_id, filename, *, upload_id=None):
-    prefix = f"u/{user_id}/episodes/{episode_id}/"
     if upload_id:
-        prefix += f"pending/{upload_id}/"
-    return prefix + filename
+        return f"u/{user_id}/uploads/episodes/{upload_id}/{filename}"
+    return f"u/{user_id}/episodes/{episode_id}/{filename}"
 
 
 def signed_get(svc, artifact, *, download=False):

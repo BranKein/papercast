@@ -16,6 +16,18 @@ v0의 Google 로그인은 초대 목록을 확인해요. 공개 가입은 [ADR 0
 - 오디오·대본·줄별 시각 파일의 개별 최대 크기와 허용 MIME 변형. 초안은 `audio/mp4`, `text/markdown`, `application/json`을 제안해요. SHA-256은 전체 파일 바이트를 대상으로 하고, JSON의 소문자 16진수 인코딩은 제안이에요. 서명 PUT의 체크섬 헤더 값은 서버가 돌려줘요. 스트리밍과 다운로드 모드의 세부 HTTP 동작은 미정이에요.
 - 목록의 정렬, 페이지 크기 기본값·상한, 요청 한도의 수치·시간 창. 초안의 `cursor`·`limit`·`next_cursor`, 선택적 요청 ID와 요청 한도 헤더는 제안이에요.
 - 주요 응답의 세부 JSON 형태와 오류 코드 목록. 초안은 재생 기록이 없는 에피소드에 `progress: null`을, 공통 오류에 [CLI의 오류 형식](cli.md#2-출력-모양---json)을 제안해요.
+- 미정: 재사용 감지 알림 채널. v0는 세션 계열을 폐기하고 DynamoDB 감사 항목과 구조화 로그를 남겨요.
+
+### 제안 (v0 구현값)
+
+- 사용자·세션 계열·등록 기기·업로드 ID는 서버에서 UUIDv4로 발급해요. 에피소드 ID는 일꾼이 로컬 항목 ID를 재사용해요. UTF-8 512바이트까지의 단일 경로 조각이며 슬래시·역슬래시·제어 문자와 단독 `.`·`..`를 거절해요. 재생 진행의 `device_id`는 클라이언트가 제공하는 식별자로 기존 로컬 ID도 받아요. 소유권은 access JWT의 `sub`로 확인해요.
+- Google ID 토큰은 로그인 Lambda에서 Google JWKS로 RS256 서명을 확인해요. 허용된 `aud`와 `iss`, 만료, 검증된 이메일, 그리고 `azp`가 있을 때 허용 클라이언트인지 검사해요. 이메일은 소문자로 바꿔 로그인마다 초대 목록을 확인하고 Google `sub`로 기존 사용자를 찾아요. 프로필은 최초 가입 시 이름과 이메일을 기록하고 상태를 `active`로 시작해요.
+- 자체 access JWT는 KMS P-256 키의 ES256 서명으로 발급하고 `iss`·`aud`·`sub`·`scope`·`iat`·`exp`와 사용자 토큰의 `sid` 또는 일꾼 토큰의 `device_id`를 담아요. 기본 `aud`는 `papercast`예요. access는 15분, refresh는 발급·회전 시점부터 30일이에요. refresh는 32바이트 난수의 SHA-256만 보관하며 회전 전 토큰의 원래 만료 시각까지 재사용을 찾을 수 있어요. 회전, 재사용에 따른 폐기, 로그아웃은 해당 세션 계열 단위로 처리해요.
+- iPhone 한 대를 현재 세션 계열에 묶고 중복 바인딩에 409를 반환해요. iPhone의 마지막 연결 시각은 등록 때, 일꾼의 마지막 연결 시각은 기기 access 발급 때 기록해요. 기기 비밀은 32바이트 난수예요. API Lambda의 `DEVICE_PEPPER`로 HMAC-SHA256 해시를 만들고 해시로 기기를 찾아 상수 시간 비교로 확인해요. authorizer는 일꾼 기기·사용자 세션 계열과 계정 상태를 요청마다 읽어 폐기나 정지를 반영해요.
+- 업로드 상한은 오디오 256 MiB, 대본 2 MiB, 줄별 시각 4 MiB예요. MIME은 작업 순서대로 `audio/mp4`, `text/markdown`, `application/json`을 허용해요. 10분 PUT은 콘텐츠 유형·길이·Base64 체크섬을 묶고 24시간 이내에 완료할 수 있어요. 대기 키는 `u/<user_id>/uploads/episodes/<upload_id>/<filename>`이며, S3에서 검증한 버전만 `u/<user_id>/episodes/<episode_id>/<filename>`에 복사해요. DynamoDB에 기록한 그 버전으로 15분 GET을 발급하고, 같은 파일 종류는 가장 마지막에 완료 기록을 반영한 업로드가 공개돼요. 이미 완료한 `upload_id`를 다시 보내면 204를 반환해요. `stream`은 S3 Range GET을 이용하고, `download`는 `Content-Disposition: attachment`를 지정해요.
+- 진행 상태는 에피소드 레코드에 저장해요. UTC 마이크로초 단위로 시각을 정규화해 조건부 갱신하고, 더 오래된 요청에는 저장된 값을 돌려줘요. 기기·에피소드 목록은 각 ID의 오름차순으로 반환해요. 기기 목록에 폐기한 기기가 포함되며, 에피소드는 검증된 오디오가 있어야 표시돼요. 페이지 크기는 기본 50개·최대 100개이고 목록별 커서를 사용해요. JSON 요청 본문 상한은 64 KiB예요.
+- 감사 항목은 `USER#<id>` / `AUDIT#<UTC 시각>#<UUID>`에 종류, 필요한 기기·세션·에피소드 식별자, IP 대역(IPv4 /24, IPv6 /48)과 365일 TTL을 기록해요. 다운로드 URL 발급은 사용자별 하루 단위로 합산해요. 토큰 원문과 서명 URL은 감사 항목에 담지 않아요.
+- 애플리케이션에서 쓰는 오류 코드는 `invalid_request`, `unauthorized`, `not_invited`, `sign_in_forbidden`, `not_found`, `session_unavailable`, `checksum_mismatch`, `identity_unavailable`, `internal_error`예요. authorizer의 거절과 Gateway throttle에는 Gateway 기본 401·429가 전달돼요.
 
 ## 장기 API 초안
 
