@@ -34,6 +34,7 @@ macOS에서 `Papercast` 창 하나를 열고 [정보 구조의 A~E 구역](../do
 
 **단축키**(⌘B·⌘⇧B 포함 사용자 확정 2026-12-06): ⌘K 검색, ⌘N 논문 넣기, Space 재생/정지, ⌘, 설정, ⌘1~4 이동, ⌘B 레일, ⌘⇧B 큐. Space는 `"Shell"` 컨텍스트에만 걸어, 텍스트 입력에 포커스가 있으면 입력이 먼저 받아요.
 
+- 라이브러리에서 [가져오기]를 누르면 가지고 있는 오디오·리뷰 파일을 추가할 수 있어요. PDF는 선택이에요. 추가한 항목은 **가져옴**으로 표시해요. 오디오만 추가한 항목은 듣기 전용이고, 리뷰만 추가한 항목은 상세에서 대본·오디오 제작을 이어갈 수 있어요.
 - 값은 [프로토타입](../docs/design/prototype/index.html)의 팔레트 CSS를 그대로 옮겼어요. 웹 전용 효과(blur, 그림자)는 옮기지 않았어요.
 - 화면에서는 `cx.global::<Theme>().colors()`로 색을 읽어요. 색을 바꿀 때는 `Theme::set(cx, palette, mode)` 하나만 불러요. 밝기 `System`은 GPUI의 `cx.window_appearance()`로 정하고, 시스템 라이트/다크가 바뀌면 `Shell`이 `observe_window_appearance`로 다시 정해요. 라이트·다크로 고정하면 `cx.set_window_appearance`로 창 테두리도 맞춰요.
 - 상태색(running·done·wait·fail)은 항상 아이콘+글자와 함께 써요.
