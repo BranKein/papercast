@@ -3,7 +3,7 @@
 // slot: the queue, top bar, library and settings screens (pc-xmi.8 to .11) use the rest.
 #![allow(dead_code)]
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -12,7 +12,7 @@ use std::{fs, io};
 use gpui::{Context, Task};
 use papercast_service::{
     Service, ServiceMessage,
-    cli::{Cli, Error, Item, ListOptions, ProcessCli, Result, Status, Target},
+    cli::{Cli, Error, Item, ListOptions, ProcessCli, Remaining, Result, Status, Target},
     event::{EventLine, WorkerEvent},
     locate::{AppConfig, Discovery, SearchPaths, is_usable},
     scheduler::DEFAULT_INTERVAL,
@@ -25,6 +25,7 @@ use crate::{notify, run::RunState, sample::sample_cli, settings::Settings, theme
 const MAX_EVENTS: usize = 200;
 const RUN_POLL_EVERY: Duration = Duration::from_millis(150);
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
+const USAGE_EVERY: Duration = Duration::from_secs(300);
 
 type CliSlot = Option<Box<dyn Cli + Send>>;
 
@@ -59,6 +60,9 @@ pub struct AppState {
     run_messages: Option<Task<()>>,
     run_requested: bool,
     refreshing: bool,
+    refreshing_usage: bool,
+    usage: BTreeMap<String, Remaining>,
+    usage_cli: Arc<Mutex<CliSlot>>,
     refresh_pending: bool,
     auto_run_pending: bool,
     saving_settings: bool,
@@ -158,6 +162,9 @@ impl AppState {
             run_messages: None,
             run_requested: false,
             refreshing: false,
+            refreshing_usage: false,
+            usage: BTreeMap::new(),
+            usage_cli: Arc::new(Mutex::new(None)),
             refresh_pending: false,
             auto_run_pending: false,
             saving_settings: false,
@@ -168,6 +175,15 @@ impl AppState {
             loop {
                 cx.background_executor().timer(REFRESH_EVERY).await;
                 if this.update(cx, |this, cx| this.refresh(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(USAGE_EVERY).await;
+                if this.update(cx, |this, cx| this.refresh_usage(cx)).is_err() {
                     break;
                 }
             }
@@ -186,7 +202,8 @@ impl AppState {
             missing.selection_error = None;
         }
         cx.notify();
-        self.with_slot(
+        Self::with_slot(
+            self.cli.clone(),
             cx,
             move |slot| {
                 let paths = SearchPaths::from_env();
@@ -251,6 +268,19 @@ impl AppState {
     ) {
         match chosen {
             Ok((loaded, worker)) => {
+                // Slow usage reads must not hold the normal refresh/settings CLI lock.
+                let usage_cli: CliSlot = if self.source == DataSource::Sample {
+                    Some(Box::new(sample_cli()))
+                } else {
+                    worker.as_ref().map(|worker| {
+                        Box::new(ProcessCli {
+                            binary: worker.program.clone(),
+                            home: worker.home.clone(),
+                        }) as Box<dyn Cli + Send>
+                    })
+                };
+                self.usage_cli = Arc::new(Mutex::new(usage_cli));
+                self.usage.clear();
                 if let Some(rx) = self.replace_service(worker) {
                     self.run_messages = Some(cx.spawn(async move |this, cx| {
                         loop {
@@ -280,6 +310,7 @@ impl AppState {
                 }
                 self.auto_run_pending = loaded.auto_run && self.service.is_some();
                 self.refresh(cx);
+                self.refresh_usage(cx);
             }
             Err(missing) => self.mark_cli_missing(missing),
         }
@@ -289,6 +320,8 @@ impl AppState {
         self.replace_service(None);
         self.items.clear();
         self.status = None;
+        self.usage.clear();
+        self.usage_cli = Arc::new(Mutex::new(None));
         self.error = Some(CLI_MISSING_MESSAGE.into());
         self.cli_missing = Some(missing);
     }
@@ -523,9 +556,62 @@ impl AppState {
         );
     }
 
+    fn begin_usage_refresh(&mut self) -> bool {
+        if self.finding_cli
+            || self.cli_missing.is_some()
+            || self.refreshing_usage
+            || !self.usage_cli.try_lock().is_ok_and(|slot| slot.is_some())
+        {
+            return false;
+        }
+        self.refreshing_usage = true;
+        true
+    }
+
+    fn refresh_usage(&mut self, cx: &mut Context<Self>) {
+        if !self.begin_usage_refresh() {
+            return;
+        }
+        let slot = self.usage_cli.clone();
+        Self::with_cli_slot(
+            slot.clone(),
+            cx,
+            |cli| cli.status_with_usage(),
+            move |this, result, cx| {
+                this.refreshing_usage = false;
+                if Arc::ptr_eq(&slot, &this.usage_cli) && !this.finding_cli {
+                    this.apply_usage(result);
+                    cx.notify();
+                } else if !Arc::ptr_eq(&slot, &this.usage_cli) {
+                    this.refresh_usage(cx);
+                }
+            },
+        );
+    }
+
+    fn apply_usage(&mut self, result: Result<Status>) {
+        if let Ok(status) = result {
+            self.usage = status
+                .engines
+                .into_iter()
+                .filter_map(|(name, engine)| engine.remaining.map(|remaining| (name, remaining)))
+                .collect();
+            if let Some(status) = &mut self.status {
+                for (name, engine) in &mut status.engines {
+                    engine.remaining = self.usage.get(name).cloned();
+                }
+            }
+        }
+    }
+
     fn apply_snapshot(&mut self, result: Result<(Vec<Item>, Status)>) {
         match result {
-            Ok((mut items, status)) => {
+            Ok((mut items, mut status)) => {
+                for (name, engine) in &mut status.engines {
+                    if engine.remaining.is_none() {
+                        engine.remaining = self.usage.get(name).cloned();
+                    }
+                }
                 let ours = match &self.run {
                     RunState::Running { item, .. } => item.as_deref(),
                     _ => None,
@@ -552,7 +638,17 @@ impl AppState {
         job: impl FnOnce(&mut dyn Cli) -> Result<R> + Send + 'static,
         done: impl FnOnce(&mut Self, Result<R>, &mut Context<Self>) + 'static,
     ) {
-        self.with_slot(
+        Self::with_cli_slot(self.cli.clone(), cx, job, done);
+    }
+
+    fn with_cli_slot<R: Send + 'static>(
+        slot: Arc<Mutex<CliSlot>>,
+        cx: &mut Context<Self>,
+        job: impl FnOnce(&mut dyn Cli) -> Result<R> + Send + 'static,
+        done: impl FnOnce(&mut Self, Result<R>, &mut Context<Self>) + 'static,
+    ) {
+        Self::with_slot(
+            slot,
             cx,
             move |slot| match slot.as_deref_mut() {
                 Some(cli) => job(cli),
@@ -563,12 +659,11 @@ impl AppState {
     }
 
     fn with_slot<R: Send + 'static>(
-        &self,
+        cli: Arc<Mutex<CliSlot>>,
         cx: &mut Context<Self>,
         job: impl FnOnce(&mut CliSlot) -> R + Send + 'static,
         done: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
     ) {
-        let cli = self.cli.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -798,6 +893,9 @@ mod tests {
             run_messages: None,
             run_requested: false,
             refreshing: false,
+            refreshing_usage: false,
+            usage: BTreeMap::new(),
+            usage_cli: Arc::new(Mutex::new(None)),
             refresh_pending: false,
             auto_run_pending: false,
             saving_settings: false,
@@ -815,6 +913,81 @@ mod tests {
         state.apply_snapshot(Ok((items, status)));
         assert_eq!(state.items.len(), 6);
         assert!(state.status.is_some() && state.error.is_none());
+    }
+
+    #[test]
+    fn plain_refresh_preserves_last_usage_per_engine() {
+        let mut state = state();
+        let usage = sample_cli().status_with_usage().unwrap();
+        let expected = usage.engines["claude"].remaining.clone();
+        assert!(expected.is_some());
+        state.apply_usage(Ok(usage));
+        let (items, mut status) = snapshot(&mut sample_cli()).unwrap();
+        for engine in status.engines.values_mut() {
+            engine.remaining = None;
+        }
+        state.apply_snapshot(Ok((items, status)));
+        assert_eq!(
+            state.status.as_ref().unwrap().engines["claude"].remaining,
+            expected
+        );
+    }
+
+    #[test]
+    fn failed_usage_refresh_keeps_values_and_global_error() {
+        let mut state = state();
+        state.apply_snapshot(snapshot(&mut sample_cli()));
+        state.apply_usage(sample_cli().status_with_usage());
+        let expected = state.status.clone();
+        state.error = Some("existing error".into());
+        state.apply_usage(Err(Error::Protocol("usage failed".into())));
+        assert_eq!(state.status, expected);
+        assert_eq!(state.error.as_deref(), Some("existing error"));
+    }
+
+    #[test]
+    fn unavailable_usage_clears_only_that_engines_reading() {
+        let mut state = state();
+        state.apply_snapshot(snapshot(&mut sample_cli()));
+        state.apply_usage(sample_cli().status_with_usage());
+        let mut usage = sample_cli().status_with_usage().unwrap();
+        let other = usage.engines["codex"].remaining.clone();
+        usage.engines.get_mut("claude").unwrap().remaining = None;
+        state.apply_usage(Ok(usage));
+        let status = state.status.as_ref().unwrap();
+        assert!(status.engines["claude"].remaining.is_none());
+        assert_eq!(status.engines["codex"].remaining, other);
+        let (items, mut plain) = snapshot(&mut sample_cli()).unwrap();
+        for engine in plain.engines.values_mut() {
+            engine.remaining = None;
+        }
+        state.apply_snapshot(Ok((items, plain)));
+        assert!(
+            state.status.as_ref().unwrap().engines["claude"]
+                .remaining
+                .is_none()
+        );
+        assert_eq!(
+            state.status.as_ref().unwrap().engines["codex"].remaining,
+            other
+        );
+    }
+
+    #[test]
+    fn usage_refresh_requires_a_cli_and_never_overlaps() {
+        let mut state = state();
+        assert!(!state.begin_usage_refresh());
+        state.usage_cli = Arc::new(Mutex::new(Some(Box::new(sample_cli()))));
+        state.finding_cli = true;
+        assert!(!state.begin_usage_refresh());
+        state.finding_cli = false;
+        assert!(state.begin_usage_refresh());
+        assert!(!state.begin_usage_refresh());
+        state.refreshing_usage = false;
+        assert!(state.begin_usage_refresh());
+        // Usage holds its own lock, so normal refreshes can still access the CLI.
+        let _usage = state.usage_cli.lock().unwrap();
+        assert!(state.cli.try_lock().is_ok());
     }
 
     #[test]

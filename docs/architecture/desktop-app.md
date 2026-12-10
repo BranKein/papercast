@@ -32,6 +32,8 @@
 | 메뉴 막대·로그인 항목 | `NSStatusItem`(`tray-icon` 또는 `objc2`), `SMAppService` — [runner](runner.md) 2절 |
 | 일꾼 실행 | `std::process::Command`(프로세스 그룹), 표준 출력 JSON 줄 읽기 |
 
+엔진 사용량은 시작 시와 이후 5분마다 별도 백그라운드 CLI로 조회하며, 일반 상태 갱신이나 조회 실패 사이에는 마지막 조회 값을 유지해요.
+
 ### 끌어 놓기 (GPUI에서 되는 것)
 
 - **앱 안 끌기(카드 → 큐, 큐 순서 바꾸기)**: `on_drag(값, 미리보기)` + `drag_over::<T>` + `on_drop::<T>`로 돼요. Zed의 탭·파일 트리가 이 방식이에요.
