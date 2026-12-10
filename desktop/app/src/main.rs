@@ -4,6 +4,7 @@ mod layout;
 mod menu_bar;
 mod notify;
 mod playback;
+mod profile;
 mod route;
 mod run;
 mod sample;
@@ -27,6 +28,14 @@ struct Resident(Entity<AppState>);
 impl Global for Resident {}
 
 fn main() {
+    // A Finder launch has only the system PATH; the worker needs it to find claude and codex.
+    // SAFETY: nothing else is running yet, so no other thread reads the environment.
+    unsafe {
+        std::env::set_var(
+            "PATH",
+            papercast_service::locate::SearchPaths::from_env().tool_path(),
+        );
+    }
     let app = gpui_platform::application();
     // Dock icon click with no window open: bring the window back.
     app.on_reopen(open_shell);

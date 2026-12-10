@@ -130,7 +130,14 @@ impl SearchPaths {
                     .map(|home| home.join(".local/bin").join(BINARY)),
             )
             .chain(system_dirs.iter().map(|dir| Path::new(dir).join(BINARY)))
-            .chain(std::iter::once_with(|| self.shell.as_deref().and_then(login_path)).flatten())
+            .chain(
+                std::iter::once_with(|| {
+                    let shell = self.shell.as_deref()?;
+                    login_output(shell, "command -v papercast-cli").map(PathBuf::from)
+                })
+                .flatten()
+                .filter(|path| path.is_absolute()),
+            )
             .chain(path_candidates(self.path.as_deref(), Path::new(BINARY)));
 
         let mut tried = Vec::new();
@@ -168,13 +175,35 @@ pub fn is_usable(path: &Path) -> bool {
         .is_some_and(|status| status.success())
 }
 
-fn login_path(shell: &Path) -> Option<PathBuf> {
+/// PATH for programs the worker starts (claude, codex): a Finder launch only has the system
+/// directories, so add the usual install places and what a login shell would see.
+impl SearchPaths {
+    pub fn tool_path(&self) -> std::ffi::OsString {
+        let login = self
+            .shell
+            .as_deref()
+            .and_then(|shell| login_output(shell, r#"printf '%s\n' "$PATH""#));
+        let mut dirs: Vec<PathBuf> = self.path.iter().flat_map(std::env::split_paths).collect();
+        dirs.extend(self.home.iter().map(|home| home.join(".local/bin")));
+        dirs.extend(SYSTEM_DIRS.iter().map(PathBuf::from));
+        dirs.extend(login.iter().flat_map(std::env::split_paths));
+        let mut seen = Vec::new();
+        dirs.retain(|dir| {
+            dir.is_absolute() && !seen.contains(dir) && {
+                seen.push(dir.clone());
+                true
+            }
+        });
+        std::env::join_paths(dirs).unwrap_or_default()
+    }
+}
+
+/// Last line `script` prints in a login shell (profile scripts may print before it).
+fn login_output(shell: &Path, script: &str) -> Option<String> {
     let (reader, writer) = UnixStream::pair().ok()?;
     reader.set_nonblocking(true).ok()?;
     let mut command = Command::new(shell);
-    command
-        .args(["-lc", "command -v papercast-cli"])
-        .stdout(OwnedFd::from(writer));
+    command.args(["-lc", script]).stdout(OwnedFd::from(writer));
     // Close our copy of the writer before reading the child's output.
     let status = run(&mut command, TIMEOUT);
     drop(command);
@@ -185,14 +214,12 @@ fn login_path(shell: &Path) -> Option<PathBuf> {
     {
         return None;
     }
-    let path = PathBuf::from(OsStr::from_bytes(
-        output
-            .strip_suffix(b"\n")
-            .unwrap_or(&output)
-            .rsplit(|byte| *byte == b'\n')
-            .next()?,
-    ));
-    path.is_absolute().then_some(path)
+    let last = output
+        .strip_suffix(b"\n")
+        .unwrap_or(&output)
+        .rsplit(|byte| *byte == b'\n')
+        .next()?;
+    Some(OsStr::from_bytes(last).to_string_lossy().into_owned())
 }
 
 fn run(command: &mut Command, timeout: Duration) -> Option<ExitStatus> {
@@ -224,6 +251,21 @@ fn wait(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tool_path_keeps_the_given_path_and_adds_the_usual_install_dirs_once() {
+        let paths = SearchPaths {
+            home: Some("/Users/me".into()),
+            path: Some("/usr/bin:/opt/homebrew/bin:/usr/bin:relative".into()),
+            ..SearchPaths::default()
+        };
+        assert_eq!(
+            paths.tool_path(),
+            std::ffi::OsString::from(
+                "/usr/bin:/opt/homebrew/bin:/Users/me/.local/bin:/usr/local/bin"
+            )
+        );
+    }
+
     use super::*;
 
     struct TempDir(PathBuf);

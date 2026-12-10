@@ -86,3 +86,4 @@
 | 2026-12-10 | **확정한 목소리 참조 파일(A·B)을 저장소에 두고 새 데이터 폴더에 자동 복사**(수동 복사 대신). 합성 음성이라 비밀 아님 | pc-kbm |
 | 2026-12-10 | 확정한 목소리 참조 wav를 저장소(`worker/src/papercast/voices`)에 두고 새 데이터 폴더에 자동 복사 | pc-dkt |
 | 2026-12-10 | 대본(자막) 보이는 방식은 설정 `ui.subtitle_style`(`list` / `chat`)로 고름, 기본 `list` | pc-gic |
+| 2026-12-10 | **개발 실행과 설치한 앱의 데이터 공간 분리**: 설치한 앱(릴리스)은 실제 `Papercast` 폴더·`PapercastApp` 설정, 디버그 빌드(`cargo run`)는 기본으로 `Papercast-dev`·`PapercastApp-dev`. `PAPERCAST_HOME`·앱 설정의 `data_home`이 있으면 그쪽이 우선. 앱은 `desktop/scripts/bundle-app.sh`로 `.app`을 만들어 설치(ad-hoc 서명) | pc-4ou |

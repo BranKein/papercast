@@ -81,7 +81,13 @@ impl StatusItem {
     /// Replaces the title and the whole menu; the menu is small, so no diffing.
     pub fn apply(&self, model: &Model) {
         if let Some(button) = self.item.button(self.mtm) {
-            button.setTitle(&NSString::from_str(model.title));
+            // Two copies can run at once (installed app and a dev build), so mark the dev one.
+            let title = if crate::profile::is_dev() {
+                format!("{} dev", model.title)
+            } else {
+                model.title.to_owned()
+            };
+            button.setTitle(&NSString::from_str(&title));
         }
         let menu = NSMenu::new(self.mtm);
         menu.setAutoenablesItems(false);
