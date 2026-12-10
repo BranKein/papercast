@@ -56,3 +56,29 @@ uv tool install --reinstall --editable "./worker[tts]" --python 3.12
 첫 오디오 실행 때 저장소에 포함된 확정 목소리(A=지윤, B=도현)를 데이터 폴더의 `voices/A.wav`와 `voices/B.wav`에 자동으로 복사해요. 새 데이터 폴더에서도 같은 목소리를 사용해요. 이미 있는 파일은 절대 덮어쓰지 않아요. 목소리를 바꾸려면 데이터 폴더의 해당 파일을 교체해 주세요.
 
 번들 참조 파일이 없는 화자만 VoiceDesign으로 생성해요. 모델은 처음 사용할 때 내려받으며, 음성 생성에는 몇 분 걸릴 수 있어요.
+
+### 데스크톱 앱 설치 (내 Mac, 서명 없이)
+
+```sh
+cd desktop
+./scripts/bundle-app.sh            # 릴리스 빌드 → target/bundle/Papercast.app (ad-hoc 서명)
+./scripts/bundle-app.sh --install  # 위에 더해 /Applications(쓸 수 없으면 ~/Applications)로 복사, 실행은 안 함
+```
+- 앱이 떠 있으면 설치를 거절해요(메뉴 막대의 "종료" 후 다시). 앱 번들만 지우고 다시 복사하며 **데이터 폴더는 건드리지 않아요.**
+- 아이콘은 `desktop/app/assets/AppIcon.icns`가 있으면 쓰고 없으면 기본 아이콘이에요. Dock 아이콘 + 메뉴 막대 상주는 `cargo run`과 같아요.
+- 이 Mac에서 직접 만든 앱이라 격리(quarantine)·공증 문제는 없지만, ad-hoc 서명은 빌드마다 바뀌어 알림 같은 권한을 다시 물을 수 있어요. 남에게 줄 때는 Developer ID 서명·공증이 필요해요.
+
+#### 개발용과 설치한 앱의 데이터 분리 (2026-12-10)
+
+| | 설치한 앱(릴리스 빌드) | `cargo run`(디버그 빌드) |
+|---|---|---|
+| 데이터 폴더 | `~/Library/Application Support/Papercast` (워커 기본값, 지금 쓰는 실제 데이터) | `~/Library/Application Support/Papercast-dev` |
+| 앱 설정(`app.json`, `playback.json`) | `~/Library/Application Support/PapercastApp` | `~/Library/Application Support/PapercastApp-dev` |
+
+- 데이터 폴더 우선순위: 앱 설정의 `data_home`(설정 화면 "위치 바꾸기") > 환경 변수 `PAPERCAST_HOME` > 위 기본값. 폴더가 다르면 DB·`papercast.lock`도 따로라서 두 앱이 동시에 떠도 서로 막지 않아요.
+- 개발 빌드는 메뉴 막대 제목 끝에 `dev`가 붙고, 설정 > 저장 폴더에 "개발용 빌드" 안내가 나와요.
+- **주의: 개발 빌드는 처음에 비어 있어요**(예전에 `cargo run`이 쓰던 실제 데이터와 설정은 설치한 앱 쪽에 그대로 있어요). 개발 중 실제 데이터를 보려면 `PAPERCAST_HOME`을 지정해요.
+- 둘이 동시에 돌면 Claude·Codex 사용량도 두 배로 나가요.
+- Finder에서 켠 앱은 셸 PATH가 없어서, 앱이 시작할 때 PATH를 `기존 PATH + ~/.local/bin + /opt/homebrew/bin + /usr/local/bin + 로그인 셸의 PATH`로 넓혀요(`claude`·`codex`를 일꾼이 찾는 데 필요). `papercast-cli`는 `~/.local/bin`(uv tool)과 로그인 셸에서 찾아요. nvm처럼 `.zshrc`에서만 잡히는 경로는 못 찾으니, 그 경우 `claude`/`codex`를 `~/.local/bin`에 링크해요.
+- **`papercast-cli`는 editable 설치라, 저장소 `main`에 병합하면(`git pull`/병합 즉시) 설치한 앱의 일꾼 코드도 바로 바뀌어요.** 일꾼을 건드리는 병합은 앱을 쓰지 않을 때 하고, 병합 뒤에는 앱을 다시 켜요. 앱 코드(Rust)는 `bundle-app.sh --install`을 다시 해야 바뀌어요.
+
