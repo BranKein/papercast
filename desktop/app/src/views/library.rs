@@ -24,10 +24,12 @@ use crate::{
     },
 };
 
+mod edit;
 mod episode;
 mod markdown;
 mod review;
 mod subtitles;
+use edit::Editor;
 use episode::DetailTab;
 use review::{Document, Reader};
 
@@ -45,6 +47,7 @@ pub struct Library {
     show_all: bool,
     reader: Option<Reader>,
     changing: bool,
+    editing: Option<Editor>,
     _state_observer: Subscription,
     _player_observer: Subscription,
 }
@@ -73,6 +76,7 @@ impl Library {
             show_all: false,
             reader: None,
             changing: false,
+            editing: None,
             _state_observer: observer,
             _player_observer: player_observer,
         }
@@ -165,6 +169,7 @@ impl Library {
                     .focus_visible(|style| style.border_1().border_color(c.accent))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.selected = Some(id.clone());
+                        view.editing = None;
                         cx.notify();
                     }))
                     .flex()
@@ -219,6 +224,7 @@ impl Library {
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.selected = None;
+                    view.editing = None;
                     cx.notify();
                 })),
             )
@@ -239,6 +245,64 @@ impl Library {
                         year_text(item),
                         venue_text(item)
                     )))
+                    .child(
+                        self.editing
+                            .as_ref()
+                            .filter(|editor| editor.id == item.id)
+                            .map_or_else(
+                                || {
+                                    let id = item.id.clone();
+                                    div().child(
+                                        button(
+                                            "edit-info",
+                                            "정보 고치기",
+                                            ButtonKind::Secondary,
+                                            self.changing,
+                                            c,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |view, _, _, cx| {
+                                                view.start_edit(&id, cx)
+                                            }),
+                                        ),
+                                    )
+                                },
+                                |editor| {
+                                    editor.form(c).child(
+                                        div()
+                                            .flex()
+                                            .gap(SP_2)
+                                            .child(
+                                                button(
+                                                    "edit-save",
+                                                    "저장",
+                                                    ButtonKind::Primary,
+                                                    self.changing,
+                                                    c,
+                                                )
+                                                .on_click(
+                                                    cx.listener(|view, _, _, cx| {
+                                                        view.save_edit(cx)
+                                                    }),
+                                                ),
+                                            )
+                                            .child(
+                                                button(
+                                                    "edit-cancel",
+                                                    "취소",
+                                                    ButtonKind::Secondary,
+                                                    self.changing,
+                                                    c,
+                                                )
+                                                .on_click(cx.listener(|view, _, _, cx| {
+                                                    view.editing = None;
+                                                    cx.notify();
+                                                })),
+                                            ),
+                                    )
+                                },
+                            ),
+                    )
                     .child(div().text_color(c.text_2).child(format!(
                         "출처 · {} · {}",
                         item.source.kind, item.source.reference
@@ -324,6 +388,77 @@ impl Library {
             )
     }
 
+    fn start_edit(&mut self, id: &str, cx: &mut Context<Self>) {
+        let item = self
+            .state
+            .read(cx)
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .cloned();
+        if let Some(item) = item {
+            self.editing = Some(Editor::new(&item, cx));
+            cx.notify();
+        }
+    }
+
+    fn save_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editing.as_mut() else {
+            return;
+        };
+        if self.changing {
+            return;
+        }
+        let fields = match editor.fields(cx) {
+            Ok(Some(fields)) => fields,
+            Ok(None) => {
+                self.editing = None;
+                cx.notify();
+                return;
+            }
+            Err(message) => {
+                editor.error = Some(message);
+                cx.notify();
+                return;
+            }
+        };
+        editor.error = None;
+        let id = editor.id.clone();
+        self.changing = true;
+        cx.notify();
+        let library = cx.weak_entity();
+        self.state.update(cx, |state, cx| {
+            let job_id = id.clone();
+            state.with_cli(
+                cx,
+                move |cli| cli.edit_item(&job_id, &fields).map(drop),
+                move |state, result, cx| {
+                    let saved = result.is_ok();
+                    let failure = result.err().map(|error| error.to_string());
+                    if saved {
+                        state.refresh(cx);
+                    }
+                    library
+                        .update(cx, |view, cx| {
+                            view.changing = false;
+                            // A form for another paper (or none) means the user already moved on.
+                            if let Some(editor) =
+                                view.editing.as_mut().filter(|editor| editor.id == id)
+                            {
+                                if saved {
+                                    view.editing = None;
+                                } else {
+                                    editor.error = failure;
+                                }
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                },
+            );
+        });
+    }
+
     fn change_item(&mut self, id: String, remove: bool, cx: &mut Context<Self>) {
         if self.changing {
             return;
@@ -380,6 +515,7 @@ impl Render for Library {
             (Some(item), None) => ("library-detail", self.detail(item, c, cx)),
             (None, _) => {
                 self.selected = None;
+                self.editing = None;
                 self.reader = None;
                 ("library-list", self.list(state, c, cx))
             }
