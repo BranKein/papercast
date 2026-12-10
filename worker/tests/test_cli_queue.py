@@ -303,3 +303,30 @@ def test_status_counts_actual_item_states(home, invoke):
         "blocked": 1,
         "failed": 1,
     }
+
+
+def test_metadata_backfills_only_items_without_any(home, invoke, monkeypatch):
+    from urllib.error import URLError
+
+    from papercast import cli, fetcher
+
+    monkeypatch.setattr(cli, "_METADATA_DELAY_S", 0)
+    ids = [invoke("add", ref)["items"][0]["id"] for ref in ("2611.00001", "2611.00002")]
+    done = invoke("add", "2611.00003")["items"][0]["id"]
+    invoke("edit", done, "--year", "2020")
+    invoke("add", "https://example.test/a.pdf")
+
+    def fake(item, *, opener=None):
+        if item["source"]["ref"] == "2611.00002":
+            raise URLError("down")
+        return {"authors": ("Ada",), "year": 2024}
+
+    monkeypatch.setattr(fetcher, "metadata", fake)
+    assert invoke("metadata") == {"checked": 2, "updated": 1, "failed": 1}
+    shown = invoke("show", ids[0])["item"]
+    assert (shown["authors"], shown["year"], shown["venue"]) == (["Ada"], 2024, None)
+    assert invoke("show", done)["item"]["year"] == 2020
+    # An id is checked even when other values exist, but only empty ones are filled.
+    assert invoke("metadata", done) == {"checked": 1, "updated": 1, "failed": 0}
+    assert invoke("show", done)["item"]["year"] == 2020
+    assert invoke("metadata", "missing", exit_code=3)["error"]["code"] == "not_found"
