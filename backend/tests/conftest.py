@@ -112,15 +112,20 @@ def api(svc, monkeypatch, contract):
         if raw is not None or body is not None:
             event["body"] = raw if raw is not None else json.dumps(body)
         operation = contract["paths"][template][method.lower()]
+        decision = None
         if operation.get("security"):
             decision = authorizer.handler(event, None)
             if decision != {"errorMessage": "Unauthorized"}:
                 assert decision["isAuthorized"] is True
                 event["requestContext"]["authorizer"] = {"lambda": decision["context"]}
-            else:
-                assert "401" in operation["responses"]
-                return 401, {"message": "Unauthorized"}
-        result = handler.handler(event, None)
+        if decision == {"errorMessage": "Unauthorized"}:
+            result = {
+                "statusCode": 401,
+                "headers": {"content-type": "application/json"},
+                "body": '{"message":"Unauthorized"}',
+            }
+        else:
+            result = handler.handler(event, None)
         status = result["statusCode"]
         responses = operation["responses"]
         spec = responses.get(str(status), responses.get("default"))
@@ -202,6 +207,8 @@ def put_pending(svc, upload, data):
         Key=path,
         Body=data,
         ContentType=upload["headers"]["Content-Type"],
+        # Moto needs the SDK algorithm header to record the checksum on the object.
+        ChecksumAlgorithm="SHA256",
         ChecksumSHA256=base64.b64encode(hashlib.sha256(data).digest()).decode(),
     )
 
