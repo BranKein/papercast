@@ -3,14 +3,14 @@ mod security;
 
 use gpui::{
     App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, Role, StatefulInteractiveElement, Styled, Subscription, Window, div,
-    prelude::*,
+    PathPromptOptions, Render, Role, StatefulInteractiveElement, Styled, Subscription, Toggled,
+    Window, div, prelude::*,
 };
 use papercast_service::time::{format_local, parse_utc};
 
 use crate::{
     areas::cli_guide,
-    settings::Settings,
+    settings::{Settings, SubtitleStyle},
     state::{AppState, CLI_MISSING_MESSAGE, DataSource},
     theme::{
         Colors, FONT_UI, FS_2XL, FS_LG, FS_SM, FS_XS, Mode, Palette, R_LG, R_MD, SP_1, SP_2, SP_3,
@@ -35,6 +35,10 @@ const RESET_DATA_HOME_ID: &str = "settings-reset-data-home";
 
 const PALETTES: [Palette; 3] = [Palette::Ink, Palette::Metro, Palette::Celadon];
 const MODES: [Mode; 3] = [Mode::Light, Mode::Dark, Mode::System];
+const SUBTITLE_STYLES: [(SubtitleStyle, &str, &str); 2] = [
+    (SubtitleStyle::List, "settings-subtitle-list", "목록"),
+    (SubtitleStyle::Chat, "settings-subtitle-chat", "채팅"),
+];
 
 fn palette_label(palette: Palette) -> &'static str {
     match palette {
@@ -406,6 +410,29 @@ impl Render for SettingsView {
             self.palette_card(palette, current, Colors::of(palette, scheme), ui, cx)
         });
         let modes = MODES.map(|mode| self.mode_button(mode, current, ui, cx));
+        let subtitle_styles = SUBTITLE_STYLES.map(|(subtitle_style, id, label)| {
+            let selected = current.subtitle_style == subtitle_style;
+            let kind = if selected {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Secondary
+            };
+            button(id, label, kind, false, ui)
+                .aria_toggled(if selected {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.apply(
+                        Settings {
+                            subtitle_style,
+                            ..current
+                        },
+                        cx,
+                    );
+                }))
+        });
 
         div().id(SCROLL_ID).size_full().overflow_y_scroll().child(
             div()
@@ -457,7 +484,14 @@ impl Render for SettingsView {
                         )
                         .child(div().flex().flex_wrap().gap(SP_3).children(cards))
                         .child(div().text_size(FS_SM).text_color(ui.text_2).child("밝기"))
-                        .child(div().flex().gap(SP_2).children(modes)),
+                        .child(div().flex().gap(SP_2).children(modes))
+                        .child(
+                            div()
+                                .text_size(FS_SM)
+                                .text_color(ui.text_2)
+                                .child("대본 보기"),
+                        )
+                        .child(div().flex().gap(SP_2).children(subtitle_styles)),
                 )
                 .child(self.auto_run_card(ui, cx))
                 .child(self.data_home_card(ui, cx))
@@ -502,6 +536,7 @@ mod tests {
         ids.extend(welcome::choice_ids());
         ids.extend(PALETTES.iter().map(|p| ("palette", *p as usize).into()));
         ids.extend(MODES.iter().map(|m| ("mode", *m as usize).into()));
+        ids.extend(SUBTITLE_STYLES.map(|(_, id, _)| id.into()));
         ids.extend(security::ACTION_IDS.map(Into::into));
         ids.extend((0..SampleSource.devices().len()).map(|i| (security::REVOKE_ID, i).into()));
         for (index, id) in ids.iter().enumerate() {
