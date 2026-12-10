@@ -129,6 +129,21 @@ def test_tick_json_envelope_and_max_items(home, fake, capsys):
     assert json.loads(capsys.readouterr().out)["data"]["items"] == []
 
 
+@pytest.mark.parametrize("mode", ["tick", "run"])
+def test_run_resets_stale_stages_before_selecting_items(home, fake, capsys, mode):
+    item = add_paper(home)
+    stale = add_paper(home, "stale")
+    with closing(db.connect(paths.db_path(home))) as connection:
+        queue.set_stage_result(connection, item, "review", state="running")
+        queue.set_stage_result(connection, stale, "audio", state="running")
+
+    args = [] if mode == "tick" else ["--item", item, "--until", "review"]
+    assert main(["--json", mode, *args]) == 0
+    capsys.readouterr()
+    assert stage_state(home, item, "review") == "done"
+    assert stage_state(home, stale, "audio") == "pending"
+
+
 def test_human_output(home, fake, capsys):
     add_paper(home)
     assert main(["tick"]) == 0
@@ -336,24 +351,65 @@ def test_stop_terminates_the_lock_holder(home, capsys):
     assert main(["--json", "stop"]) == 0
     assert json.loads(capsys.readouterr().out)["data"] == {"stopped": False}
 
+    configure(home)
+    item = add_paper(home)
+    with closing(db.connect(paths.db_path(home))) as connection:
+        queue.set_stage_result(connection, item, "review", state="running")
     process = hold(home, "default")
     try:
         assert main(["--json", "stop"]) == 0
         data = json.loads(capsys.readouterr().out)["data"]
         assert data == {"stopped": True, "pid": process.pid, "killed": False}
         assert process.wait(5) == -signal.SIGTERM
+        assert stage_state(home, item, "review") == "pending"
     finally:
         process.kill()
         process.wait()
 
 
 def test_stop_kills_after_the_grace_period(home, capsys):
+    configure(home)
+    item = add_paper(home)
+    with closing(db.connect(paths.db_path(home))) as connection:
+        queue.set_stage_result(connection, item, "audio", state="running")
     process = hold(home, "ignore")
     try:
         assert main(["--json", "stop", "--grace", "0.3"]) == 0
         data = json.loads(capsys.readouterr().out)["data"]
         assert data == {"stopped": True, "pid": process.pid, "killed": True}
         assert process.wait(5) == -signal.SIGKILL
+        assert stage_state(home, item, "audio") == "pending"
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_stop_does_not_create_a_database(home, capsys):
+    process = hold(home, "default")
+    try:
+        assert main(["--json", "stop"]) == 0
+        assert json.loads(capsys.readouterr().out)["data"]["stopped"] is True
+        assert not paths.db_path(home).exists()
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_stop_skips_reset_if_a_new_worker_holds_the_lock(home, monkeypatch, capsys):
+    configure(home)
+    item = add_paper(home)
+    with closing(db.connect(paths.db_path(home))) as connection:
+        queue.set_stage_result(connection, item, "review", state="running")
+    process = hold(home, "default")
+
+    def busy(*args):
+        raise lock.Busy("Another worker is running")
+
+    monkeypatch.setattr(lock, "acquire", busy)
+    try:
+        assert main(["--json", "stop"]) == 0
+        assert json.loads(capsys.readouterr().out)["data"]["stopped"] is True
+        assert stage_state(home, item, "review") == "running"
     finally:
         process.kill()
         process.wait()

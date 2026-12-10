@@ -315,6 +315,28 @@ def set_stage_result(
         )
 
 
+def reset_running(connection: Connection) -> int:
+    count = 0
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for row in connection.execute("SELECT id, stages FROM items").fetchall():
+            stages = _stages(row)
+            changed = False
+            for name, previous in stages.items():
+                if previous["state"] == "running":
+                    stages[name] = {"state": "pending"}
+                    if "attempts" in previous:
+                        stages[name]["attempts"] = previous["attempts"]
+                    count += 1
+                    changed = True
+            if changed:
+                connection.execute(
+                    "UPDATE items SET stages = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(stages), _now(), row["id"]),
+                )
+    return count
+
+
 def retry(connection: Connection, item_id: str, stage: str | None) -> Row:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
