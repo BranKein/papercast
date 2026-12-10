@@ -87,3 +87,4 @@
 | 2026-12-10 | 확정한 목소리 참조 wav를 저장소(`worker/src/papercast/voices`)에 두고 새 데이터 폴더에 자동 복사 | pc-dkt |
 | 2026-12-10 | 대본(자막) 보이는 방식은 설정 `ui.subtitle_style`(`list` / `chat`)로 고름, 기본 `list` | pc-gic |
 | 2026-12-10 | **개발 실행과 설치한 앱의 데이터 공간 분리**: 설치한 앱(릴리스)은 실제 `Papercast` 폴더·`PapercastApp` 설정, 디버그 빌드(`cargo run`)는 기본으로 `Papercast-dev`·`PapercastApp-dev`. `PAPERCAST_HOME`·앱 설정의 `data_home`이 있으면 그쪽이 우선. 앱은 `desktop/scripts/bundle-app.sh`로 `.app`을 만들어 설치(ad-hoc 서명) | pc-4ou |
+| 2026-12-10 | **가져오기(import) 기능 승인**: 라이브러리 [가져오기] 버튼 → 가져오기 탭(제목·오디오·리뷰 .md·선택 PDF·저자/연도/학회). 오디오·리뷰 중 하나는 필수. 오디오만 = 듣기 전용(대본·자막 안 만듦), 리뷰만 = 리뷰 완료 + 목표를 올리면 대본→오디오 이어감(PDF 칸은 선택), 둘 다 = 둘 다 완료. 가져온 단계는 `imported` 상태로 "가져옴" 표시. 화면에 특정 외부 서비스 이름은 쓰지 않음. 나중에 빠진 쪽 추가는 2차. 구현은 12/11 00:45 이후 Codex | pc-ayt, pc-2kn |
