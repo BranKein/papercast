@@ -17,7 +17,7 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
               │
               ▼ spawn
         papercast-cli (Python, 앱이 함께 설치, 계약: cli.md)
-        papercast-cli tick | run --item <id> --until <stage>  (--events jsonl)
+        papercast-cli tick | run --item <id> [--until <stage>]  (--events jsonl)
 ```
 
 - **일꾼은 Python 그대로**, 앱이 자식 프로세스로 띄워요. 2026-12-06 사용자 확정: Rust는 GUI에만, 파이프라인·일꾼은 Python([ADR 0001](../adr/0001-python-worker.md) 유지). TTS(Qwen3)·`notebooklm-py`가 Python이라 다시 짤 이유가 없어요.

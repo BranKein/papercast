@@ -879,7 +879,7 @@ class Run:
             "run", help="Run one paper up to a stage", allow_abbrev=False
         )
         parser.add_argument("--item", required=True, metavar="id")
-        parser.add_argument("--until", required=True, choices=queue.STAGES)
+        parser.add_argument("--until", choices=queue.STAGES)
         _add_run_options(parser)
         return parser
 

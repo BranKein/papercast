@@ -280,13 +280,14 @@ def execute(
         if should_stop():
             user_stopped = True
             break
-        row = queue.get_row(connection, item_id)
-        target = until if until is not None else row["target"]
-        stages = queue._stages(row)
         completed = []
         emitter.emit(events.ITEM, item=item_id, state="started")
-        for stage in queue.STAGES[: queue.STAGES.index(target) + 1]:
-            state = stages[stage]["state"]
+        for index, stage in enumerate(queue.STAGES):
+            row = queue.get_row(connection, item_id)
+            target = until if until is not None else row["target"]
+            if index > queue.STAGES.index(target):
+                break
+            state = queue._stages(row)[stage]["state"]
             if state == "done":
                 continue
             if stage in blocked_stages or state not in _RUNNABLE_STATES:

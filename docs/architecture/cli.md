@@ -174,6 +174,8 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 | `retry <id> [--stage S]` | `failed`·`waiting_quota`·`needs_pdf` 단계를 `pending`으로(시도 횟수 0). `--stage` 없으면 막힌 첫 단계 | `{"item": Item}` |
 | `remove <id> [--delete-files]` | 큐에서 뺌. 실행 중이면 거절(종료 코드 4). 파일은 기본 보존 | `{"removed": "<id>", "files_deleted": bool}` |
 
+`target`으로 바꾼 목표는 다음 단계부터 적용돼요. 진행 중인 단계는 끝까지 마쳐요. `run --until`을 지정한 실행은 지정한 단계까지 진행해요.
+
 #### `edit`
 
 ```sh
@@ -245,10 +247,10 @@ papercast-cli stop [--grace 10] [--json]
 
 ```
 papercast-cli tick [--max-items N] [--if-due] [--trigger NAME] [--events jsonl | --json]
-papercast-cli run  --item <id> --until fetch|review|script|audio [--trigger NAME] [--events jsonl | --json]
+papercast-cli run  --item <id> [--until fetch|review|script|audio] [--trigger NAME] [--events jsonl | --json]
 ```
 
-- 같은 실행 엔진을 써요. 차이는 **무엇을 고르나**: `tick`은 큐 순서대로 최대 `items_per_tick`(기본 1)편을 골라 **목표 단계까지** 이어서, `run`은 지정한 항목 하나를 `--until` 단계까지(목표보다 높아도 됨, 목표는 안 바뀜).
+- 같은 실행 엔진을 써요. `tick`은 큐 순서대로 최대 `items_per_tick`(기본 1)편을 고르고, `run`은 지정한 항목 하나를 골라요. 둘 다 저장된 목표 단계까지 이어서 실행해요. `run --until`을 지정하면 그 단계까지 실행하고, 저장된 목표는 그대로 유지해요.
 - 시작할 때 `papercast.lock`을 비차단으로 잡고, 이미 있으면 바로 종료 코드 4(`busy`).
 - 실행할 항목을 고르기 전에 완료된 오디오의 누락된 줄별 재생 시각을 복구해요(4.11절).
 - 순서(항목마다): **이미 `done`인 단계는 건너뛰고**(ADR 0011) `fetch → review → script → audio` 중 남은 것을 진행. 단계마다 시작 전에 엔진 선택·사용량 확인([engines](engines.md) 4~5절):

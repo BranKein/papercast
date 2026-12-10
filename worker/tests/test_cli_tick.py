@@ -179,14 +179,16 @@ def test_human_output(home, fake, capsys):
     assert len(out.splitlines()) == 1
 
 
-def test_run_goes_past_target_without_changing_it(home, fake, capsys):
+@pytest.mark.parametrize("until", [[], ["--until", "script"]])
+def test_run_uses_saved_target_unless_overridden(home, fake, capsys, until):
     item = add_paper(home)
 
-    assert main(["--json", "run", "--item", item, "--until", "script"]) == 0
+    assert main(["--json", "run", "--item", item, *until]) == 0
 
     data = json.loads(capsys.readouterr().out)["data"]
+    completed = ["review", "script"] if until else ["review"]
     assert data["items"] == [
-        {"item": item, "stages_done": ["review", "script"], "status": "ready"}
+        {"item": item, "stages_done": completed, "status": "ready"}
     ]
     with closing(db.connect(paths.db_path(home))) as connection:
         assert queue.get_row(connection, item)["target"] == "review"
