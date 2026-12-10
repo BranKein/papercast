@@ -1,5 +1,6 @@
 import json
 import shutil
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from sqlite3 import Connection, Row
@@ -299,6 +300,40 @@ def edit(
             },
         )
         return get_row(connection, item_id)
+
+
+def set_metadata(
+    connection: Connection,
+    item_id: str,
+    *,
+    authors: Iterable[str] | None,
+    year: int | None,
+    venue: str | None,
+) -> bool:
+    """Fill only empty (NULL) metadata so values the user edited are kept."""
+    if authors is None and year is None and venue is None:
+        return False
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        changed = connection.execute(
+            """
+            UPDATE items SET authors = COALESCE(authors, :authors),
+                year = COALESCE(year, :year), venue = COALESCE(venue, :venue),
+                updated_at = :updated_at
+            WHERE id = :id AND (
+                (authors IS NULL AND :authors IS NOT NULL)
+                OR (year IS NULL AND :year IS NOT NULL)
+                OR (venue IS NULL AND :venue IS NOT NULL))
+            """,
+            {
+                "authors": None if authors is None else json.dumps(list(authors)),
+                "year": year,
+                "venue": venue,
+                "updated_at": _now(),
+                "id": item_id,
+            },
+        ).rowcount
+    return changed > 0
 
 
 def set_fetch_result(

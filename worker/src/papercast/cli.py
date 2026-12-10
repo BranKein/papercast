@@ -11,6 +11,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 
 from papercast import (
@@ -18,6 +19,7 @@ from papercast import (
     config,
     db,
     events,
+    fetcher,
     lock,
     paths,
     prompts,
@@ -28,6 +30,8 @@ from papercast import (
 )
 from papercast.engines import base as engine_base
 from papercast.engines import usage
+
+_METADATA_DELAY_S = 3
 
 SUCCESS = 0
 ERROR = 1
@@ -398,6 +402,54 @@ class Edit:
             except ValueError as error:
                 raise UsageError(str(error)) from error
         return _item_output(args, root, row)
+
+
+class Metadata:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "metadata",
+            help="Fill missing authors, year and venue from arXiv or Semantic Scholar",
+            allow_abbrev=False,
+        )
+        parser.add_argument("id", nargs="?")
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        root = paths.home(args.home)
+        with closing(db.connect(paths.db_path(root))) as connection:
+            if args.id:
+                rows = [queue.get_row(connection, args.id)]
+            else:
+                rows = connection.execute(
+                    "SELECT * FROM items WHERE authors IS NULL AND year IS NULL"
+                    " AND venue IS NULL AND source_kind IN ('arxiv', 'doi')"
+                    " ORDER BY position"
+                ).fetchall()
+            updated = failed = 0
+            for index, row in enumerate(rows):
+                if index:
+                    time.sleep(
+                        _METADATA_DELAY_S
+                    )  # arXiv and Semantic Scholar rate limits
+                try:
+                    found = fetcher.metadata(queue.item_json(root, row))
+                except (OSError, HTTPException, ValueError, fetcher.FetchError):
+                    failed += 1
+                    continue
+                updated += queue.set_metadata(
+                    connection,
+                    row["id"],
+                    authors=found.get("authors"),
+                    year=found.get("year"),
+                    venue=found.get("venue"),
+                )
+        return ok(
+            {"checked": len(rows), "updated": updated, "failed": failed},
+            json_output=args.json,
+            summary=f"Checked {len(rows)}, updated {updated}, failed {failed}",
+        )
 
 
 class Retry:
@@ -886,6 +938,7 @@ COMMANDS = [
     Move,
     Target,
     Edit,
+    Metadata,
     Retry,
     Remove,
     Timings,

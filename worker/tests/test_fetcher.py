@@ -14,11 +14,13 @@ PDF = b"%PDF-1.4\nfake paper\n"
 TEXT = "Extracted paper text. " * 20 + "\f"
 ARXIV = "https://arxiv.org/pdf/2611.01234"
 ARXIV_API = "http://export.arxiv.org/api/query?id_list=2611.01234"
-DOI_API = "https://api.semanticscholar.org/graph/v1/paper/DOI:10.1234/paper?fields=title,openAccessPdf"
+DOI_API = "https://api.semanticscholar.org/graph/v1/paper/DOI:10.1234/paper?fields=title,openAccessPdf,authors,year,venue"
 DIRECT = "https://example.test/paper"
 ARXIV_FEED = (
     b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Feed</title>'
-    b"<entry><title>A\n  Paper</title></entry></feed>"
+    b"<entry><title>A\n  Paper</title><published>2026-11-03T10:00:00Z</published>"
+    b"<author><name>Ada Kim</name></author><author><name> Bo Lee </name></author>"
+    b"</entry></feed>"
 )
 
 
@@ -81,9 +83,12 @@ def fake_poppler(*, text=TEXT, pages=None):
 @pytest.mark.parametrize(
     ("metadata", "title"),
     [
-        (ARXIV_FEED, "A Paper"),
-        (b"not XML", None),
-        (HTTPError(ARXIV_API, 503, "Unavailable", None, None), None),
+        (
+            ARXIV_FEED,
+            {"title": "A Paper", "authors": ("Ada Kim", "Bo Lee"), "year": 2026},
+        ),
+        (b"not XML", {}),
+        (HTTPError(ARXIV_API, 503, "Unavailable", None, None), {}),
     ],
 )
 def test_fetch_arxiv(home, metadata, title):
@@ -97,9 +102,9 @@ def test_fetch_arxiv(home, metadata, title):
     directory = paths.library_dir(home) / item["id"]
     assert result == fetcher.FetchResult(
         "done",
-        title=title,
         pdf_path=directory / "paper.pdf",
         txt_path=directory / "paper.txt",
+        **title,
     )
     assert result.pdf_path.read_bytes() == PDF
     assert result.txt_path.read_text(encoding="utf-8") == TEXT
@@ -256,3 +261,86 @@ def test_apply_fetch_results(home):
             assert row["status"] == status
             assert row["stages"]["review"] == {"state": "pending"}
         assert row["title"] == "Recovered Paper"
+
+
+def test_doi_metadata_keeps_only_sure_values(home):
+    item = add_item(home, "10.1234/paper")
+    response = json.dumps(
+        {
+            "title": "DOI Paper",
+            "authors": [{"name": "Ada Kim"}, {"name": ""}, {"id": "1"}, "x"],
+            "year": 2024,
+            "venue": " ICML ",
+        }
+    ).encode()
+    result = fetcher.fetch(
+        item, home, opener=fake_opener((DOI_API, response)), run=unexpected
+    )
+    assert result == fetcher.FetchResult(
+        "needs_pdf",
+        title="DOI Paper",
+        error="pdf_required",
+        authors=("Ada Kim",),
+        year=2024,
+        venue="ICML",
+    )
+    for bad in ({"year": "2024", "venue": ""}, {"year": 12, "authors": "Ada"}):
+        item = add_item(home, "10.1234/paper")
+        response = json.dumps({"title": "T", **bad}).encode()
+        meta = fetcher.metadata(item, opener=fake_opener((DOI_API, response)))
+        assert meta == {"title": "T"}
+
+
+def test_metadata_is_empty_for_other_sources(home):
+    assert fetcher.metadata(add_item(home, "https://example.test/a.pdf")) == {}
+
+
+def test_apply_fills_only_empty_metadata(home):
+    item = add_item(home, "10.1234/paper")
+    with closing(db.connect(paths.db_path(home))) as connection:
+        queue.edit(connection, item["id"], year=2020)
+        fetcher.apply(
+            connection,
+            item["id"],
+            fetcher.FetchResult(
+                "needs_pdf", authors=("Ada Kim",), year=2024, venue="ICML"
+            ),
+        )
+        row = queue.item_json(home, queue.get_row(connection, item["id"]))
+        assert (row["authors"], row["year"], row["venue"]) == (
+            ["Ada Kim"],
+            2020,
+            "ICML",
+        )
+        queue.edit(connection, item["id"], authors=[], venue="")
+        fetcher.apply(
+            connection,
+            item["id"],
+            fetcher.FetchResult("done", authors=("Bo Lee",), venue="NeurIPS"),
+        )
+        row = queue.item_json(home, queue.get_row(connection, item["id"]))
+        # A user-cleared author list (stored as []) is not refilled; a null venue is.
+        assert (row["authors"], row["venue"]) == ([], "NeurIPS")
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        b"not XML",
+        HTTPError(ARXIV_API, 503, "Unavailable", None, None),
+        (
+            b'<feed xmlns="http://www.w3.org/2005/Atom"><entry>'
+            b"<id>http://arxiv.org/api/errors#incorrect_id_format</id>"
+            b"<title>Error</title><author><name>arXiv api core</name></author>"
+            b"</entry></feed>"
+        ),
+    ],
+)
+def test_metadata_lookup_failures_are_not_empty_results(home, response):
+    item = add_item(home, "arXiv:2611.01234")
+    with pytest.raises((fetcher.FetchError, HTTPError)):
+        fetcher.metadata(item, opener=fake_opener((ARXIV_API, response)))
+    # During fetch the same failures just leave the metadata empty.
+    assert (
+        fetcher._arxiv_metadata("2611.01234", fake_opener((ARXIV_API, response))) == {}
+    )

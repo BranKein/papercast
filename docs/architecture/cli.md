@@ -176,6 +176,14 @@ papercast-cli edit <id> [--title T] [--authors "A; B; C"] [--year 2024] [--venue
 
 옵션을 하나 이상 지정하면 해당 필드만 바꾸고 `{"item": Item}`을 돌려줘요. 저자 이름은 세미콜론으로 나누고 양쪽 공백과 빈 이름을 제거해요. `--authors ""`와 `--venue ""`로 각각 저자 목록과 학회·저널을 지울 수 있어요. 연도는 1000부터 2999까지의 정수만 허용하고, 제목이 비어 있거나 공백뿐이면 사용 오류(종료 코드 2)를 반환해요. 항목이 없으면 종료 코드 3을 반환해요.
 
+#### `metadata`
+
+```sh
+papercast-cli metadata [<id>] [--json]
+```
+
+저자·연도·학회가 모두 비어 있는 arXiv·DOI 항목(또는 지정한 `<id>`)의 빈 칸을 arXiv·Semantic Scholar에서 받아 채워요. 이미 값이 있는 칸은 덮어쓰지 않고, 모르는 값은 비워 둬요(arXiv는 학회를 알 수 없어 `null`). 항목 사이에 3초씩 쉬어요. 결과는 `{"checked": N, "updated": N, "failed": N}`(`failed` = 네트워크 오류 등으로 조회 실패). 새 논문은 fetch 단계에서 같은 정보를 함께 채워요(PDF가 없어도).
+
 ### 4.5 `status`
 
 ```
