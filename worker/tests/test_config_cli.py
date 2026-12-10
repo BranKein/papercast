@@ -22,7 +22,7 @@ def test_get_defaults_without_creating_home(home, capsys):
         "data": {"config": config.get(paths.config_path(home))},
     }
     values = out["data"]["config"]
-    assert len(values) == 21
+    assert len(values) == 22
     assert values["items_per_tick"] == 1
     assert values["engines.review.engine"] == "claude"
     assert values["engine_limits.claude_min_remaining_pct"] == 15
@@ -30,6 +30,7 @@ def test_get_defaults_without_creating_home(home, capsys):
     assert values["ui.palette"] == "ink"
     assert values["ui.mode"] == "system"
     assert values["ui.auto_run"] == "false"
+    assert values["ui.subtitle_style"] == "list"
     assert not home.exists()
 
 
@@ -58,6 +59,7 @@ def test_get_single_key(home, capsys):
         ("ui.palette", "celadon", "celadon", "ink"),
         ("ui.mode", "dark", "dark", "system"),
         ("ui.auto_run", "true", "true", "false"),
+        ("ui.subtitle_style", "chat", "chat", "list"),
     ],
 )
 def test_set_converts_and_round_trips(home, capsys, key, value, expected, previous):
@@ -93,6 +95,7 @@ def test_set_converts_and_round_trips(home, capsys, key, value, expected, previo
         ("set", "ui.palette", "invalid"),
         ("set", "ui.mode", "invalid"),
         ("set", "ui.auto_run", "invalid"),
+        ("set", "ui.subtitle_style", "invalid"),
     ],
 )
 def test_invalid_input_preserves_file(home, capsys, action, key, value):
