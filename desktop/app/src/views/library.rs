@@ -42,6 +42,13 @@ const STAGES: [(&str, &str); 4] = [
     ("audio", "오디오"),
 ];
 
+#[derive(Clone, Copy)]
+enum ItemChange {
+    Retry,
+    Remove,
+    ContinueAudio,
+}
+
 pub struct Library {
     state: Entity<AppState>,
     player: Entity<MiniPlayer>,
@@ -217,6 +224,7 @@ impl Library {
     fn detail(&self, item: &Item, c: &Colors, cx: &Context<Self>) -> Div {
         let retry_id = item.id.clone();
         let remove_id = item.id.clone();
+        let continue_id = item.id.clone();
         let state = self.state.read(cx);
 
         div()
@@ -321,16 +329,27 @@ impl Library {
                                 },
                             ),
                     )
-                    .child(div().text_color(c.text_2).child(format!(
-                        "출처 · {} · {}",
-                        item.source.kind, item.source.reference
-                    )))
+                    .child(div().text_color(c.text_2).child(source_text(item)))
                     .child(
                         div()
                             .text_color(c.text_2)
                             .child(format!("목표 · {}", target_label(item.target))),
                     ),
             )
+            .when(can_continue_import(item), |detail| {
+                detail.child(
+                    button(
+                        "continue-import",
+                        "대본·오디오 이어서 만들기",
+                        ButtonKind::Primary,
+                        self.changing,
+                        c,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.change_item(continue_id.clone(), ItemChange::ContinueAudio, cx);
+                    })),
+                )
+            })
             .child(self.episode_player(item, c, cx))
             .child(
                 div()
@@ -391,7 +410,7 @@ impl Library {
                                 )
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
-                                        view.change_item(retry_id.clone(), false, cx)
+                                        view.change_item(retry_id.clone(), ItemChange::Retry, cx)
                                     },
                                 )),
                             )
@@ -400,7 +419,7 @@ impl Library {
                     .child(
                         button("remove-item", "빼기", ButtonKind::Danger, self.changing, c)
                             .on_click(cx.listener(move |view, _, _, cx| {
-                                view.change_item(remove_id.clone(), true, cx)
+                                view.change_item(remove_id.clone(), ItemChange::Remove, cx)
                             })),
                     ),
             )
@@ -478,7 +497,7 @@ impl Library {
         });
     }
 
-    fn change_item(&mut self, id: String, remove: bool, cx: &mut Context<Self>) {
+    fn change_item(&mut self, id: String, change: ItemChange, cx: &mut Context<Self>) {
         if self.changing {
             return;
         }
@@ -489,15 +508,13 @@ impl Library {
         self.state.update(cx, |state, cx| {
             state.with_cli(
                 cx,
-                move |cli| {
-                    if remove {
-                        cli.remove(&job_id, false).map(|_| ())
-                    } else {
-                        cli.retry(&job_id, None).map(|_| ())
-                    }
+                move |cli| match change {
+                    ItemChange::Retry => cli.retry(&job_id, None).map(drop),
+                    ItemChange::Remove => cli.remove(&job_id, false).map(drop),
+                    ItemChange::ContinueAudio => cli.set_target(&job_id, Target::Audio).map(drop),
                 },
                 move |state, result, cx| {
-                    let removed = remove && result.is_ok();
+                    let removed = matches!(change, ItemChange::Remove) && result.is_ok();
                     match result {
                         Ok(()) => state.refresh(cx),
                         Err(error) => {
@@ -669,6 +686,9 @@ fn stage_error_text(code: &str) -> String {
 }
 
 fn stage_metadata(stage: Option<&Stage>) -> Vec<String> {
+    if stage.is_some_and(|stage| stage.imported) {
+        return Vec::new();
+    }
     let mut metadata = vec![format!(
         "시도 {}회",
         stage.map_or(0, |stage| stage.attempts)
@@ -741,11 +761,53 @@ fn venue_text(item: &Item) -> String {
 /// One line for the list: first author and the rest as a count, year, venue.
 fn short_meta(item: &Item) -> String {
     format!(
-        "{} · {} · {}",
+        "{} · {} · {}{}",
         authors_text(item, 1),
         year_text(item),
-        venue_text(item)
+        venue_text(item),
+        if is_imported(item) {
+            " · 가져옴"
+        } else {
+            ""
+        }
     )
+}
+
+fn is_imported(item: &Item) -> bool {
+    item.stages.values().any(|stage| stage.imported)
+}
+
+fn source_text(item: &Item) -> String {
+    if !is_imported(item) {
+        return format!("출처 · {} · {}", item.source.kind, item.source.reference);
+    }
+    let imported: Vec<_> = [
+        ("audio", "audio", "오디오"),
+        ("review", "review", "리뷰"),
+        ("fetch", "pdf", "PDF"),
+    ]
+    .into_iter()
+    .filter(|(stage, file, _)| {
+        item.stages.get(*stage).and_then(StageStatus::from_import) == Some(StageStatus::Imported)
+            && item.files.get(*file).is_some_and(Option::is_some)
+    })
+    .map(|(_, _, label)| label)
+    .collect();
+    if imported.is_empty() {
+        "출처 · 가져옴".into()
+    } else {
+        format!("출처 · 가져옴 ({})", imported.join(", "))
+    }
+}
+
+fn can_continue_import(item: &Item) -> bool {
+    item.target == Target::Review
+        && item.stages.get("review").and_then(StageStatus::from_import)
+            == Some(StageStatus::Imported)
+        && item
+            .stages
+            .get("script")
+            .is_some_and(|stage| stage.state == "pending")
 }
 
 fn item_title(item: &Item) -> &str {
@@ -784,6 +846,9 @@ fn stage_status(state: &str) -> StageStatus {
 }
 
 fn item_stage_status(key: &str, stage: Option<&Stage>, target: Target) -> StageStatus {
+    if let Some(status) = stage.and_then(StageStatus::from_import) {
+        return status;
+    }
     let status = stage_status(stage.map_or("", |stage| &stage.state));
     match (key, status) {
         ("script", StageStatus::Todo) if target < Target::Script => StageStatus::Skip,
@@ -804,6 +869,7 @@ fn stage_dots(item: &Item) -> [(&'static str, StageStatus); 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use papercast_service::cli::{Cli, FakeCli, ImportFields};
 
     #[test]
     fn only_a_waiting_item_offers_its_first_unfinished_stage() {
@@ -918,5 +984,41 @@ mod tests {
         assert_eq!(item_stage_status("script", None, Target::Review), Skip);
         assert_eq!(item_stage_status("audio", None, Target::Script), Skip);
         assert_eq!(item_stage_status("fetch", None, Target::Review), Todo);
+    }
+
+    #[test]
+    fn marks_imports_and_only_lists_files_supplied_at_import() {
+        let mut cli = FakeCli::default();
+        let mut item = cli
+            .import_item(&ImportFields {
+                title: "Imported paper".into(),
+                review: Some("review.md".into()),
+                pdf: Some("paper.pdf".into()),
+                ..ImportFields::default()
+            })
+            .unwrap()
+            .item;
+        assert!(short_meta(&item).contains("가져옴"));
+        assert_eq!(source_text(&item), "출처 · 가져옴 (리뷰, PDF)");
+        assert!(can_continue_import(&item));
+        assert_eq!(stage_dots(&item)[1].1, StageStatus::Imported);
+
+        item = cli.set_target(&item.id, Target::Audio).unwrap();
+        item.files
+            .insert("audio".into(), Some("generated.m4a".into()));
+        assert_eq!(source_text(&item), "출처 · 가져옴 (리뷰, PDF)");
+        assert!(!can_continue_import(&item));
+
+        let item = cli
+            .import_item(&ImportFields {
+                title: "Listen only".into(),
+                audio: Some("episode.m4a".into()),
+                ..ImportFields::default()
+            })
+            .unwrap()
+            .item;
+        assert_eq!(source_text(&item), "출처 · 가져옴 (오디오)");
+        assert_eq!(stage_dots(&item)[2].1, StageStatus::ImportedSkipped);
+        assert!(!can_continue_import(&item));
     }
 }
