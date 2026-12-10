@@ -24,9 +24,9 @@ LINE_NUMBER = re.compile(r"^line [0-9]+: ")
 CHECK_CODES = {
     "total ": "too_short",
     "line over 180 chars": "line_too_long",
-    "A (지윤) has ": "speaker_balance",
+    "A (릴리) has ": "speaker_balance",
     "critique lines ": "critique_coverage",
-    "'여러분' ": "listener_mentions",
+    "'사용자님' ": "listener_mentions",
     "last line ": "closing_question",
     "chapters should be ": "chapter_structure",
     "critique should be woven in": "critique_chapter",

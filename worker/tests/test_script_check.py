@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -15,7 +16,7 @@ def make_script(total=8400):
     body = "이 결과가 어디까지 적용되는지 함께 생각해 봐요. " * 8
     lines = []
     for i in range(70):
-        prefix = "여러분, " if i in {0, 12, 25, 69} else ""
+        prefix = "사용자님, " if i in {0, 12, 25, 69} else ""
         ending = "?" if i == 69 else "."
         size = length + (i < extra)
         tts = prefix + body[: size - len(prefix) - len(ending)] + ending
@@ -69,7 +70,7 @@ def test_rejects_unbalanced_speaker_share(speaker, share):
     for line in script["lines"]:
         if line["speaker"] == speaker:
             line["tts_text"] = line["tts_text"][:84] + line["tts_text"][-1]
-    assert check(script) == [f"A (지윤) has {share} of chars"]
+    assert check(script) == [f"A (릴리) has {share} of chars"]
 
 
 @pytest.mark.parametrize(
@@ -86,12 +87,14 @@ def test_rejects_insufficient_critique(line, critique_lines, chapters):
     ]
 
 
-@pytest.mark.parametrize(("replacement", "count"), [("청취자", 3), ("여러분 " * 6, 9)])
+@pytest.mark.parametrize(
+    ("replacement", "count"), [("청취자님", 3), ("사용자님 " * 6, 9)]
+)
 def test_rejects_listener_mention_count(replacement, count):
     script = make_script()
     line = script["lines"][0]
-    line["tts_text"] = line["tts_text"].replace("여러분", replacement)[:120]
-    assert check(script) == [f"'여러분' {count} times, want 4-8"]
+    line["tts_text"] = line["tts_text"].replace("사용자님", replacement)[:120]
+    assert check(script) == [f"'사용자님' {count} times, want 4-8"]
 
 
 def test_rejects_nonquestion_closing():
@@ -104,8 +107,8 @@ def test_rejects_nonquestion_closing():
 def test_rejects_question_without_listener_address():
     script = make_script()
     lines = script["lines"]
-    lines[2]["tts_text"] = "여러분" + lines[2]["tts_text"][3:]
-    lines[-1]["tts_text"] = lines[-1]["tts_text"].replace("여러분", "도현님")
+    lines[2]["tts_text"] = "사용자님" + lines[2]["tts_text"][3:]
+    lines[-1]["tts_text"] = lines[-1]["tts_text"].replace("사용자님", "제임스님")
     assert check(script) == ["last line is not a question to the listener"]
 
 
@@ -192,7 +195,7 @@ def test_legacy_rejects_a_share_under_thirty_percent():
     script["chapters"][1]["title"] = "비판과 토론"
     for line in script["lines"][::2]:
         line["tts_text"] = line["tts_text"][:45]
-    assert check(script, deep=False) == ["A (지윤) has 29% of chars"]
+    assert check(script, deep=False) == ["A (릴리) has 29% of chars"]
 
 
 @pytest.mark.parametrize(
@@ -239,13 +242,26 @@ def test_matches_poc_checker_and_markdown_without_writing_bytecode(monkeypatch):
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     spec.loader.exec_module(poc)
 
+    # The POC checker still says 여러분/지윤/도현; same-width swaps keep every count equal.
+    def theirs(script, **kwargs):
+        text = json.dumps(script, ensure_ascii=False).replace("사용자님", "여러분 ")
+        return poc.check(json.loads(text), **kwargs)
+
+    def ours(script, **kwargs):
+        return [
+            error.replace("사용자님", "여러분").replace("릴리", "지윤")
+            for error in check(script, **kwargs)
+        ]
+
     script = make_script()
-    assert check(script) == poc.check(script, deep=True)
+    assert ours(script) == theirs(script, deep=True)
     script["lines"][0]["tts_text"] = "컨벤션(convention)."
     script["lines"][1]["style"] = "loud"
-    assert check(script) == poc.check(script, deep=True)
-    assert check(script, deep=False) == poc.check(script, deep=False)
-    assert to_md(script) == poc.to_md(script)
+    assert ours(script) == theirs(script, deep=True)
+    assert ours(script, deep=False) == theirs(script, deep=False)
+    assert to_md(script).replace("**릴리**", "**지윤**").replace(
+        "**제임스**", "**도현**"
+    ) == poc.to_md(script)
 
 
 def test_fills_start_lines_before_checking_without_mutating_input():

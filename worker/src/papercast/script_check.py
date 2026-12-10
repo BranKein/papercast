@@ -3,7 +3,7 @@
 import re
 from itertools import pairwise
 
-NAMES = {"A": "지윤", "B": "도현"}
+NAMES = {"A": "릴리", "B": "제임스"}
 STYLES = {
     "calm",
     "curious",
@@ -78,7 +78,7 @@ def summarize(script: dict) -> dict:
         "chapters": [chapter["title"] for chapter in chapters],
         "critique_lines": critique_lines,
         "critique_chapters": critique_chapters,
-        "listener_mentions": sum(line.count("여러분") for line in tts),
+        "listener_mentions": sum(line.count("사용자님") for line in tts),
         "chapter_chars": [
             sum(lengths[a:b]) for a, b in pairwise([*starts, len(lines)])
         ],
@@ -102,7 +102,7 @@ def check(script: dict, deep: bool = True) -> list[str]:
     if len(longest) > 180:
         errors.append(f"line over 180 chars: {longest[:40]}…")
     if not (0.40 <= a_share <= 0.60 if deep else a_share >= 0.30):
-        errors.append(f"A (지윤) has {a_share:.0%} of chars")
+        errors.append(f"A (릴리) has {a_share:.0%} of chars")
 
     starts = [chapter["start_line"] for chapter in chapters]
     titles = [chapter["title"] for chapter in chapters]
@@ -112,11 +112,11 @@ def check(script: dict, deep: bool = True) -> list[str]:
             errors.append(
                 f"critique lines {critique_lines} in {critique_chapters} chapters, want >= 6 in >= 3"
             )
-        you = sum(line.count("여러분") for line in tts)
+        you = sum(line.count("사용자님") for line in tts)
         if not 4 <= you <= 8:
-            errors.append(f"'여러분' {you} times, want 4-8")
+            errors.append(f"'사용자님' {you} times, want 4-8")
         # shortcut: Detect questions by wording and punctuation, revisit if semantic validation is needed.
-        if not tts or "여러분" not in tts[-1] or not tts[-1].rstrip().endswith("?"):
+        if not tts or "사용자님" not in tts[-1] or not tts[-1].rstrip().endswith("?"):
             errors.append("last line is not a question to the listener")
         if (
             titles[:1] != ["오프닝"]
