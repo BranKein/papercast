@@ -36,8 +36,7 @@ impl Views {
     }
 
     pub fn set_settings_open(&self, open: bool, cx: &mut gpui::App) {
-        let engines = self.settings.read(cx).engines.clone();
-        engines.update(cx, |view, cx| view.set_open(open, cx));
+        self.settings.update(cx, |view, cx| view.set_open(open, cx));
     }
 
     pub fn start_import(&self, cx: &mut gpui::App) {

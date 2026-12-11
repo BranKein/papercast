@@ -297,6 +297,7 @@ papercast-cli config set <key> <value> [--json]
 - 점 표기 키로 설정을 읽고 써요(예: `items_per_tick`, `engines.review.engine`, `audio.backend`).
 - `get`은 기본값·대본 단계 상속을 포함해 돌려줘요. 키를 주면 `{"key": "…", "value": …}`, 생략하면 `{"config": {"평평한 키": 값, …}}`.
 - `set`은 대상 필드 타입에 맞게 정수 또는 문자열로 변환하고 `{"key": "…", "value": …, "previous": …}`를 돌려줘요. 임시 파일을 기존 로더로 검증한 뒤 원자적으로 교체해요. TOML 주석은 보존하지 않아요.
+- Google 데스크톱 OAuth 설정을 `set`하면 응답의 `value`와 `previous`는 `null`이에요. 저장한 값은 `config get`으로 확인할 수 있어요.
 - 알 수 없는 키, 잘못된 타입·목표·엔진·오디오 백엔드는 종료 코드 1(`error`). 실패하면 기존 파일은 바꾸지 않아요. 엔진 폴백은 빈 문자열로 끌 수 있어요.
 
 ### 4.10 `prompt list/get/set/reset`
@@ -378,6 +379,30 @@ papercast-cli sync [id …] [--json]
 - 오프라인은 조용히 종료 코드 0과 `offline: true`를 돌려줘요. 일부 항목이 실패하면 6(`partial`), 서버·인증 오류로 업로드가 중단되면 1(`error`)과 `Upload stopped: <code>`를 돌려줘요. 중단 결과에도 `data`가 포함돼요.
 - 업로드 상태는 항목의 `sync` 필드로 확인해요. 다음 `sync` 또는 `tick`·`run`에서 다시 시도할 수 있어요.
 
+### 4.15 `phone`
+
+```sh
+papercast-cli phone connect [--name NAME] [--json]
+papercast-cli phone status [--json]
+papercast-cli phone disconnect [--json]
+```
+
+- `connect`는 시스템 브라우저에서 Google 로그인을 열고, 같은 Mac의 루프백 주소에서 최대 5분 동안 콜백을 기다려요. 로그인하면 Mac을 일꾼 기기로 등록하고 기기 자격을 키체인에 저장해요. `data`는 `{"connected": true, "device_id": "…"}`예요. 기본 이름은 `.local`을 뺀 호스트 이름이며, 비어 있으면 `Mac`을 써요. 이름은 최대 80자예요. 다시 연결할 때마다 새 기기를 등록하고 키체인 값을 덮어써요.
+- `status`의 `data`는 `{"api_base_url_set": true, "client_id_set": true, "client_secret_set": true, "connected": true, "source": "keychain", "device_id": "…"}` 형태예요. `PAPERCAST_DEVICE_ID`와 `PAPERCAST_DEVICE_SECRET`을 모두 설정하면 환경 변수 자격을 먼저 읽고 `source`가 `"env"`예요. 자격이 없으면 `connected`는 `false`이고 `source`와 `device_id`는 `null`이에요. `connected`는 로컬 자격이 있는지를 보여줘요.
+- `disconnect`는 Mac의 키체인 항목을 지워요. 이미 항목이 없어도 성공이며, 서버의 기기 등록과 환경 변수 자격은 유지돼요. `data`는 `{"disconnected": true, "server_device_kept": true}`예요.
+- 실패 시 종료 코드는 `1`이고, JSON의 `error.code`는 `error`예요. `error.message`에 아래 코드가 들어가요.
+
+| 상황 | `error.message` |
+|---|---|
+| 설정 파일 오류 | `invalid_config` |
+| 연결 설정 누락 | `missing_api_base_url`, `missing_client_id`, `missing_client_secret` |
+| 브라우저 또는 루프백 열기 실패 | `browser_unavailable`, `loopback_unavailable` |
+| 로그인 취소 또는 콜백 시간 초과 | `login_cancelled`, `login_timeout` |
+| Google 토큰 교환 실패 또는 로그인 거부 | `google_exchange_failed`, `google_rejected` |
+| 초대받지 않은 계정 | `not_invited` |
+| 백엔드 연결 실패, 요청 실패 또는 잘못된 응답 | `offline`, `server_error`, `invalid_response` |
+| 키체인 저장 또는 삭제 실패 | `keychain_write_failed`, `keychain_delete_failed` |
+
 ## 5. 6시간 스케줄 (GUI 없을 때)
 
 - LaunchAgent `com.papercast.tick`(제안): 자주(예: **30분마다** + 로그인 때) `papercast-cli tick --if-due --trigger launchd --events jsonl`을 불러요. 로그는 `<home>/logs/launchd.log`.
@@ -417,6 +442,9 @@ subtitle_style = "list"  # list | chat
 
 [sync]
 api_base_url = ""  # https://… 비우면 업로드 안 함
+# Google Cloud의 데스크톱 앱 OAuth 클라이언트. 시크릿은 데스크톱 앱에서 비밀이 아니지만 저장소에 올리지 않음.
+google_desktop_client_id = ""
+google_desktop_client_secret = ""
 ```
 
 - 위 키는 `config get/set`으로 읽고 쓸 수 있어요.
@@ -428,6 +456,7 @@ api_base_url = ""  # https://… 비우면 업로드 안 함
 
 - `ui`는 데스크톱 앱 설정이에요(외관, 주기 실행 켜짐, 대본 보기). 워커는 쓰지 않고 앱이 `config get/set`으로 읽고 써요.
 - `sync.api_base_url`은 에피소드를 올릴 백엔드 주소예요. HTTPS를 쓰고, 로컬 테스트에서는 `http://127.0.0.1`과 `http://localhost`도 쓸 수 있어요.
+- `sync.google_desktop_client_id`와 `sync.google_desktop_client_secret`은 `phone connect`에 필요해요. 값은 빈 문자열이거나 공백·제어 문자가 없는 256자 이하의 문자열이에요.
 - 한도 기본값은 사용자 규칙 "남은 사용량 15% 아래면 멈춤"(5시간·주간 어느 창이든)에 맞춰요([engines](engines.md) 2절의 20/10은 제안값이었음).
 - 설정 파일이 없어도 위 기본값으로 돌아요. 알 수 없는 키는 경고만.
 

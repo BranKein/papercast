@@ -22,7 +22,7 @@ def test_get_defaults_without_creating_home(home, capsys):
         "data": {"config": config.get(paths.config_path(home))},
     }
     values = out["data"]["config"]
-    assert len(values) == 24
+    assert len(values) == 26
     assert values["items_per_tick"] == 1
     assert values["engines.review.engine"] == "claude"
     assert values["engine_limits.claude_min_remaining_pct"] == 15
@@ -33,6 +33,8 @@ def test_get_defaults_without_creating_home(home, capsys):
     assert values["ui.auto_run"] == "false"
     assert values["ui.subtitle_style"] == "list"
     assert values["sync.api_base_url"] == ""
+    assert values["sync.google_desktop_client_id"] == ""
+    assert values["sync.google_desktop_client_secret"] == ""
     assert not home.exists()
 
 

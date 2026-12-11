@@ -72,6 +72,7 @@ pub struct AppState {
     refreshing_usage: bool,
     usage: BTreeMap<String, Remaining>,
     usage_cli: Arc<Mutex<CliSlot>>,
+    process_cli: Option<Arc<ProcessCli>>,
     refresh_pending: bool,
     auto_run_pending: bool,
     saving_settings: bool,
@@ -238,6 +239,7 @@ impl AppState {
             refreshing_usage: false,
             usage: BTreeMap::new(),
             usage_cli: Arc::new(Mutex::new(None)),
+            process_cli: None,
             refresh_pending: false,
             auto_run_pending: false,
             saving_settings: false,
@@ -341,16 +343,19 @@ impl AppState {
     ) {
         match chosen {
             Ok((loaded, worker)) => {
+                self.process_cli = worker.as_ref().map(|worker| {
+                    Arc::new(ProcessCli {
+                        binary: worker.program.clone(),
+                        home: worker.home.clone(),
+                    })
+                });
                 // Slow usage reads must not hold the normal refresh/settings CLI lock.
                 let usage_cli: CliSlot = if self.source == DataSource::Sample {
                     Some(Box::new(sample_cli()))
                 } else {
-                    worker.as_ref().map(|worker| {
-                        Box::new(ProcessCli {
-                            binary: worker.program.clone(),
-                            home: worker.home.clone(),
-                        }) as Box<dyn Cli + Send>
-                    })
+                    self.process_cli
+                        .as_deref()
+                        .map(|cli| Box::new(cli.clone()) as Box<dyn Cli + Send>)
                 };
                 self.usage_cli = Arc::new(Mutex::new(usage_cli));
                 self.usage.clear();
@@ -395,6 +400,7 @@ impl AppState {
         self.status = None;
         self.usage.clear();
         self.usage_cli = Arc::new(Mutex::new(None));
+        self.process_cli = None;
         self.error = Some(CLI_MISSING_MESSAGE.into());
         self.cli_missing = Some(missing);
     }
@@ -493,6 +499,15 @@ impl AppState {
 
     pub fn can_set_auto_run(&self) -> bool {
         self.service.is_some() && !self.finding_cli
+    }
+
+    /// Google login can wait for five minutes without holding either shared CLI lock.
+    pub fn phone_cli(&self) -> Option<Arc<ProcessCli>> {
+        if self.source == DataSource::Real && !self.finding_cli {
+            self.process_cli.clone()
+        } else {
+            None
+        }
     }
 
     pub fn set_auto_run(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -1097,11 +1112,28 @@ mod tests {
             refreshing_usage: false,
             usage: BTreeMap::new(),
             usage_cli: Arc::new(Mutex::new(None)),
+            process_cli: None,
             refresh_pending: false,
             auto_run_pending: false,
             saving_settings: false,
             cli: Arc::new(Mutex::new(Some(Box::new(FakeCli::default())))),
         }
+    }
+
+    #[test]
+    fn phone_cli_requires_a_discovered_cli_in_real_mode() {
+        let mut state = state();
+        assert!(state.phone_cli().is_none());
+        state.source = DataSource::Real;
+        assert!(state.phone_cli().is_none());
+        let cli = Arc::new(ProcessCli::default());
+        state.process_cli = Some(cli.clone());
+        assert!(Arc::ptr_eq(&state.phone_cli().unwrap(), &cli));
+        state.finding_cli = true;
+        assert!(state.phone_cli().is_none());
+        state.finding_cli = false;
+        state.source = DataSource::Sample;
+        assert!(state.phone_cli().is_none());
     }
 
     #[test]

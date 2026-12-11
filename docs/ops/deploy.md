@@ -54,6 +54,23 @@ papercast/
 5. `curl`로 스모크 테스트(토큰 없는 `/me` → 401), 앱으로 첫 로그인 → 사용자 ID를 찾아 `pending_upload_user_ids`에 추가하고 다시 apply(명령은 backend/README.md 6번).
 6. 도메인(`api.papercast.yeonhyuk.me`)은 ACM 인증서·DNS 연결 후 `domain_name`·`certificate_arn` 변수로 켜요.
 
+### 폰 연결 순서 (이 Mac → 계정 → 폰 앱, 사용자가 할 일)
+
+백엔드가 배포된 뒤(위 순서 1~5), 이 Mac에서 만든 에피소드가 폰에 보이게 하려면 한 번만 해요. 전제: Google Cloud에서 **데스크톱 앱** OAuth 클라이언트를 만들어 두었고, 그 클라이언트 ID가 백엔드 `GOOGLE_CLIENT_IDS`에 들어 있어야 해요.
+
+1. **설정 3개 넣기.** 터미널에서 실행해요. 데이터 폴더가 기본값(설치한 앱)이면 `--home`은 필요 없고, `cargo run`(개발용 앱)이면 `--home ~/Library/Application\ Support/Papercast-dev`를 붙여요. 시크릿은 저장소에 올리지 않는 사용자 파일(`<데이터 폴더>/config.toml`)에만 저장돼요. Google은 데스크톱 앱의 시크릿을 기밀로 보지 않지만 공개하지는 않아요.
+   ```sh
+   papercast-cli config set sync.api_base_url https://<api_base_url 출력값>
+   papercast-cli config set sync.google_desktop_client_id <클라이언트 ID>.apps.googleusercontent.com
+   papercast-cli config set sync.google_desktop_client_secret <클라이언트 시크릿>
+   ```
+2. **연결.** 데스크톱 앱 설정 탭의 "폰과 연결" 카드에서 "폰과 연결하기"를 눌러요(터미널이면 `papercast-cli phone connect`). 브라우저에서 Google 로그인을 5분 안에 마쳐요. 초대 목록(DynamoDB `INVITE#<이메일>`)에 있는 계정이어야 해요. 성공하면 기기 비밀이 macOS 키체인(`papercast.device`)에 저장되고, 로그인 토큰은 저장하지 않아요. `papercast-cli phone status`로 `connected: true`를 확인해요.
+3. **업로드 확인.** 이미 만든 에피소드를 바로 올리려면 `papercast-cli sync`를 실행해요(이후에는 `tick`·`run`이 끝날 때 자동으로 올려요). 데스크톱 라이브러리 에피소드 탭에 "폰에 올림"이 보이면 성공이에요. 오프라인이면 조용히 "폰에 올리기 대기"로 남고 다음 실행에서 다시 시도해요.
+4. **폰에서 확인.** 모바일 앱을 같은 Google 계정으로 로그인하면 목록에 에피소드가 나타나요. 오디오는 올라간 뒤(오디오가 검증돼야) 목록에 보여요.
+5. **연결 해제.** 설정 탭에서 "연결 해제"(또는 `papercast-cli phone disconnect`)는 이 Mac의 키체인 자격만 지워요. 서버의 기기 등록은 그대로 남아요. 서버 쪽 폐기는 `DELETE /devices/{id}`(사용자 로그인 필요)인데 앱 화면은 아직 없어요.
+
+문제가 생기면: `phone connect`의 오류 코드는 [cli.md 4.15](../architecture/cli.md)에 있어요. 실행 로그는 `<데이터 폴더>/logs/papercast.jsonl`이고 토큰·비밀은 남기지 않아요.
+
 ### TTS 설치
 
 기본 백엔드인 Qwen3로 로컬에서 음성을 만들려면 저장소 루트에서 일꾼을 설치해 주세요.

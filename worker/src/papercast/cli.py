@@ -20,6 +20,7 @@ from tempfile import TemporaryDirectory
 from papercast import (
     __version__,
     config,
+    connect,
     db,
     events,
     fetcher,
@@ -1042,7 +1043,11 @@ class Config:
         try:
             if args.action == "set":
                 data = config.set_value(path, args.key, args.value)
-                summary = f"{args.key} = {data['value']}"
+                if args.key in config.GOOGLE_DESKTOP_KEYS:
+                    data.update(value=None, previous=None)
+                    summary = f"Updated {args.key}"
+                else:
+                    summary = f"{args.key} = {data['value']}"
             elif args.key is not None:
                 value = config.get(path, args.key)
                 data = {"key": args.key, "value": value}
@@ -1054,6 +1059,69 @@ class Config:
         except (ValueError, TypeError, OSError) as error:
             return fail(ERROR, str(error), json_output=args.json)
         return ok(data, json_output=args.json, summary=summary)
+
+
+class Phone:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "phone", help="Manage this Mac's account connection", allow_abbrev=False
+        )
+        actions = parser.add_subparsers(dest="action", required=True)
+        for action in ("connect", "status", "disconnect"):
+            command = actions.add_parser(action, allow_abbrev=False)
+            if action == "connect":
+                command.add_argument("--name", help="Device name")
+            _add_global_options(command)
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        if args.action == "disconnect":
+            try:
+                sync.delete_credentials()
+            except OSError:
+                return fail(ERROR, "keychain_delete_failed", json_output=args.json)
+            return ok(
+                {"disconnected": True, "server_device_kept": True},
+                json_output=args.json,
+                summary="Disconnected this Mac from the Keychain",
+            )
+
+        path = paths.config_path(paths.home(args.home))
+        try:
+            settings, _ = config.load(path)
+        except (OSError, TypeError, ValueError):
+            return fail(ERROR, "invalid_config", json_output=args.json)
+        if args.action == "connect":
+            try:
+                data = connect.connect(settings, name=args.name)
+            except connect.PhoneError as error:
+                return fail(ERROR, error.code, json_output=args.json)
+            return ok(data, json_output=args.json, summary="Connected this Mac")
+
+        credentials = sync.load_credentials()
+        source = None
+        if credentials:
+            source = (
+                "env"
+                if os.environ.get("PAPERCAST_DEVICE_ID")
+                and os.environ.get("PAPERCAST_DEVICE_SECRET")
+                else "keychain"
+            )
+        data = {
+            "api_base_url_set": bool(settings.sync.api_base_url),
+            "client_id_set": bool(settings.sync.google_desktop_client_id),
+            "client_secret_set": bool(settings.sync.google_desktop_client_secret),
+            "connected": credentials is not None,
+            "source": source,
+            "device_id": credentials.device_id if credentials else None,
+        }
+        return ok(
+            data,
+            json_output=args.json,
+            summary="Connected" if credentials else "Not connected",
+        )
 
 
 class Prompt:
@@ -1194,6 +1262,7 @@ COMMANDS = [
     Remove,
     Timings,
     Sync,
+    Phone,
     Tick,
     Run,
     Stop,
