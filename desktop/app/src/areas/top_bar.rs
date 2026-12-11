@@ -24,7 +24,6 @@ pub struct TopBar {
     state: Entity<AppState>,
     popover_open: bool,
     run_detail_open: bool,
-    show_import: bool,
 }
 
 impl TopBar {
@@ -34,14 +33,6 @@ impl TopBar {
             state,
             popover_open: false,
             run_detail_open: false,
-            show_import: false,
-        }
-    }
-
-    pub fn set_show_import(&mut self, show_import: bool, cx: &mut Context<Self>) {
-        if self.show_import != show_import {
-            self.show_import = show_import;
-            cx.notify();
         }
     }
 
@@ -248,20 +239,14 @@ impl Render for TopBar {
                     .with_priority(1),
                 )
             });
-        render(c, window, chip, state, self.show_import)
+        render(c, window, chip, state)
     }
 }
 
 /// Below this width the usage readout is dropped to keep search usable.
 const COMPACT_W: f32 = 800.0;
 
-fn render(
-    c: &Colors,
-    window: &Window,
-    chip: Div,
-    state: &AppState,
-    show_import: bool,
-) -> impl IntoElement {
+fn render(c: &Colors, window: &Window, chip: Div, state: &AppState) -> impl IntoElement {
     let compact = f32::from(window.viewport_size().width) < COMPACT_W;
     div()
         .flex()
@@ -298,18 +283,16 @@ fn render(
             button("new-paper", "+ 논문 넣기", ButtonKind::Primary, false, c)
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(NewPaper), cx)),
         )
-        .when(show_import, |el| {
-            el.child(
-                button(
-                    "open-import",
-                    "가져오기",
-                    ButtonKind::Secondary,
-                    state.cli_missing.is_some(),
-                    c,
-                )
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenImport), cx)),
+        .child(
+            button(
+                "open-import",
+                "가져오기",
+                ButtonKind::Secondary,
+                state.cli_missing.is_some(),
+                c,
             )
-        })
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenImport), cx)),
+        )
 }
 
 fn search(c: &Colors) -> impl IntoElement {

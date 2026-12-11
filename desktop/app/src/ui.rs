@@ -94,9 +94,6 @@ impl Shell {
             self.views.set_settings_open(route == Route::Settings, cx);
         }
         self.route = route;
-        self.top_bar.update(cx, |bar, cx| {
-            bar.set_show_import(route == Route::Library, cx)
-        });
         cx.notify();
     }
 
@@ -138,9 +135,8 @@ impl Render for Shell {
                     .update(cx, |dialog, cx| dialog.open(window, cx))
             }))
             .on_action(cx.listener(|this, _: &OpenImport, _, cx| {
-                if this.route == Route::Library {
-                    this.views.start_import(cx);
-                }
+                this.go_to(Route::Library, cx);
+                this.views.start_import(cx);
             }))
             .on_action(cx.listener(|this, _: &TogglePlayback, _, cx| {
                 this.mini_player.update(cx, |player, cx| player.toggle(cx))
