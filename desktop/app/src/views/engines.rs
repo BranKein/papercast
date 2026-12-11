@@ -30,7 +30,7 @@ const ENGINES: [(&str, &str, &str); 2] = [
     ("claude", "Claude", "claude"),
     ("codex", "Codex", "codex login"),
 ];
-const CUSTOM_MODEL: &str = "\0custom";
+pub(super) const CUSTOM_MODEL: &str = "\0custom";
 const MODEL_FIELDS: [&str; 2] = ["model", "fallback_model"];
 const DEFAULT_LIMIT: i64 = 15;
 const MAX_LIMIT: i64 = 50;
@@ -170,7 +170,11 @@ fn default_model_label(engine: &str, info: Option<&EngineInfo>) -> String {
     }
 }
 
-fn model_options(engine: &str, info: Option<&EngineInfo>, saved: &str) -> Vec<SelectOption> {
+pub(super) fn model_options(
+    engine: &str,
+    info: Option<&EngineInfo>,
+    saved: &str,
+) -> Vec<SelectOption> {
     let mut options = vec![SelectOption {
         value: String::new(),
         label: default_model_label(engine, info),

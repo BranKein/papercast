@@ -28,11 +28,13 @@ mod edit;
 mod episode;
 mod import;
 mod markdown;
+mod remake;
 mod review;
 mod subtitles;
 use edit::Editor;
 use episode::DetailTab;
 use import::Importer;
+use remake::Remaker;
 use review::{Document, Reader};
 
 const STAGES: [(&str, &str); 4] = [
@@ -57,6 +59,7 @@ pub struct Library {
     reader: Option<Reader>,
     changing: bool,
     editing: Option<Editor>,
+    remaking: Option<Remaker>,
     importing: Option<Importer>,
     // Show the detail immediately, until the CLI refresh includes the imported item.
     imported_item: Option<Item>,
@@ -90,6 +93,7 @@ impl Library {
             reader: None,
             changing: false,
             editing: None,
+            remaking: None,
             importing: None,
             imported_item: None,
             import_warnings: Vec::new(),
@@ -194,6 +198,7 @@ impl Library {
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.selected = Some(id.clone());
                         view.editing = None;
+                        view.remaking = None;
                         view.import_warnings.clear();
                         cx.notify();
                     }))
@@ -228,6 +233,7 @@ impl Library {
         let retry_id = item.id.clone();
         let remove_id = item.id.clone();
         let continue_id = item.id.clone();
+        let remake_id = item.id.clone();
         let state = self.state.read(cx);
 
         div()
@@ -246,6 +252,7 @@ impl Library {
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.selected = None;
                     view.editing = None;
+                    view.remaking = None;
                     view.imported_item = None;
                     view.import_warnings.clear();
                     cx.notify();
@@ -286,7 +293,7 @@ impl Library {
                                             "edit-info",
                                             "정보 고치기",
                                             ButtonKind::Secondary,
-                                            self.changing,
+                                            self.changing || self.remaking.is_some(),
                                             c,
                                         )
                                         .on_click(
@@ -423,23 +430,139 @@ impl Library {
                         },
                     )
                     .child(
+                        button(
+                            remake::OPEN_ID,
+                            "다시 만들기",
+                            ButtonKind::Secondary,
+                            self.changing || self.editing.is_some() || self.remaking.is_some(),
+                            c,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.start_remake(&remake_id, cx);
+                        })),
+                    )
+                    .child(
                         button("remove-item", "빼기", ButtonKind::Danger, self.changing, c)
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.change_item(remove_id.clone(), ItemChange::Remove, cx)
                             })),
                     ),
             )
+            .children(
+                self.remaking
+                    .as_ref()
+                    .filter(|panel| panel.id == item.id)
+                    .map(|panel| panel.form(item, self.changing, c, cx)),
+            )
     }
 
-    fn start_edit(&mut self, id: &str, cx: &mut Context<Self>) {
-        let item = self
-            .state
+    fn detail_item<'a>(&'a self, id: &str, cx: &'a gpui::App) -> Option<&'a Item> {
+        self.state
             .read(cx)
             .items
             .iter()
             .find(|item| item.id == id)
             .or_else(|| self.imported_item.as_ref().filter(|item| item.id == id))
-            .cloned();
+    }
+
+    fn start_remake(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.changing
+            || self.editing.is_some()
+            || self.importing.is_some()
+            || self.remaking.is_some()
+        {
+            return;
+        }
+        let Some(item) = self.detail_item(id, cx).cloned() else {
+            return;
+        };
+        let panel = Remaker::new(&item, cx);
+        let session = panel.session();
+        self.remaking = Some(panel);
+        cx.notify();
+
+        let library = cx.weak_entity();
+        self.state.update(cx, |state, cx| {
+            state.with_cli(
+                cx,
+                |cli| cli.engines(),
+                move |_, result, cx| {
+                    library
+                        .update(cx, |view, cx| {
+                            if let Some(panel) = view
+                                .remaking
+                                .as_mut()
+                                .filter(|panel| panel.session() == session)
+                            {
+                                panel.load_engines(result, cx);
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                },
+            );
+        });
+    }
+
+    fn submit_remake(&mut self, cx: &mut Context<Self>) {
+        if self.changing {
+            return;
+        }
+        let Some(panel) = &self.remaking else {
+            return;
+        };
+        let id = panel.id.clone();
+        let Some((unit, options)) = self
+            .detail_item(&id, cx)
+            .and_then(|item| panel.request(item, cx))
+        else {
+            return;
+        };
+        let panel = self.remaking.as_mut().unwrap();
+        panel.error = None;
+        panel.set_busy(true, cx);
+        let session = panel.session();
+        self.changing = true;
+        cx.notify();
+
+        let library = cx.weak_entity();
+        self.state.update(cx, |state, cx| {
+            state.with_cli(
+                cx,
+                move |cli| cli.remake(&id, unit.key(), &options),
+                move |state, result, cx| {
+                    if result.is_ok() {
+                        state.refresh(cx);
+                    }
+                    library
+                        .update(cx, |view, cx| {
+                            view.changing = false;
+                            if let Some(panel) = view
+                                .remaking
+                                .as_mut()
+                                .filter(|panel| panel.session() == session)
+                            {
+                                match result {
+                                    Ok(_) => view.remaking = None,
+                                    Err(error) => {
+                                        panel.error = Some(error.to_string());
+                                        panel.set_busy(false, cx);
+                                    }
+                                }
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                },
+            );
+        });
+    }
+
+    fn start_edit(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.changing || self.remaking.is_some() || self.importing.is_some() {
+            return;
+        }
+        let item = self.detail_item(id, cx).cloned();
         if let Some(item) = item {
             self.editing = Some(Editor::new(&item, cx));
             cx.notify();
@@ -558,6 +681,14 @@ impl Render for Library {
             self.imported_item = None;
         }
         let selected = selected.or(self.imported_item.as_ref());
+        if self.importing.is_some()
+            || self
+                .remaking
+                .as_ref()
+                .is_some_and(|panel| selected.is_none_or(|item| item.id != panel.id))
+        {
+            self.remaking = None;
+        }
         let (page, content) = match (&self.importing, selected, &self.reader) {
             (Some(importer), _, _) => ("library-import", importer.form(self.changing, c, cx)),
             (None, Some(item), Some(reader)) => {
