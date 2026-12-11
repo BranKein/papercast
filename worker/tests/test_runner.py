@@ -697,3 +697,83 @@ def test_select_items_orders_and_filters_before_limiting(connection, home, confi
         running,
         quota,
     ]
+
+
+def test_with_override_swaps_conflicting_fallback_and_clears_model():
+    config = Config()
+    config.engines["review"] = EngineConfig(
+        "claude", "codex", "old-model", "old-fallback-model"
+    )
+    changed = runner.with_override(config, "review", {"engine": "codex", "model": None})
+
+    assert changed.engines["review"] == EngineConfig("codex", "claude")
+    assert config.engines["review"] == EngineConfig(
+        "claude", "codex", "old-model", "old-fallback-model"
+    )
+
+
+@pytest.mark.parametrize("model", ["new-model", ""])
+def test_with_override_applies_model_to_all_script_parts(config, model):
+    changed = runner.with_override(config, "script", {"engine": None, "model": model})
+
+    assert changed.engines["review"] == config.engines["review"]
+    for part in ("script_writer", "script_expander", "script_editor"):
+        assert changed.engines[part] == EngineConfig("fake", "fake", model)
+        assert config.engines[part].model == "test"
+
+
+def test_runner_uses_stage_override(connection, home, engine):
+    item = local(connection, home)
+    original = FakeEngine(kind="error")
+    override = {"engine": "fake", "model": "new-model"}
+    with connection:
+        records = stage_results(connection, item)
+        records["review"]["override"] = override
+        connection.execute(
+            "UPDATE items SET stages = ? WHERE id = ?", (json.dumps(records), item)
+        )
+
+    result, _ = run(
+        connection,
+        home,
+        Config(),
+        engine,
+        item,
+        get_engine={"claude": original, "fake": engine}.__getitem__,
+    )
+
+    assert result.exit_code == 0
+    review = stage_results(connection, item)["review"]
+    assert review["state"] == "done"
+    assert review["engine"] == "fake"
+    assert review["model"] == "new-model"
+    assert review["override"] == override
+
+
+def test_stage_override_survives_state_changes_and_retries(connection, home):
+    item = local(connection, home)
+    override = {"engine": None, "model": ""}
+    with connection:
+        records = stage_results(connection, item)
+        records["review"]["override"] = override
+        connection.execute(
+            "UPDATE items SET stages = ? WHERE id = ?", (json.dumps(records), item)
+        )
+
+    for state in ("running", "done", "waiting_quota", "failed"):
+        queue.set_stage_result(connection, item, "review", state=state)
+        assert stage_results(connection, item)["review"]["override"] == override
+
+    queue.retry(connection, item, "review")
+    assert stage_results(connection, item)["review"] == {
+        "state": "pending",
+        "attempts": 0,
+        "override": override,
+    }
+    queue.set_stage_result(connection, item, "review", state="running")
+    assert queue.reset_running(connection) == 1
+    assert stage_results(connection, item)["review"] == {
+        "state": "pending",
+        "attempts": 0,
+        "override": override,
+    }

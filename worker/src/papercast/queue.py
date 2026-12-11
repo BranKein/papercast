@@ -623,6 +623,7 @@ def set_stage_result(
             ("model_used", model_used or None),
             ("fallback_used", fallback_used),
             ("models", models),
+            ("override", previous.get("override")),
         ):
             if value is not None:
                 result[key] = value
@@ -643,8 +644,9 @@ def reset_running(connection: Connection) -> int:
             for name, previous in stages.items():
                 if previous["state"] == "running":
                     stages[name] = {"state": "pending"}
-                    if "attempts" in previous:
-                        stages[name]["attempts"] = previous["attempts"]
+                    for key in ("attempts", "override"):
+                        if key in previous:
+                            stages[name][key] = previous[key]
                     count += 1
                     changed = True
             if changed:
@@ -661,8 +663,11 @@ def retry(connection: Connection, item_id: str, stage: str | None) -> Row:
         row = get_row(connection, item_id)
         stages = _stages(row)
         for name in (stage,) if stage is not None else STAGES:
-            if stages[name]["state"] in RETRY_STATES:
+            previous = stages[name]
+            if previous["state"] in RETRY_STATES:
                 stages[name] = {"state": "pending", "attempts": 0}
+                if "override" in previous:
+                    stages[name]["override"] = previous["override"]
                 connection.execute(
                     "UPDATE items SET stages = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(stages), _now(), item_id),
