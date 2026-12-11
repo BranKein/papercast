@@ -1,9 +1,15 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{Bounds, Context, Div, MouseButton, Pixels, Role, canvas, div, prelude::*, px};
-use papercast_service::{cli::Item, time::local_label};
+use papercast_service::{
+    cli::{Item, Stage, StageModel},
+    time::local_label,
+};
 
-use super::{Document, Library, STAGES, item_title, listening_label, section_heading, sync_label};
+use super::{
+    Document, Library, STAGES, item_title, listening_label, recorded_model, recorded_text,
+    section_heading, sync_label,
+};
 use crate::{
     areas::mini_player::{Snapshot, format_time},
     theme::{Colors, FS_SM, R_MD, SP_1, SP_2, SP_3, SP_4},
@@ -32,31 +38,78 @@ fn tab_visible(item: &Item, tab: DetailTab) -> bool {
 }
 
 pub(super) fn made_info(item: &Item) -> Vec<(String, String)> {
-    STAGES
-        .iter()
-        .skip(1)
-        .filter_map(|(key, label)| {
-            let stage = item.stages.get(*key)?;
-            if let Some(status) = StageStatus::from_import(stage) {
-                return Some(((*label).to_owned(), status.label().to_owned()));
-            }
-            let mut value = [&stage.engine, &stage.model]
+    let mut rows = Vec::new();
+    for (key, label) in STAGES.iter().skip(1) {
+        let Some(stage) = item.stages.get(*key) else {
+            continue;
+        };
+        if let Some(status) = StageStatus::from_import(stage) {
+            rows.push(((*label).into(), status.label().into()));
+            continue;
+        }
+
+        if stage.models.is_empty() {
+            let mut value = [recorded_text(&stage.engine), recorded_model(stage)]
                 .into_iter()
-                .filter_map(|part| part.as_deref().filter(|part| !part.trim().is_empty()))
+                .flatten()
                 .collect::<Vec<_>>()
                 .join(" · ");
             if value.is_empty() {
-                value = "엔진 기록 없음".to_owned();
+                value = "엔진 기록 없음".into();
             }
-            if stage.attempts >= 2 {
-                value.push_str(&format!(" · {}번 시도", stage.attempts));
+            append_stage_timing(&mut value, stage);
+            if stage.fallback_used {
+                value.push_str(" · 폴백");
             }
-            if let Some(started_at) = &stage.started_at {
-                value.push_str(&format!(" · {}", local_label(started_at)));
+            rows.push(((*label).into(), value));
+            continue;
+        }
+
+        let mut parts: Vec<_> = stage.models.iter().collect();
+        parts.sort_by_key(|(key, _)| match key.as_str() {
+            "review" | "script_writer" => 0,
+            "script_expander" => 1,
+            "script_editor" => 2,
+            _ => 3,
+        });
+        for (index, (key, part)) in parts.into_iter().enumerate() {
+            let part_label = match key.as_str() {
+                "review" => (*label).into(),
+                "script_writer" => format!("{label} · 쓰기"),
+                "script_expander" => format!("{label} · 늘리기"),
+                "script_editor" => format!("{label} · 다듬기"),
+                _ => format!("{label} · {key}"),
+            };
+            let mut value = part_model_label(part);
+            if index == 0 {
+                append_stage_timing(&mut value, stage);
             }
-            Some(((*label).to_owned(), value))
-        })
-        .collect()
+            if part.fallback_used {
+                value.push_str(" · 폴백");
+            }
+            rows.push((part_label, value));
+        }
+    }
+    rows
+}
+
+fn part_model_label(part: &StageModel) -> String {
+    let engine = recorded_text(&part.engine).unwrap_or("엔진 기록 없음");
+    let model = match (recorded_text(&part.model_used), recorded_text(&part.model)) {
+        (Some(actual), _) => actual.to_owned(),
+        (None, Some(requested)) => format!("{requested} (요청)"),
+        (None, None) => "모델 모름(CLI 기본)".into(),
+    };
+    format!("{engine} · {model}")
+}
+
+fn append_stage_timing(value: &mut String, stage: &Stage) {
+    if stage.attempts >= 2 {
+        value.push_str(&format!(" · {}번 시도", stage.attempts));
+    }
+    if let Some(started_at) = &stage.started_at {
+        value.push_str(&format!(" · {}", local_label(started_at)));
+    }
 }
 
 impl Library {
@@ -335,7 +388,7 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use papercast_service::cli::{Cli, FakeCli, ImportFields, Stage};
+    use papercast_service::cli::{Cli, FakeCli, ImportFields};
 
     #[test]
     fn imported_audio_without_script_has_no_script_tab_or_subtitle_control() {
@@ -398,6 +451,46 @@ mod tests {
                     format!("{key}-engine · {key}-model · 3번 시도 · 2026-12-06T09:12:34+09:00"),
                 ))
                 .to_vec()
+        );
+    }
+
+    #[test]
+    fn shows_each_part_in_execution_order_with_its_own_model_and_fallback() {
+        let mut item = crate::sample::sample_cli().items.remove(0);
+        item.stages = serde_json::from_value(serde_json::json!({
+            "review": {
+                "state": "done",
+                "models": {"review": {"engine": "claude", "model_used": "claude-opus-5-5"}}
+            },
+            "script": {
+                "state": "done", "attempts": 2, "started_at": "2026-12-07",
+                "models": {
+                    "script_writer": {
+                        "engine": "codex", "model": "requested", "model_used": "gpt-6.2-sol",
+                        "fallback_used": true
+                    },
+                    "script_expander": {"engine": "claude", "model": "sonnet"},
+                    "script_editor": {"engine": "codex"}
+                }
+            },
+            "audio": {
+                "state": "done", "engine": "legacy", "model": "requested", "model_used": "actual"
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            made_info(&item),
+            [
+                ("리뷰", "claude · claude-opus-5-5"),
+                (
+                    "대본 · 쓰기",
+                    "codex · gpt-6.2-sol · 2번 시도 · 2026-12-07 · 폴백"
+                ),
+                ("대본 · 늘리기", "claude · sonnet (요청)"),
+                ("대본 · 다듬기", "codex · 모델 모름(CLI 기본)"),
+                ("오디오", "legacy · actual"),
+            ]
+            .map(|(label, value)| (label.into(), value.into()))
         );
     }
 

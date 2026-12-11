@@ -701,6 +701,14 @@ fn stage_error_text(code: &str) -> String {
     .to_owned()
 }
 
+fn recorded_text(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|value| !value.trim().is_empty())
+}
+
+fn recorded_model(stage: &Stage) -> Option<&str> {
+    recorded_text(&stage.model_used).or_else(|| recorded_text(&stage.model))
+}
+
 fn stage_metadata(stage: Option<&Stage>) -> Vec<String> {
     if stage.is_some_and(|stage| stage.imported) {
         return Vec::new();
@@ -711,13 +719,14 @@ fn stage_metadata(stage: Option<&Stage>) -> Vec<String> {
     )];
     if let Some(stage) = stage {
         metadata.extend(
-            stage
-                .engine
-                .iter()
-                .chain(stage.model.iter())
-                .filter(|value| !value.trim().is_empty())
-                .cloned(),
+            [recorded_text(&stage.engine), recorded_model(stage)]
+                .into_iter()
+                .flatten()
+                .map(str::to_owned),
         );
+        if stage.fallback_used {
+            metadata.push("폴백".into());
+        }
         metadata.extend(
             stage
                 .started_at
@@ -966,6 +975,21 @@ mod tests {
         assert_eq!(
             stage_metadata(Some(&stage)),
             ["시도 2회", "model", "시작 2026-12-07"]
+        );
+    }
+
+    #[test]
+    fn stage_metadata_prefers_the_actual_model_and_shows_fallback() {
+        let stage = Stage {
+            engine: Some("codex".into()),
+            model: Some("requested".into()),
+            model_used: Some("gpt-6.2-sol".into()),
+            fallback_used: true,
+            ..Stage::default()
+        };
+        assert_eq!(
+            stage_metadata(Some(&stage)),
+            ["시도 0회", "codex", "gpt-6.2-sol", "폴백"]
         );
     }
 
