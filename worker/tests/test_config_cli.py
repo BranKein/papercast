@@ -56,8 +56,8 @@ def test_get_single_key(home, capsys):
         ("engines.review.fallback_model", "gpt-6.2", "gpt-6.2", ""),
         (
             "engines.script_writer.model",
-            '한글 "model"\n\\path',
-            '한글 "model"\n\\path',
+            "vendor/model:1[preview]",
+            "vendor/model:1[preview]",
             "",
         ),
         ("engine_limits.claude_min_remaining_pct", "25", 25, 15),
@@ -208,3 +208,13 @@ def test_usage_errors(capsys, args):
     assert code == 2
     assert out["ok"] is False
     assert out["error"]["code"] == "usage"
+
+
+@pytest.mark.parametrize("field", ["model", "fallback_model"])
+@pytest.mark.parametrize("value", ["-flag", "has space", "name\n", "x" * 101])
+def test_rejects_invalid_model_names(home, capsys, field, value):
+    key = f"engines.review.{field}"
+    assert main(["config", "set", key, "--json", "--", value]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["error"]["message"] == f"Invalid value for config key {key!r}"
+    assert not home.exists()

@@ -306,6 +306,7 @@ papercast-cli config set <key> <value> [--json]
 - `set`은 대상 필드 타입에 맞게 정수 또는 문자열로 변환하고 `{"key": "…", "value": …, "previous": …}`를 돌려줘요. 임시 파일을 기존 로더로 검증한 뒤 원자적으로 교체해요. TOML 주석은 보존하지 않아요.
 - Google 데스크톱 OAuth 설정을 `set`하면 응답의 `value`와 `previous`는 `null`이에요. 저장한 값은 `config get`으로 확인할 수 있어요.
 - 알 수 없는 키, 잘못된 타입·목표·엔진·오디오 백엔드는 종료 코드 1(`error`). 실패하면 기존 파일은 바꾸지 않아요. 엔진 폴백은 빈 문자열로 끌 수 있어요.
+- `engines.<stage>.model`과 `fallback_model`은 빈 문자열(CLI 기본 모델) 또는 영문자·숫자로 시작하는 1~100자 이름을 받아요. 나머지 문자에는 영문자·숫자와 `._:/[]-`를 쓸 수 있어요. TOML에서 잘못된 값은 경고를 남기고 기본값을 사용해요.
 
 ### 4.10 `prompt list/get/set/reset`
 

@@ -60,3 +60,22 @@ def test_config_overrides_and_warns_about_unknown_keys(home):
         "Unknown config key: 'engines.script_expander.extra'",
         "Unknown config key: 'engines.other'",
     ]
+
+
+def test_invalid_model_values_keep_stage_defaults(home):
+    home.mkdir()
+    path = config_path(home)
+    path.write_text(
+        '[engines.review]\nmodel = "-flag"\nfallback_model = 1\n'
+        '[engines.script_writer]\nmodel = "vendor/model:1[preview]"\n'
+        '[engines.script_editor]\nmodel = "has space"\n',
+        encoding="utf-8",
+    )
+    settings, warnings = load(path)
+    assert settings.engines["review"] == EngineConfig("claude", "codex")
+    assert settings.engines["script_editor"].model == "vendor/model:1[preview]"
+    assert warnings == [
+        "Invalid value for 'engines.review.model'",
+        "Invalid value for 'engines.review.fallback_model'",
+        "Invalid value for 'engines.script_editor.model'",
+    ]

@@ -1,11 +1,15 @@
 import json
 import os
+import re
 import tempfile
 import tomllib
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 from unicodedata import category
 from urllib.parse import urlsplit
+
+_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}")
+_MODEL_FIELDS = ("model", "fallback_model")
 
 GOOGLE_DESKTOP_KEYS = (
     "sync.google_desktop_client_id",
@@ -70,6 +74,12 @@ class Config:
     sync: SyncConfig = field(default_factory=SyncConfig)
 
 
+def _valid_model(value: object) -> bool:
+    return isinstance(value, str) and (
+        value == "" or _MODEL_NAME.fullmatch(value) is not None
+    )
+
+
 def _read_settings(defaults, values, warnings, prefix=""):
     if not isinstance(values, dict):
         raise TypeError(f"Expected a table for {prefix.rstrip('.')}")
@@ -81,7 +91,11 @@ def _read_settings(defaults, values, warnings, prefix=""):
             warnings.append(f"Unknown config key: {name!r}")
             continue
         default = getattr(defaults, key)
-        if is_dataclass(default):
+        if isinstance(defaults, EngineConfig) and key in _MODEL_FIELDS:
+            if not _valid_model(value):
+                warnings.append(f"Invalid value for {name!r}")
+                continue
+        elif is_dataclass(default):
             value = _read_settings(default, value, warnings, f"{name}.")
         elif name == "audio.speed" and type(value) in (int, float):
             value = parse_audio_speed(value)
@@ -236,6 +250,8 @@ def set_value(path: Path, key: str, value: str) -> dict:
             choices = ("claude", "codex", "fake")
         elif key.endswith(".fallback"):
             choices = ("claude", "codex", "fake", "")
+        elif key.rsplit(".", 1)[-1] in _MODEL_FIELDS and not _valid_model(converted):
+            raise ValueError(f"Invalid value for config key {key!r}")
     if choices is not None and converted not in choices:
         raise ValueError(f"Invalid value for config key {key!r}")
 
