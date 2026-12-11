@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/models.dart';
 import '../../../shared/providers/api_providers.dart';
 import '../../auth/application/session_controller.dart';
+import '../../player/application/audio_url_cache.dart';
 import '../data/episodes_repository.dart';
 
 final episodesProvider =
@@ -42,8 +43,15 @@ final class EpisodesController extends AsyncNotifier<EpisodesState> {
       return EpisodesState(EpisodePage(items: [], nextCursor: null));
     }
     final repository = EpisodesRepository(ref.watch(apiProvider));
-    return EpisodesState(_merge([], await repository.list()));
+    final page = _merge([], await repository.list());
+    // Only the newest few: each URL costs two Lambda calls.
+    ref
+        .read(audioUrlCacheProvider)
+        .prefetch(page.items.take(prefetchCount).map((e) => e.id));
+    return EpisodesState(page);
   }
+
+  static const prefetchCount = 2;
 
   Future<void> loadMore() async {
     final current = state.value;
