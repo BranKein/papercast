@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use gpui::{
     App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, Role, StatefulInteractiveElement, Styled, Subscription, Toggled,
-    Window, div, prelude::*,
+    PathPromptOptions, Render, Role, ScrollHandle, StatefulInteractiveElement, Styled,
+    Subscription, Toggled, Window, div, point, prelude::*, px,
 };
 use papercast_audio::Player;
 use papercast_service::{
@@ -36,8 +36,7 @@ use super::{
 };
 
 const SCROLL_ID: &str = "settings-scroll";
-const WELCOME_OPEN_ID: &str = "settings-welcome-open";
-const WELCOME_CLOSE_ID: &str = "settings-welcome-close";
+const BACK_ID: &str = "settings-back";
 const AUTO_RUN_ID: &str = "settings-auto-run";
 const TTS_SAMPLE_ID: &str = "settings-tts-sample";
 const TTS_SLOWER_ID: &str = "settings-tts-slower";
@@ -61,6 +60,51 @@ const TTS_BACKENDS: [(AudioBackend, &str, &str); 2] = [
         "Supertonic 3 (릴리·제임스)",
     ),
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Section {
+    Appearance,
+    AutoRun,
+    Voice,
+    DataHome,
+    Engines,
+    Phone,
+    Security,
+    Account,
+    Welcome,
+}
+
+impl Section {
+    const ALL: [Self; 9] = [
+        Self::Appearance,
+        Self::AutoRun,
+        Self::Voice,
+        Self::DataHome,
+        Self::Engines,
+        Self::Phone,
+        Self::Security,
+        Self::Account,
+        Self::Welcome,
+    ];
+
+    fn labels(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Appearance => ("화면 모양", "색 세트, 밝기, 대본 보기"),
+            Self::AutoRun => ("자동 실행", "논문 자동 처리"),
+            Self::Voice => ("목소리(TTS)", "음성 엔진과 합성 속도"),
+            Self::DataHome => ("데이터 폴더", "파일 저장 위치"),
+            Self::Engines => ("엔진", "리뷰와 대본에 쓸 엔진 및 모델"),
+            Self::Phone => ("폰과 연결", "휴대폰에서 에피소드 듣기"),
+            Self::Security => ("보안", "기기와 세션 관리"),
+            Self::Account => ("계정", "회원 정보와 저장 용량"),
+            Self::Welcome => ("처음 실행 안내", "안내 미리보기"),
+        }
+    }
+
+    fn row_id(self) -> gpui::ElementId {
+        ("settings-section", self as usize).into()
+    }
+}
 
 fn palette_label(palette: Palette) -> &'static str {
     match palette {
@@ -100,11 +144,13 @@ fn pick_data_home(state: Entity<AppState>, cx: &mut App) {
     .detach();
 }
 
-/// Settings screen: appearance and sample device/account information.
+/// Settings list and its detail screens.
 pub struct SettingsView {
     state: Entity<AppState>,
     engines: Entity<super::engines::EnginesView>,
     phone: phone::PhoneCard,
+    section: Option<Section>,
+    scroll: ScrollHandle,
     welcome: Option<Entity<Welcome>>,
     sample_pending: bool,
     sample_player: Option<(TtsSample, Player)>,
@@ -131,6 +177,8 @@ impl SettingsView {
             engines: cx.new(|cx| super::engines::EnginesView::new(state.clone(), cx)),
             state,
             phone: phone::PhoneCard::default(),
+            section: None,
+            scroll: ScrollHandle::new(),
             welcome: None,
             sample_pending: false,
             sample_player: None,
@@ -143,6 +191,30 @@ impl SettingsView {
     pub(super) fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         self.engines.update(cx, |view, cx| view.set_open(open, cx));
         self.set_phone_open(open, cx);
+        if !open {
+            self.show_list(cx);
+        }
+    }
+
+    fn show_list(&mut self, cx: &mut Context<Self>) {
+        self.section = None;
+        self.welcome = None;
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    fn open_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        if section == Section::Welcome {
+            let welcome = cx.new(|_| Welcome::new());
+            cx.subscribe(&welcome, |this, _, _: &welcome::Finished, cx| {
+                this.show_list(cx);
+            })
+            .detach();
+            self.welcome = Some(welcome);
+        }
+        self.section = Some(section);
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
     }
 
     fn apply(&self, settings: Settings, cx: &mut Context<Self>) {
@@ -624,44 +696,9 @@ impl SettingsView {
             })
             .into_any_element()
     }
-}
 
-impl Render for SettingsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = cx.global::<Theme>().colors();
-        if let Some(welcome) = &self.welcome {
-            return div().id(SCROLL_ID).size_full().overflow_y_scroll().child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(SP_4)
-                    .p(SP_5)
-                    .font_family(FONT_UI)
-                    .text_color(ui.text)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(SP_3)
-                            .child(
-                                button(WELCOME_CLOSE_ID, "닫기", ButtonKind::Secondary, false, ui)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.welcome = None;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(sample_badge(ui)),
-                    )
-                    .child(welcome.clone()),
-            );
-        }
-        let state = self.state.read(cx);
-        let current = state.settings;
-        let error = state
-            .error
-            .clone()
-            .filter(|message| message != CLI_MISSING_MESSAGE);
+    fn appearance(&self, ui: &Colors, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.state.read(cx).settings;
         // Swatches show each palette in the scheme the app is using right now.
         let scheme = current.mode.resolve(window.appearance());
         let cards = PALETTES.map(|palette| {
@@ -692,79 +729,114 @@ impl Render for SettingsView {
                 }))
         });
 
-        div().id(SCROLL_ID).size_full().overflow_y_scroll().child(
-            div()
+        div()
+            .flex()
+            .flex_col()
+            .gap(SP_3)
+            .child(
+                div()
+                    .text_size(FS_SM)
+                    .text_color(ui.text_2)
+                    .child("색 세트"),
+            )
+            .child(div().flex().flex_wrap().gap(SP_3).children(cards))
+            .child(div().text_size(FS_SM).text_color(ui.text_2).child("밝기"))
+            .child(div().flex().gap(SP_2).children(modes))
+            .child(
+                div()
+                    .text_size(FS_SM)
+                    .text_color(ui.text_2)
+                    .child("대본 보기"),
+            )
+            .child(div().flex().gap(SP_2).children(subtitle_styles))
+    }
+
+    fn section_list(&self, ui: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap(SP_2)
+            .children(Section::ALL.map(|section| {
+                let (title, description) = section.labels();
+                button(section.row_id(), title, ButtonKind::Secondary, false, ui)
+                    .w_full()
+                    .justify_start()
+                    .gap(SP_2)
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(ui.text_2)
+                            .child(description),
+                    )
+                    .child(div().text_size(FS_LG).text_color(ui.text_2).child("›"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_section(section, cx)))
+            }))
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = cx.global::<Theme>().colors();
+        let error = self
+            .state
+            .read(cx)
+            .error
+            .clone()
+            .filter(|message| message != CLI_MISSING_MESSAGE);
+        let content = match self.section {
+            None => self.section_list(ui, cx).into_any_element(),
+            Some(Section::Appearance) => self.appearance(ui, window, cx).into_any_element(),
+            Some(Section::AutoRun) => self.auto_run_card(ui, cx).into_any_element(),
+            Some(Section::Voice) => self.tts_card(ui, cx).into_any_element(),
+            Some(Section::DataHome) => self.data_home_card(ui, cx).into_any_element(),
+            Some(Section::Engines) => self.engines.clone().into_any_element(),
+            Some(Section::Phone) => self.phone_card(ui, cx).into_any_element(),
+            Some(Section::Security) => security::render(ui, &SampleSource).into_any_element(),
+            Some(Section::Account) => account::render(ui, &SampleSource).into_any_element(),
+            Some(Section::Welcome) => div()
                 .flex()
                 .flex_col()
                 .gap(SP_4)
-                .p(SP_5)
-                .font_family(FONT_UI)
-                .text_color(ui.text)
-                .child(div().text_size(FS_2XL).child("설정"))
-                .children(cli_guide::render(&self.state, ui, cx))
-                .child(
-                    div().flex().child(
-                        button(
-                            WELCOME_OPEN_ID,
-                            "처음 실행 안내 미리보기",
-                            ButtonKind::Secondary,
-                            false,
-                            ui,
+                .child(div().flex().child(sample_badge(ui)))
+                .children(self.welcome.clone())
+                .into_any_element(),
+        };
+        let title = self.section.map_or("설정", |section| section.labels().0);
+
+        div()
+            .id(SCROLL_ID)
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(SP_4)
+                    .p(SP_5)
+                    .font_family(FONT_UI)
+                    .text_color(ui.text)
+                    .when(self.section.is_some(), |el| {
+                        el.child(
+                            div().flex().child(
+                                button(BACK_ID, "← 설정", ButtonKind::Secondary, false, ui)
+                                    .aria_label("설정 목록으로")
+                                    .on_click(cx.listener(|this, _, _, cx| this.show_list(cx))),
+                            ),
                         )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let welcome = cx.new(|_| Welcome::new());
-                            cx.subscribe(&welcome, |this, _, _: &welcome::Finished, cx| {
-                                this.welcome = None;
-                                cx.notify();
-                            })
-                            .detach();
-                            this.welcome = Some(welcome);
-                            cx.notify();
-                        })),
-                    ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(SP_3)
-                        .child(
-                            div()
-                                .text_size(FS_LG)
-                                .font_weight(FontWeight::MEDIUM)
-                                .child("화면 모양"),
-                        )
-                        .child(
-                            div()
-                                .text_size(FS_SM)
-                                .text_color(ui.text_2)
-                                .child("색 세트"),
-                        )
-                        .child(div().flex().flex_wrap().gap(SP_3).children(cards))
-                        .child(div().text_size(FS_SM).text_color(ui.text_2).child("밝기"))
-                        .child(div().flex().gap(SP_2).children(modes))
-                        .child(
-                            div()
-                                .text_size(FS_SM)
-                                .text_color(ui.text_2)
-                                .child("대본 보기"),
-                        )
-                        .child(div().flex().gap(SP_2).children(subtitle_styles)),
-                )
-                .child(self.auto_run_card(ui, cx))
-                .child(self.tts_card(ui, cx))
-                .child(self.data_home_card(ui, cx))
-                .child(self.engines.clone())
-                .children(error.map(|message| {
-                    div()
-                        .text_size(FS_SM)
-                        .text_color(ui.fail_text)
-                        .child(format!("저장하지 못했어요: {message}"))
-                }))
-                .child(self.phone_card(ui, cx))
-                .child(security::render(ui, &SampleSource))
-                .child(account::render(ui, &SampleSource)),
-        )
+                    })
+                    .child(div().text_size(FS_2XL).child(title))
+                    .children(cli_guide::render(&self.state, ui, cx))
+                    .children(error.map(|message| {
+                        div()
+                            .text_size(FS_SM)
+                            .text_color(ui.fail_text)
+                            .child(format!("저장하지 못했어요: {message}"))
+                    }))
+                    .child(content),
+            )
     }
 }
 
@@ -785,6 +857,29 @@ mod tests {
     }
 
     #[test]
+    fn sections_are_unique_and_ordered_with_korean_labels() {
+        assert_eq!(
+            Section::ALL.map(|section| section.labels().0),
+            [
+                "화면 모양",
+                "자동 실행",
+                "목소리(TTS)",
+                "데이터 폴더",
+                "엔진",
+                "폰과 연결",
+                "보안",
+                "계정",
+                "처음 실행 안내",
+            ],
+        );
+        for (index, section) in Section::ALL.iter().enumerate() {
+            assert!(!Section::ALL[..index].contains(section));
+            let (title, description) = section.labels();
+            assert!(!title.trim().is_empty() && !description.trim().is_empty());
+        }
+    }
+
+    #[test]
     fn audio_speed_steps_by_five_hundredths_and_stays_in_range() {
         assert_eq!(step_audio_speed(1.0, -5), 0.95);
         assert_eq!(step_audio_speed(1.05, 5), 1.10);
@@ -796,8 +891,7 @@ mod tests {
     fn element_ids_are_distinct() {
         let mut ids: Vec<gpui::ElementId> = vec![
             SCROLL_ID.into(),
-            WELCOME_OPEN_ID.into(),
-            WELCOME_CLOSE_ID.into(),
+            BACK_ID.into(),
             AUTO_RUN_ID.into(),
             TTS_SAMPLE_ID.into(),
             TTS_SLOWER_ID.into(),
@@ -810,6 +904,7 @@ mod tests {
             account::LOGOUT_ID.into(),
             account::STORAGE_ID.into(),
         ];
+        ids.extend(Section::ALL.map(Section::row_id));
         ids.extend(welcome::CONTROL_IDS.map(Into::into));
         ids.extend(welcome::choice_ids());
         ids.extend(PALETTES.iter().map(|p| ("palette", *p as usize).into()));
