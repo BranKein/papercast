@@ -5,7 +5,7 @@ import subprocess
 import time
 import traceback
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from sqlite3 import Connection
@@ -205,6 +205,36 @@ def _extract_if_needed(item: dict, home: Path) -> fetcher.FetchResult | None:
     return None
 
 
+def with_override(config: Config, stage: str, override: dict | None) -> Config:
+    if not override:
+        return config
+    parts = (
+        ("review",)
+        if stage == "review"
+        else ("script_writer", "script_expander", "script_editor")
+    )
+    engines = config.engines.copy()
+    for part in parts:
+        settings = engines[part]
+        engine = override.get("engine") or settings.engine
+        fallback = settings.fallback
+        model = settings.model if engine == settings.engine else ""
+        if override.get("engine") and fallback == engine:
+            fallback = {"claude": "codex", "codex": "claude"}.get(engine, "")
+        if override.get("model") is not None:
+            model = override["model"]
+        engines[part] = replace(
+            settings,
+            engine=engine,
+            fallback=fallback,
+            model=model,
+            fallback_model=settings.fallback_model
+            if fallback == settings.fallback
+            else "",
+        )
+    return replace(config, engines=engines)
+
+
 def execute(
     connection: Connection,
     home: Path,
@@ -251,13 +281,16 @@ def execute(
         ):
             outcome = StageOutcome("failed", error=extracted.error)
         else:
+            stage_config = with_override(
+                config, stage, item["stages"][stage].get("override")
+            )
             warned = set()
             # shortcut: Retry the whole stage, retry individual script passes when the stage API exposes them.
             for delay in (*retry_backoff_s[:2], None):
                 outcome = handler.run(
                     item,
                     home,
-                    config,
+                    stage_config,
                     installed=installed,
                     read_usage=read_usage,
                     get_engine=get_engine,
@@ -310,7 +343,11 @@ def execute(
                 break
 
             started = time.monotonic()
-            queue.set_stage_result(connection, item_id, stage, state="running")
+            # Remake may reset an earlier stage before this one starts.
+            if not queue.set_stage_result(
+                connection, item_id, stage, state="running", require_prerequisites=True
+            ):
+                break
             emitter.emit(events.STAGE, item=item_id, stage=stage, state="running")
             item = queue.item_json(home, queue.get_row(connection, item_id))
             outcome = run_stage(item, stage)

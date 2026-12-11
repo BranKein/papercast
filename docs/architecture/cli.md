@@ -91,6 +91,7 @@
     "review": {
       "state": "done", "engine": "claude", "model": "opus",
       "model_used": "claude-opus-5-5", "fallback_used": false,
+      "override": {"engine": null, "model": "opus"},
       "models": {
         "review": {"engine": "claude", "model": "opus", "model_used": "claude-opus-5-5", "fallback_used": false}
       }
@@ -175,7 +176,7 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 
 항목 하나와 `stages` 자세히, 최근 실행 기록 5개: `{"item": Item, "runs": [{"run_id","started_at","finished_at","trigger","result"}…]}`. 없으면 3.
 
-### 4.4 `move`, `target`, `retry`, `remove`
+### 4.4 `move`, `target`, `retry`, `remake`, `remove`
 
 | 명령 | 하는 일 | 출력 `data` |
 |---|---|---|
@@ -183,9 +184,26 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 | `move <id> (--top \| --after <id2> \| --tier N)` | 큐 순서 바꿈(`position`은 실수형, 사이 끼우기) | `{"item": Item}` |
 | `target <id> review\|script\|audio` | 목표 단계 바꿈. 올리면 남은 단계만 다시 대기, 내려도 이미 만든 결과는 그대로 | `{"item": Item}` |
 | `retry <id> [--stage S]` | `failed`·`waiting_quota`·`needs_pdf` 단계를 `pending`으로(시도 횟수 0). `--stage` 없으면 막힌 첫 단계 | `{"item": Item}` |
+| `remake <id> --from review\|script\|audio` | 지정한 단계부터 다시 만들도록 대기 상태로 돌림 | `{"item": Item}` |
 | `remove <id> [--delete-files]` | 큐에서 뺌. 실행 중이면 거절(종료 코드 4). 파일은 기본 보존 | `{"removed": "<id>", "files_deleted": bool}` |
 
 `target`으로 바꾼 목표는 다음 단계부터 적용돼요. 진행 중인 단계는 끝까지 마쳐요. `run --until`을 지정한 실행은 지정한 단계까지 진행해요.
+
+#### remake
+
+```sh
+papercast-cli remake <id> --from review|script|audio \
+  [--review-engine claude|codex] [--review-model NAME] \
+  [--script-engine claude|codex] [--script-model NAME] [--json]
+```
+
+지정한 단계와 이후 모든 단계의 실행 기록을 지우고 `pending`으로 돌려요. 각 단계의 시도 횟수는 0부터 시작해요. 현재 목표가 지정한 단계보다 앞에 있으면 목표를 지정한 단계로 올려요. 큐 순서와 우선순위는 그대로예요. 기존 `review.md`, `script.json`, `episode.m4a`는 새 결과로 덮어쓸 때까지 남아 있어요.
+
+`--review-*`는 `--from review`에서, `--script-*`는 `--from review` 또는 `--from script`에서 쓸 수 있어요. 엔진을 생략하고 모델만 지정할 수 있어요. 모델 이름은 설정과 같은 규칙을 적용해요. 영문자나 숫자로 시작하며 최대 100자예요. 빈 문자열(`""`)은 엔진 CLI 기본 모델을 뜻해요. 테스트용 엔진으로 `fake`도 허용해요.
+
+지정한 값은 `stages.<stage>.override`에 `{"engine": "codex", "model": null}` 형태로 기록해요. `null`은 해당 값을 생략했다는 뜻이에요. 엔진을 바꾸고 모델을 생략하면 새 엔진의 CLI 기본 모델을 써요. 새 엔진이 기존 폴백과 같으면 반대 엔진을 폴백으로 쓰고 폴백 모델은 그 엔진의 CLI 기본값으로 돌려요. 대본 override는 writer·expander·editor에 모두 적용돼요. 단계를 실행하거나 `retry`해도 override는 남아요.
+
+잘못된 옵션이나 가져온 단계(`imported: true`)가 재생성 범위에 있으면 종료 코드 2를 반환해요. 항목이 없으면 3, 해당 항목에 실행 중인 단계가 하나라도 있으면 4를 반환해요.
 
 #### `edit`
 

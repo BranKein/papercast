@@ -322,3 +322,98 @@ def test_metadata_backfills_only_items_without_any(home, invoke, monkeypatch):
     assert invoke("metadata", done) == {"checked": 1, "updated": 1, "failed": 0}
     assert invoke("show", done)["item"]["year"] == 2020
     assert invoke("metadata", "missing", exit_code=3)["error"]["code"] == "not_found"
+
+
+def test_remake_script_resets_downstream_and_preserves_files(home, invoke):
+    item = invoke("add", "2611.00001", "--target", "audio", "--now")["items"][0]
+    item_id = item["id"]
+    review = {"state": "done", "engine": "claude", "model": "opus"}
+    write_stages(
+        home,
+        item_id,
+        fetch={"state": "done"},
+        review=review,
+        script={"state": "done", "attempts": 2, "engine": "codex", "models": {}},
+        audio={"state": "done"},
+    )
+    directory = paths.library_dir(home) / item_id
+    directory.mkdir(parents=True)
+    for name in ("review.md", "script.json", "episode.m4a"):
+        (directory / name).write_bytes(b"previous")
+    result = invoke("remake", item_id, "--from", "script", "--script-model", "")["item"]
+
+    assert result["stages"] == {
+        "fetch": {"state": "done"},
+        "review": review,
+        "script": {
+            "state": "pending",
+            "attempts": 0,
+            "override": {"engine": None, "model": ""},
+        },
+        "audio": {"state": "pending", "attempts": 0},
+    }
+    for key in ("tier", "position", "target"):
+        assert result[key] == item[key]
+    for name in ("review.md", "script.json", "episode.m4a"):
+        assert (directory / name).read_bytes() == b"previous"
+
+
+def test_remake_review_accepts_overrides_and_replaces_old_ones(invoke):
+    item_id = invoke("add", "2611.00001")["items"][0]["id"]
+    options = (
+        "--review-engine",
+        "codex",
+        "--review-model",
+        "gpt-6.2-sol",
+        "--script-engine",
+        "fake",
+    )
+    result = invoke("remake", item_id, "--from", "review", *options)["item"]["stages"]
+
+    assert result["review"]["override"] == {"engine": "codex", "model": "gpt-6.2-sol"}
+    assert result["script"]["override"] == {"engine": "fake", "model": None}
+    remade = invoke("remake", item_id, "--from", "review")["item"]["stages"]
+    for stage in ("review", "script", "audio"):
+        assert remade[stage] == {"state": "pending", "attempts": 0}
+
+
+@pytest.mark.parametrize(
+    ("stage", "option", "value"),
+    [
+        ("audio", "--review-engine", "codex"),
+        ("audio", "--script-model", "some-model"),
+        ("script", "--review-model", "some-model"),
+        ("script", "--script-engine", "unknown"),
+        ("review", "--review-model", "model with spaces"),
+        ("review", "--review-model", "x" * 101),
+        ("fetch", "--review-engine", "claude"),
+    ],
+)
+def test_remake_rejects_invalid_options(invoke, stage, option, value):
+    invoke("remake", "unknown", "--from", stage, option, value, exit_code=2)
+
+
+def test_remake_missing_item(invoke):
+    invoke("remake", "unknown", "--from", "audio", exit_code=3)
+
+
+def test_remake_rejects_running_item(home, invoke):
+    item_id = invoke("add", "2611.00001")["items"][0]["id"]
+    write_stages(home, item_id, fetch={"state": "running"})
+    invoke("remake", item_id, "--from", "audio", exit_code=4)
+    assert invoke("show", item_id)["item"]["stages"]["fetch"] == {"state": "running"}
+
+
+def test_remake_rejects_imported_stage_in_reset_range(home, invoke):
+    item_id = invoke("add", "2611.00001")["items"][0]["id"]
+    write_stages(home, item_id, audio={"state": "done", "imported": True})
+    response = invoke("remake", item_id, "--from", "script", exit_code=2)
+    assert response["error"]["message"] == "imported stage cannot be remade"
+
+
+def test_remake_raises_target_and_allows_imported_prerequisite(home, invoke):
+    item_id = invoke("add", "2611.00001", "--target", "review")["items"][0]["id"]
+    write_stages(home, item_id, review={"state": "done", "imported": True})
+    result = invoke("remake", item_id, "--from", "script")["item"]
+    assert result["target"] == "script"
+    assert result["stages"]["review"] == {"state": "done", "imported": True}
