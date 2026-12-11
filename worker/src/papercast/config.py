@@ -4,7 +4,13 @@ import tempfile
 import tomllib
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
+from unicodedata import category
 from urllib.parse import urlsplit
+
+GOOGLE_DESKTOP_KEYS = (
+    "sync.google_desktop_client_id",
+    "sync.google_desktop_client_secret",
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +43,8 @@ class UiConfig:
 @dataclass(frozen=True)
 class SyncConfig:
     api_base_url: str = ""
+    google_desktop_client_id: str = field(default="", repr=False)
+    google_desktop_client_secret: str = field(default="", repr=False)
 
 
 def _default_engines() -> dict[str, EngineConfig]:
@@ -80,6 +88,8 @@ def _read_settings(defaults, values, warnings, prefix=""):
             raise TypeError(f"Invalid type for config key {name!r}")
         elif name == "sync.api_base_url":
             value = parse_sync_api_base_url(value)
+        elif name in GOOGLE_DESKTOP_KEYS:
+            value = _parse_google_desktop_value(name, value)
         overrides[key] = value
     return replace(defaults, **overrides)
 
@@ -183,6 +193,14 @@ def parse_sync_api_base_url(value: str) -> str:
     raise ValueError("Invalid value for config key 'sync.api_base_url'")
 
 
+def _parse_google_desktop_value(key: str, value: str) -> str:
+    if len(value) > 256 or any(
+        char.isspace() or category(char) in ("Cc", "Cs") for char in value
+    ):
+        raise ValueError(f"Invalid value for config key {key!r}")
+    return value
+
+
 def set_value(path: Path, key: str, value: str) -> dict:
     previous = get(path, key)
     default = _flatten(asdict(Config()))[key]
@@ -210,6 +228,8 @@ def set_value(path: Path, key: str, value: str) -> dict:
         choices = ("list", "chat")
     elif key == "sync.api_base_url":
         converted = parse_sync_api_base_url(converted)
+    elif key in GOOGLE_DESKTOP_KEYS:
+        converted = _parse_google_desktop_value(key, converted)
     elif key.startswith("engines."):
         if key.endswith(".engine"):
             choices = ("claude", "codex", "fake")

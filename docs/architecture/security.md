@@ -115,6 +115,10 @@
 [폐기] 앱 ─DELETE /devices/{id}─▶ 기기 상태 revoked → 다음 요청부터 401, 그 기기가 잡고 있던 작업은 풀어 줌
 ```
 
+Mac에서는 일꾼 CLI의 `phone connect`가 시스템 브라우저에서 PKCE로 로그인하고 기기를 등록해요.
+사용자 access·refresh와 Google ID 토큰은 저장하지 않고, 기기 ID와 비밀만 macOS 키체인(`papercast.device` / `worker`)에 저장해요.
+저장이 끝나면 `POST /auth/logout`으로 로그인 세션 종료를 시도해요.
+
 ### 4.3 S3 업로드
 
 ```

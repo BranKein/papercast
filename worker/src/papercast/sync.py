@@ -79,6 +79,52 @@ def load_credentials(
     return None
 
 
+def save_credentials(credentials: Credentials, run=subprocess.run) -> None:
+    payload = json.dumps(
+        {"device_id": credentials.device_id, "device_secret": credentials.device_secret}
+    ).encode("utf-8")
+    command = (
+        f"add-generic-password -U -s papercast.device -a worker -X {payload.hex()}\n"
+    )
+    # security's interactive input buffer is 4096 bytes.
+    if len(command) >= 4096:
+        raise OSError("keychain_write_failed")
+    try:
+        result = run(
+            ["security", "-i"],
+            input=command,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise OSError("keychain_write_failed") from None
+    if result.returncode != 0:
+        raise OSError("keychain_write_failed")
+
+
+def delete_credentials(run=subprocess.run) -> None:
+    try:
+        result = run(
+            [
+                "security",
+                "delete-generic-password",
+                "-s",
+                "papercast.device",
+                "-a",
+                "worker",
+            ],
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise OSError("keychain_delete_failed") from None
+    # errSecItemNotFound (-25300) truncated to an unsigned process exit status.
+    if result.returncode not in (0, 44):
+        raise OSError("keychain_delete_failed")
+
+
 class Offline(Exception):
     def __init__(self):
         super().__init__("offline")
