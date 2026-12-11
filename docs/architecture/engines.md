@@ -44,6 +44,7 @@
   - 일꾼은 단계 기록(`stages.review`, `stages.script`)에 `model`(요청한 모델, 비면 생략), `model_used`(응답에서 읽은 실제 모델, 모르면 생략), `fallback_used`, 부품별 `models`(`review`, `script_writer`, `script_expander`, `script_editor` — 각각 `engine`·`model`·`model_used`·`fallback_used`)를 남겨요. 클라우드 `made_with.models`는 이 `models`를 그대로 올리면 돼요(업로드는 아직 안 함). 응답에 모델명이 있으면 **요청값이 아니라 응답값**을 `model_used`로 써요.
   - 이 기록은 데스크톱 에피소드 상세와 `papercast-cli show/status`(JSON의 `stages`)에서 보여요. 대본 품질을 모델에 연결해서 볼 때 이걸 써요.
   - `rank` 단계는 아직 일꾼에 없어요(클라우드 쪽 계획). 생기면 같은 `models` 모양으로 기록해요.
+- **에피소드 다시 만들기(제자리)**: 데스크톱 라이브러리 상세의 "다시 만들기"는 `papercast-cli remake <id> --from review|script|audio`를 불러요([cli.md](cli.md#remake)). 고른 단계부터 `pending`으로 돌리고, 이번 한 번만 쓸 엔진·모델을 `stages.<단계>.override`에 남겨요(설정 파일은 안 바뀜). 대본 override는 작가·늘리기·다듬기 세 부품에 모두 적용되고, 엔진을 바꾸면 모델은 비워 새 엔진의 CLI 기본을 써요. 새 엔진이 폴백과 같으면 폴백은 반대 엔진으로 바뀌어요. 화면에서 모델은 엔진을 고른 뒤에만 고를 수 있어요(엔진을 안 고르면 현재 설정 그대로). "늘리기·다듬기만 다시"는 일꾼이 부분 파이프라인을 지원하지 않아서 없어요. 새 프롬프트 버전으로 새 항목을 만드는 "다른 버전으로 다시 만들기"(D12, pc-b5m)와는 별개예요.
 
 ## 3. 같은 프롬프트를 두 엔진에
 
