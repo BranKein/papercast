@@ -1,4 +1,5 @@
 from contextlib import closing
+from dataclasses import replace
 
 import pytest
 
@@ -48,9 +49,11 @@ def paper(home):
     return item, directory
 
 
-def run_review(home, item, engines, *, read_usage=lambda _: AVAILABLE):
+def run_review(
+    home, item, engines, *, read_usage=lambda _: AVAILABLE, fallback_model=""
+):
     config = Config()
-    config.engines["review"] = EngineConfig("claude", "codex", "opus")
+    config.engines["review"] = EngineConfig("claude", "codex", "opus", fallback_model)
     return review.run(
         item,
         home,
@@ -124,33 +127,60 @@ def test_run_writes_review_and_builds_prompt(home, paper):
 
 def test_run_retries_invalid_review_once_with_same_engine(home, paper):
     item, directory = paper
-    engine = FakeEngine({"review": [BAD, VALID]})
+
+    class FirstResponseReportsModel(FakeEngine):
+        def run(self, request):
+            result = super().run(request)
+            if len(self.calls) == 1:
+                return replace(result, model_used="claude-opus-5-5")
+            return result
+
+    engine = FirstResponseReportsModel({"review": [BAD, VALID]})
     result = run_review(home, item, {"claude": engine})
     assert result.state == "done"
     assert result.error is None
+    assert result.model_used == "claude-opus-5-5"
     assert [call.prompt for call in engine.calls] == [engine.calls[0].prompt] * 2
     assert (directory / "review.md").read_text(encoding="utf-8") == VALID
 
 
 @pytest.mark.parametrize(("fallback_text", "state"), [(VALID, "done"), (BAD, "failed")])
+@pytest.mark.parametrize("actual_model", ["gpt-6.2-sol", ""])
 def test_run_tries_fallback_once_after_two_invalid_reviews(
-    home, paper, fallback_text, state
+    home, paper, fallback_text, state, actual_model
 ):
     item, directory = paper
-    primary = FakeEngine({"review": BAD})
-    fallback = FakeEngine({"review": fallback_text})
+    primary = FakeEngine({"review": BAD}, model_used="claude-opus-5-5")
+    fallback = FakeEngine({"review": fallback_text}, model_used=actual_model)
     output = directory / "review.md"
     output.write_text("이전 리뷰", encoding="utf-8")
-    outcome = run_review(home, item, {"claude": primary, "codex": fallback})
+    outcome = run_review(
+        home, item, {"claude": primary, "codex": fallback}, fallback_model="gpt-6.2"
+    )
     assert (outcome.state, outcome.engine, outcome.model, outcome.fallback_used) == (
         state,
         "codex",
-        "",
+        "gpt-6.2",
         True,
     )
     assert len(primary.calls) == 2
     assert len(fallback.calls) == 1
-    assert fallback.calls[0].model == ""
+    assert fallback.calls[0].model == "gpt-6.2"
+    with closing(db.connect(paths.db_path(home))) as connection:
+        review.apply(connection, item["id"], outcome)
+        recorded = queue.item_json(home, queue.get_row(connection, item["id"]))
+    stage = recorded["stages"]["review"]
+    assert stage["fallback_used"] is True
+    if actual_model:
+        assert stage["model_used"] == actual_model
+    else:
+        assert "model_used" not in stage
+    assert stage["models"]["review"] == {
+        "engine": "codex",
+        "model": "gpt-6.2",
+        "model_used": actual_model or None,
+        "fallback_used": True,
+    }
     if state == "failed":
         assert outcome.error == "check_failed:" + ",".join(review.check(BAD))
         assert BAD not in outcome.error
@@ -191,7 +221,8 @@ def test_fake_engine_fails_validation_without_calling_real_fallback(home, paper)
 def test_run_does_not_retry_unavailable_primary_after_initial_fallback(home, paper):
     item, _ = paper
     fallback = FakeEngine({"review": BAD})
-    outcome = run_review(home, item, {"codex": fallback})
+    outcome = run_review(home, item, {"codex": fallback}, fallback_model="gpt-6.2")
+    assert [call.model for call in fallback.calls] == ["gpt-6.2"] * 2
     assert outcome.state == "failed"
     assert outcome.fallback_used is True
     assert len(fallback.calls) == 2
@@ -310,16 +341,36 @@ def test_apply_updates_review_stage_and_files(home, paper):
             "attempts": 1,
             "error": "usage_low",
             "resets_at": RESET,
+            "fallback_used": False,
+            "models": {
+                "review": {
+                    "engine": None,
+                    "model": None,
+                    "model_used": None,
+                    "fallback_used": False,
+                }
+            },
         }
         assert blocked["files"]["review"] is None
 
-        outcome = run_review(home, item, {"claude": FakeEngine({"review": VALID})})
+        engine = FakeEngine({"review": VALID}, model_used="claude-opus-5-5")
+        outcome = run_review(home, item, {"claude": engine})
         review.apply(connection, item_id, outcome)
         done = queue.item_json(home, queue.get_row(connection, item_id))
     assert done["stages"]["review"] == {
         "state": "done",
         "engine": "claude",
         "model": "opus",
+        "model_used": "claude-opus-5-5",
+        "fallback_used": False,
+        "models": {
+            "review": {
+                "engine": "claude",
+                "model": "opus",
+                "model_used": "claude-opus-5-5",
+                "fallback_used": False,
+            }
+        },
         "attempts": 1,
     }
     assert done["stages"]["fetch"] == item["stages"]["fetch"]
@@ -358,6 +409,7 @@ def test_engine_attempts_and_failures_are_logged_without_the_prompt(home, paper)
                 request.model,
                 1.234,
                 "sandbox helper failed",
+                model_used="claude-opus-5-5",
             )
 
     runlog.configure(home, "run-x")
@@ -378,6 +430,8 @@ def test_engine_attempts_and_failures_are_logged_without_the_prompt(home, paper)
         71,
         1.2,
     )
+    assert record["model_used"] == "claude-opus-5-5"
+    assert record["fallback_used"] is False
     assert record["stderr_tail"] == "sandbox helper failed"
     assert "원본 논문" not in lines
 

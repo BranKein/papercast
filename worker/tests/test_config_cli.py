@@ -22,9 +22,10 @@ def test_get_defaults_without_creating_home(home, capsys):
         "data": {"config": config.get(paths.config_path(home))},
     }
     values = out["data"]["config"]
-    assert len(values) == 26
+    assert len(values) == 30
     assert values["items_per_tick"] == 1
     assert values["engines.review.engine"] == "claude"
+    assert values["engines.review.fallback_model"] == ""
     assert values["engine_limits.claude_min_remaining_pct"] == 15
     assert values["audio.backend"] == "qwen3"
     assert values["audio.speed"] == 1.0
@@ -52,6 +53,7 @@ def test_get_single_key(home, capsys):
         ("default_target", "audio", "audio", "review"),
         ("engines.review.engine", "codex", "codex", "claude"),
         ("engines.review.fallback", "", "", "codex"),
+        ("engines.review.fallback_model", "gpt-6.2", "gpt-6.2", ""),
         (
             "engines.script_writer.model",
             '한글 "model"\n\\path',
@@ -155,6 +157,7 @@ def test_set_preserves_overrides_and_writer_inheritance(home, capsys):
     assert values["engines.script_editor.model"] == "editor"
     assert values["engines.script_expander.engine"] == "fake"
     assert values["engines.review.engine"] == "claude"
+    assert values["engines.review.fallback_model"] == ""
 
 
 @pytest.mark.parametrize("content", ["items_per_tick = true\n", "invalid TOML"])

@@ -35,7 +35,9 @@ def config():
 @pytest.fixture
 def engine():
     answer = encode(draft())
-    return FakeEngine({"review": VALID, WRITER: answer, EDITOR: answer})
+    return FakeEngine(
+        {"review": VALID, WRITER: answer, EDITOR: answer}, model_used="test-actual"
+    )
 
 
 def add(connection, home, ref, *, target="review", tier=1):
@@ -289,6 +291,7 @@ def test_local_pdf_runs_remaining_stages_and_emits_events(
             "state": "done",
             "engine": None if stage == "audio" else "fake",
             "model": None if stage == "audio" else "test",
+            "model_used": None if stage == "audio" else "test-actual",
             "fallback_used": False,
         }
 

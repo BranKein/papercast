@@ -18,6 +18,7 @@ class EngineConfig:
     engine: str
     fallback: str
     model: str = ""
+    fallback_model: str = ""
 
 
 @dataclass(frozen=True)

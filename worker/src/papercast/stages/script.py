@@ -165,6 +165,7 @@ def run(
         "review": review.replace("</review>", "&lt;/review&gt;"),
     }
     fallback_used = False
+    parts: dict[str, dict] = {}
     draft = None
 
     def call(
@@ -174,7 +175,14 @@ def run(
         *,
         attempts: int = 3,
     ) -> ScriptOutcome:
-        nonlocal fallback_used
+        def record(outcome: ScriptOutcome) -> None:
+            nonlocal fallback_used
+            fallback_used |= outcome.fallback_used
+            part = outcome.model_record()
+            if stage in parts:
+                part["fallback_used"] |= parts[stage]["fallback_used"]
+            parts[stage] = part
+
         outcome, _ = run_engine_stage(
             stage,
             home,
@@ -188,9 +196,9 @@ def run(
             workdir_timeout_s=workdir_timeout_s,
             attempts=attempts,
             recheck_quota=True,
+            record_call=record,
         )
         warnings.extend(outcome.warnings)
-        fallback_used |= outcome.fallback_used
         return outcome
 
     def accept(text: str) -> str | None:
@@ -220,6 +228,8 @@ def run(
             outcome,
             engine=writer.engine,
             model=writer.model,
+            model_used=writer.model_used,
+            models=parts,
             fallback_used=fallback_used,
             warnings=tuple(dict.fromkeys(warnings)),
         )
@@ -324,4 +334,7 @@ def apply(connection: Connection, item_id: str, outcome: ScriptOutcome) -> None:
         resets_at=outcome.resets_at,
         engine=outcome.engine,
         model=outcome.model,
+        model_used=outcome.model_used,
+        fallback_used=outcome.fallback_used,
+        models=outcome.models if outcome.models is not None else {},
     )
