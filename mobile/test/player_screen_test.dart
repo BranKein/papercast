@@ -16,10 +16,14 @@ const _line = '두 번째 대사예요.';
 void main() {
   late PlayerFixture fixture;
   late ProviderContainer container;
+  late String timings;
 
   setUp(() async {
     fixture = await PlayerFixture.create();
     fixture.api.remoteSubtitles = true;
+    timings =
+        '{"version":1,"duration_s":24,"lines":['
+        '{"start_s":0,"end_s":7.5},{"start_s":8,"end_s":24}]}';
     final client = MockClient((request) async {
       if (request.url.path == '/script.md') {
         return http.Response(
@@ -29,9 +33,9 @@ void main() {
         );
       }
       return http.Response(
-        '{"version":1,"duration_s":24,"lines":['
-        '{"start_s":0,"end_s":7.5},{"start_s":8,"end_s":24}]}',
+        timings,
         200,
+        headers: {'content-type': 'application/json; charset=UTF-8'},
       );
     });
     addTearDown(client.close);
@@ -104,6 +108,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(fixture.engine.seeks.single, const Duration(seconds: 8));
     expect(container.read(playerProvider(_id)).activeSubtitle, 1);
+  });
+
+  testWidgets('embedded dialogue loads without requesting the script', (
+    tester,
+  ) async {
+    timings =
+        '{"version":1,"duration_s":24,"lines":['
+        '{"start_s":0,"end_s":24,"speaker":"릴리","text":"timings 대사"}]}';
+    await launch(tester);
+    expect(fixture.api.subtitleRequests, ['timings']);
+    expect(find.text('timings 대사'), findsOneWidget);
+    expect(container.read(playerProvider(_id)).failed, isFalse);
+  });
+
+  testWidgets('partial embedded dialogue hides subtitles and keeps audio', (
+    tester,
+  ) async {
+    timings =
+        '{"version":1,"duration_s":24,"lines":['
+        '{"start_s":0,"end_s":7.5,"speaker":"릴리","text":"숨길 대사"},'
+        '{"start_s":8,"end_s":24}]}';
+    await launch(tester);
+    expect(fixture.api.subtitleRequests, ['timings']);
+    expect(container.read(playerProvider(_id)).subtitles, isEmpty);
+    expect(find.text('숨길 대사'), findsNothing);
+    await container.read(playerProvider(_id).notifier).play();
+    fixture.engine.tick(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(fixture.engine.playing, isTrue);
+    await container.read(playerProvider(_id).notifier).pause();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('audio load errors show a retry that restores controls', (
