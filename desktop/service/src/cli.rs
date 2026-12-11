@@ -313,6 +313,18 @@ pub struct EditFields {
     pub venue: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RemakeChoice {
+    pub engine: Option<String>,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RemakeOptions {
+    pub review: RemakeChoice,
+    pub script: RemakeChoice,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Move {
     Top,
@@ -368,6 +380,7 @@ pub trait Cli {
     fn set_progress(&mut self, id: &str, progress: &Progress) -> Result<Item>;
     fn tts_sample(&mut self, backend: Option<&str>, speed: Option<f32>) -> Result<TtsSample>;
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item>;
+    fn remake(&mut self, id: &str, from: &str, options: &RemakeOptions) -> Result<Item>;
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult>;
     fn stop(&mut self) -> Result<StopResult>;
     fn engines(&mut self) -> Result<BTreeMap<String, EngineInfo>>;
@@ -619,6 +632,18 @@ impl Cli for ProcessCli {
         }
         self.request::<OneItem>(&args).map(|result| result.item)
     }
+    fn remake(&mut self, id: &str, from: &str, options: &RemakeOptions) -> Result<Item> {
+        let mut args = vec!["remake".into(), id.into(), "--from".into(), from.into()];
+        for (stage, choice) in [("review", &options.review), ("script", &options.script)] {
+            if let Some(engine) = &choice.engine {
+                args.push(format!("--{stage}-engine={engine}").into());
+            }
+            if let Some(model) = &choice.model {
+                args.push(format!("--{stage}-model={model}").into());
+            }
+        }
+        self.request::<OneItem>(&args).map(|result| result.item)
+    }
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult> {
         let mut args = vec!["remove".into(), id.into()];
         if delete_files {
@@ -715,6 +740,7 @@ pub enum Call {
     Progress(String, Progress),
     TtsSample(Option<String>, Option<f32>),
     Retry(String, Option<String>),
+    Remake(String, String, RemakeOptions),
     Remove(String, bool),
     Stop,
     Engines,
@@ -1198,6 +1224,31 @@ impl Cli for FakeCli {
         Self::refresh(item);
         Ok(item.clone())
     }
+    fn remake(&mut self, id: &str, from: &str, options: &RemakeOptions) -> Result<Item> {
+        self.calls
+            .push(Call::Remake(id.into(), from.into(), options.clone()));
+        let index = self.index(id)?;
+        let start = STAGES
+            .iter()
+            .position(|name| *name == from)
+            .filter(|start| *start > 0)
+            .ok_or_else(|| fake_error(2, "usage", "Invalid remake stage"))?;
+        let item = &mut self.items[index];
+        if item.stages.values().any(|stage| stage.state == "running") {
+            return Err(fake_error(4, "busy", "Item is running"));
+        }
+        for name in &STAGES[start..] {
+            item.stages.insert(
+                (*name).into(),
+                Stage {
+                    state: "pending".into(),
+                    ..Stage::default()
+                },
+            );
+        }
+        Self::refresh(item);
+        Ok(item.clone())
+    }
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult> {
         self.calls.push(Call::Remove(id.into(), delete_files));
         let index = self.index(id)?;
@@ -1511,6 +1562,103 @@ if [ -f fail ]; then exit 1; fi
         fixture.response(json!({"kind": "review", "overridden": false}));
         fixture.cli.prompt_reset("review").unwrap();
         assert_eq!(fixture.args(), ["--json", "prompt", "reset", "review"]);
+    }
+
+    #[test]
+    fn remake_passes_only_the_options_given() {
+        let mut fixture = PromptFixture::new();
+        let mut fake = FakeCli::default();
+        fake.add(&["paper".into()], &AddOptions::default()).unwrap();
+        fixture.response(json!({"item": fake.items[0]}));
+        fixture
+            .cli
+            .remake("paper", "review", &RemakeOptions::default())
+            .unwrap();
+        assert_eq!(
+            fixture.args(),
+            ["--json", "remake", "paper", "--from", "review"]
+        );
+        let options = RemakeOptions {
+            review: RemakeChoice {
+                engine: Some("codex".into()),
+                model: Some(String::new()),
+            },
+            script: RemakeChoice {
+                engine: Some("claude".into()),
+                model: Some("-model".into()),
+            },
+        };
+        fixture.cli.remake("paper", "review", &options).unwrap();
+        assert_eq!(
+            fixture.args(),
+            [
+                "--json",
+                "remake",
+                "paper",
+                "--from",
+                "review",
+                "--review-engine=codex",
+                "--review-model=",
+                "--script-engine=claude",
+                "--script-model=-model"
+            ]
+        );
+    }
+
+    #[test]
+    fn fake_remake_resets_only_selected_and_later_stages() {
+        let mut cli = FakeCli::default();
+        cli.add(&["paper".into()], &AddOptions::default()).unwrap();
+        for name in STAGES {
+            cli.items[0].stages.insert(
+                name.into(),
+                Stage {
+                    state: "done".into(),
+                    ..Stage::default()
+                },
+            );
+        }
+        let item = cli.items[0].clone();
+        cli.calls.clear();
+        let options = RemakeOptions::default();
+        let result = cli.remake("paper", "script", &options).unwrap();
+        assert_eq!(result.stages["fetch"], item.stages["fetch"]);
+        assert_eq!(result.stages["review"], item.stages["review"]);
+        for name in ["script", "audio"] {
+            assert_eq!(
+                result.stages[name],
+                Stage {
+                    state: "pending".into(),
+                    ..Stage::default()
+                }
+            );
+        }
+        assert_eq!(
+            cli.calls,
+            vec![Call::Remake(
+                "paper".into(),
+                "script".into(),
+                options.clone()
+            )]
+        );
+        for from in ["fetch", "invalid"] {
+            let Error::Command(error) = cli.remake("paper", from, &options).unwrap_err() else {
+                panic!("expected command error")
+            };
+            assert_eq!(error.exit_code, Some(2));
+            assert_eq!(cli.items[0], result);
+        }
+        cli.items[0].stages.get_mut("fetch").unwrap().state = "running".into();
+        let before = cli.items[0].clone();
+        let Error::Command(error) = cli.remake("paper", "review", &options).unwrap_err() else {
+            panic!("expected command error")
+        };
+        assert_eq!(error.exit_code, Some(4));
+        assert_eq!(cli.items[0], before);
+        let Error::Command(error) = cli.remake("missing", "review", &options).unwrap_err() else {
+            panic!("expected command error")
+        };
+        assert_eq!(error.exit_code, Some(3));
     }
 
     #[test]
