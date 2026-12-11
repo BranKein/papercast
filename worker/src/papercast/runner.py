@@ -343,7 +343,11 @@ def execute(
                 break
 
             started = time.monotonic()
-            queue.set_stage_result(connection, item_id, stage, state="running")
+            # Remake may reset an earlier stage before this one starts.
+            if not queue.set_stage_result(
+                connection, item_id, stage, state="running", require_prerequisites=True
+            ):
+                break
             emitter.emit(events.STAGE, item=item_id, stage=stage, state="running")
             item = queue.item_json(home, queue.get_row(connection, item_id))
             outcome = run_stage(item, stage)

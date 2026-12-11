@@ -777,3 +777,22 @@ def test_stage_override_survives_state_changes_and_retries(connection, home):
         "attempts": 0,
         "override": override,
     }
+
+
+def test_runner_leaves_stage_pending_if_prerequisite_is_remade(
+    connection, home, config, engine, monkeypatch
+):
+    item = local(connection, home, target="script")
+    queue.set_stage_result(connection, item, "review", state="done")
+    set_stage_result = queue.set_stage_result
+
+    def remake_before_claim(connection, item, stage, **kwargs):
+        assert stage == "script"
+        queue.remake(connection, item, "review", {})
+        return set_stage_result(connection, item, stage, **kwargs)
+
+    monkeypatch.setattr(queue, "set_stage_result", remake_before_claim)
+    result, _ = run(connection, home, config, engine, item)
+
+    assert result.items[0]["stages_done"] == []
+    assert stage_results(connection, item)["script"]["state"] == "pending"
