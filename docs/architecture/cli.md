@@ -179,6 +179,7 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 
 | 명령 | 하는 일 | 출력 `data` |
 |---|---|---|
+| `engines` | 엔진 설치 여부와 기본·선택 가능 모델 조회 | `{"engines": {…}}` (4.16 참고) |
 | `move <id> (--top \| --after <id2> \| --tier N)` | 큐 순서 바꿈(`position`은 실수형, 사이 끼우기) | `{"item": Item}` |
 | `target <id> review\|script\|audio` | 목표 단계 바꿈. 올리면 남은 단계만 다시 대기, 내려도 이미 만든 결과는 그대로 | `{"item": Item}` |
 | `retry <id> [--stage S]` | `failed`·`waiting_quota`·`needs_pdf` 단계를 `pending`으로(시도 횟수 0). `--stage` 없으면 막힌 첫 단계 | `{"item": Item}` |
@@ -413,6 +414,28 @@ papercast-cli phone disconnect [--json]
 | 초대받지 않은 계정 | `not_invited` |
 | 백엔드 연결 실패, 요청 실패 또는 잘못된 응답 | `offline`, `server_error`, `invalid_response` |
 | 키체인 저장 또는 삭제 실패 | `keychain_write_failed`, `keychain_delete_failed` |
+
+### 4.16 `engines`
+
+```sh
+papercast-cli engines [--json]
+```
+
+```json
+{
+  "v": 1, "ok": true,
+  "data": {
+    "engines": {
+      "claude": {"installed": true, "default_model": "claude-sonnet-5-5", "default_source": "observed", "models": ["opus", "sonnet", "haiku"], "model_prefixes": ["claude-"]},
+      "codex": {"installed": true, "default_model": "gpt-6.2-sol", "default_source": "catalog", "models": ["gpt-6.2-sol"], "model_prefixes": []}
+    }
+  }
+}
+```
+
+- 기본 모델은 모델을 지정하지 않은 성공한 실행에서 관찰해 `observed_models.json`에 저장해요(`observed`). 사용자 CLI 설정 파일의 모델 설정은 일꾼 실행에 적용되지 않아요.
+- 관찰값이 없으면 Codex는 공개 모델 목록의 첫 항목을 추정값으로 표시해요(`catalog`). 확인할 값이 없으면 `default_model`과 `default_source`는 `null`이에요.
+- Codex 목록은 로컬 `codex debug models`에서 읽어요. 미설치, 명령 실패 또는 10초 시간 초과 시 빈 목록이에요. Claude는 별칭과 전체 모델명 접두사를 제공해요.
 
 ## 5. 6시간 스케줄 (GUI 없을 때)
 
