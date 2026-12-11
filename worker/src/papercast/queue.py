@@ -77,6 +77,23 @@ def get_row(connection: Connection, item_id: str) -> Row:
     return row
 
 
+def _sync_summary(directory: Path) -> dict | None:
+    # Match sync.read_state without importing sync, which depends on queue.
+    try:
+        state = json.loads((directory / "sync.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (
+        not isinstance(state, dict)
+        or state.get("v") != 1
+        or not isinstance(state.get("artifacts"), dict)
+        or not isinstance(state.get("attempts"), int)
+        or state.get("state") not in ("uploaded", "pending", "failed")
+    ):
+        return None
+    return {key: state.get(key) for key in ("state", "error", "uploaded_at")}
+
+
 def item_json(root: Path, row: Row) -> dict:
     directory = paths.library_dir(root) / row["id"]
     files = {}
@@ -113,6 +130,7 @@ def item_json(root: Path, row: Row) -> dict:
         "note": row["note"],
         "files": files,
         "listening": listening,
+        "sync": _sync_summary(directory),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }

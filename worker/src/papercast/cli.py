@@ -11,6 +11,7 @@ import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, redirect_stdout
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPException
 from pathlib import Path
@@ -29,6 +30,7 @@ from papercast import (
     runlog,
     runner,
     service,
+    sync,
 )
 from papercast.engines import base as engine_base
 from papercast.engines import usage
@@ -688,6 +690,60 @@ class Timings:
         )
 
 
+class Sync:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "sync", help="Upload completed episodes", allow_abbrev=False
+        )
+        parser.add_argument("ids", nargs="*")
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        root = paths.home(args.home)
+        with ExitStack() as stack:
+            stack.enter_context(lock.acquire(paths.lock_path(root), {}))
+            runlog.configure(root, uuid.uuid4().hex)
+            stack.callback(runlog.close)
+            settings, _ = config.load(paths.config_path(root))
+            credentials = (
+                sync.load_credentials() if settings.sync.api_base_url else None
+            )
+            if credentials is None:
+                return fail(
+                    ERROR,
+                    "Set sync.api_base_url and connect this Mac to your account first",
+                    json_output=args.json,
+                )
+            connection = stack.enter_context(closing(db.connect(paths.db_path(root))))
+            if args.ids:
+                items = [
+                    queue.item_json(root, queue.get_row(connection, id))
+                    for id in args.ids
+                ]
+            else:
+                items, _ = queue.list_items(connection, root)
+            result = sync.run(
+                root, items, api=sync.Api(settings.sync.api_base_url, credentials)
+            )
+        data = asdict(result)
+        summary = (
+            f"Uploaded {len(result.uploaded)}, skipped {len(result.skipped)}, "
+            f"failed {len(result.failed)}"
+        )
+        if result.stopped:
+            return fail(
+                ERROR,
+                f"Upload stopped: {result.stopped}",
+                json_output=args.json,
+                data=data,
+            )
+        if result.failed:
+            return fail(PARTIAL, summary, json_output=args.json, data=data)
+        return ok(data, json_output=args.json, summary=summary)
+
+
 TRIGGERS = ("launchd", "app", "agent", "manual")
 RUN_MESSAGES = {
     ERROR: "Unexpected error during the run",
@@ -821,6 +877,25 @@ def _execute(args: argparse.Namespace, mode: str, pick, until: str | None) -> in
             )
             result = runner.RunResult(ERROR, {**summary, "stopped": None}, [], None)
             exit_code = ERROR
+        sync_data = None
+        try:
+            if not settings.sync.api_base_url:
+                runlog.write("sync_skipped", code="not_configured")
+            elif (credentials := sync.load_credentials()) is None:
+                runlog.write("sync_skipped", code="no_credentials")
+            else:
+                items, _ = queue.list_items(connection, root)
+                sync_data = asdict(
+                    sync.run(
+                        root,
+                        items,
+                        api=sync.Api(settings.sync.api_base_url, credentials),
+                    )
+                )
+        except Exception:  # noqa: BLE001 -- Upload must not affect the run result.
+            runlog.write(
+                "exception", code="sync", traceback=traceback.format_exc()[-4000:]
+            )
         with connection:
             connection.execute(
                 "UPDATE runs SET finished_at = ?, exit_code = ?, result_json = ?"
@@ -838,6 +913,8 @@ def _execute(args: argparse.Namespace, mode: str, pick, until: str | None) -> in
         "items": result.items,
         "stopped": result.stopped,
     }
+    if sync_data is not None:
+        data["sync"] = sync_data
     summary = (
         f"Run {run_id}: {result.summary['items_started']} papers, "
         f"{result.summary['stages_done']} stages done, "
@@ -1116,6 +1193,7 @@ COMMANDS = [
     Retry,
     Remove,
     Timings,
+    Sync,
     Tick,
     Run,
     Stop,
