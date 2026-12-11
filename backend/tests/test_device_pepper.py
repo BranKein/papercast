@@ -32,3 +32,12 @@ def test_short_ssm_pepper_is_rejected(svc, monkeypatch):
     monkeypatch.setenv("DEVICE_PEPPER_SSM_PARAMETER", "/papercast/device-pepper")
     with pytest.raises(ValueError, match="32"):
         Services().device_pepper
+
+
+def test_presigned_urls_use_the_regional_endpoint(monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "ap-northeast-2")
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+    from papercast_backend.config import Services
+
+    url = Services().s3.generate_presigned_url("get_object", Params={"Bucket": "b", "Key": "k"})
+    assert "s3.ap-northeast-2.amazonaws.com" in url

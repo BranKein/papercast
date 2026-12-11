@@ -35,6 +35,9 @@ def test_lambda_config_declares_backend_environment_variables():
         re.findall(r"^\s*([A-Z_]+)\s*=", (TERRAFORM / "lambda.tf").read_text(), re.MULTILINE)
     )
     assert required
-    optional = {"DEVICE_PEPPER"}  # local/test fallback; deployments use DEVICE_PEPPER_SSM_PARAMETER
+    optional = {
+        "DEVICE_PEPPER",
+        "AWS_REGION",
+    }  # set by Lambda (AWS_REGION) or test-only fallbacks (DEVICE_PEPPER)
     assert (required - optional) <= declared
     assert "DEVICE_PEPPER" not in declared

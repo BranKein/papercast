@@ -19,7 +19,13 @@ class Services:
 
     @cached_property
     def s3(self):
-        return self.aws.client("s3", config=Config(signature_version="s3v4"))
+        # Regional endpoint: the global one answers PUTs on new buckets with a 307 redirect.
+        region = os.environ.get("AWS_REGION") or self.aws.region_name
+        return self.aws.client(
+            "s3",
+            region_name=region,
+            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+        )
 
     @cached_property
     def bucket(self):
