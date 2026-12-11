@@ -1068,7 +1068,7 @@ class Phone:
             "phone", help="Manage this Mac's account connection", allow_abbrev=False
         )
         actions = parser.add_subparsers(dest="action", required=True)
-        for action in ("connect", "status", "disconnect"):
+        for action in ("connect", "cancel", "status", "disconnect"):
             command = actions.add_parser(action, allow_abbrev=False)
             if action == "connect":
                 command.add_argument("--name", help="Device name")
@@ -1088,14 +1088,28 @@ class Phone:
                 summary="Disconnected this Mac from the Keychain",
             )
 
-        path = paths.config_path(paths.home(args.home))
+        home = paths.home(args.home)
+        if args.action == "cancel":
+            try:
+                cancelled = connect.cancel_stale(home)
+            except connect.PhoneError as error:
+                return fail(ERROR, error.code, json_output=args.json)
+            return ok(
+                {"cancelled": cancelled},
+                json_output=args.json,
+                summary="Connection cancelled"
+                if cancelled
+                else "No connection in progress",
+            )
+
+        path = paths.config_path(home)
         try:
             settings, _ = config.load(path)
         except (OSError, TypeError, ValueError):
             return fail(ERROR, "invalid_config", json_output=args.json)
         if args.action == "connect":
             try:
-                data = connect.connect(settings, name=args.name)
+                data = connect.connect(settings, name=args.name, home=home)
             except connect.PhoneError as error:
                 return fail(ERROR, error.code, json_output=args.json)
             return ok(data, json_output=args.json, summary="Connected this Mac")

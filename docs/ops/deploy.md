@@ -65,6 +65,7 @@ papercast/
    papercast-cli config set sync.google_desktop_client_secret <클라이언트 시크릿>
    ```
 2. **연결.** 데스크톱 앱 설정 탭의 "폰과 연결" 카드에서 "폰과 연결하기"를 눌러요(터미널이면 `papercast-cli phone connect`). 브라우저에서 Google 로그인을 5분 안에 마쳐요. 초대 목록(DynamoDB `INVITE#<이메일>`)에 있는 계정이어야 해요. 성공하면 기기 비밀이 macOS 키체인(`papercast.device`)에 저장되고, 로그인 토큰은 저장하지 않아요. `papercast-cli phone status`로 `connected: true`를 확인해요.
+   연결 중에는 같은 데이터 폴더를 지정해 `papercast-cli phone cancel`로 취소할 수 있어요. 브라우저 탭을 닫았다면 바로 연결을 다시 시도할 수 있어요.
 3. **업로드 확인.** 이미 만든 에피소드를 바로 올리려면 `papercast-cli sync`를 실행해요(이후에는 `tick`·`run`이 끝날 때 자동으로 올려요). 데스크톱 라이브러리 에피소드 탭에 "폰에 올림"이 보이면 성공이에요. 오프라인이면 조용히 "폰에 올리기 대기"로 남고 다음 실행에서 다시 시도해요.
 4. **폰에서 확인.** 모바일 앱을 같은 Google 계정으로 로그인하면 목록에 에피소드가 나타나요. 오디오는 올라간 뒤(오디오가 검증돼야) 목록에 보여요.
 5. **연결 해제.** 설정 탭에서 "연결 해제"(또는 `papercast-cli phone disconnect`)는 이 Mac의 키체인 자격만 지워요. 서버의 기기 등록은 그대로 남아요. 서버 쪽 폐기는 `DELETE /devices/{id}`(사용자 로그인 필요)인데 앱 화면은 아직 없어요.

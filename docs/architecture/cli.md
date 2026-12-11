@@ -383,11 +383,13 @@ papercast-cli sync [id …] [--json]
 
 ```sh
 papercast-cli phone connect [--name NAME] [--json]
+papercast-cli phone cancel [--json]
 papercast-cli phone status [--json]
 papercast-cli phone disconnect [--json]
 ```
 
 - `connect`는 시스템 브라우저에서 Google 로그인을 열고, 같은 Mac의 루프백 주소에서 최대 5분 동안 콜백을 기다려요. 로그인하면 Mac을 일꾼 기기로 등록하고 기기 자격을 키체인에 저장해요. `data`는 `{"connected": true, "device_id": "…"}`예요. 기본 이름은 `.local`을 뺀 호스트 이름이며, 비어 있으면 `Mac`을 써요. 이름은 최대 80자예요. 다시 연결할 때마다 새 기기를 등록하고 키체인 값을 덮어써요.
+- 새 `connect`는 같은 데이터 폴더에서 이전 연결 시도를 정리한 뒤 브라우저를 열어요. `cancel`로 연결을 취소하면 대기 중인 `connect`는 `login_cancelled`로 끝나요. `cancel`은 종료를 확인하면 `data`에 `{"cancelled": true}`를, 실행 중인 연결이 없으면 `{"cancelled": false}`를 반환해요.
 - `status`의 `data`는 `{"api_base_url_set": true, "client_id_set": true, "client_secret_set": true, "connected": true, "source": "keychain", "device_id": "…"}` 형태예요. `PAPERCAST_DEVICE_ID`와 `PAPERCAST_DEVICE_SECRET`을 모두 설정하면 환경 변수 자격을 먼저 읽고 `source`가 `"env"`예요. 자격이 없으면 `connected`는 `false`이고 `source`와 `device_id`는 `null`이에요. `connected`는 로컬 자격이 있는지를 보여줘요.
 - `disconnect`는 Mac의 키체인 항목을 지워요. 이미 항목이 없어도 성공이며, 서버의 기기 등록과 환경 변수 자격은 유지돼요. `data`는 `{"disconnected": true, "server_device_kept": true}`예요.
 - 실패 시 종료 코드는 `1`이고, JSON의 `error.code`는 `error`예요. `error.message`에 아래 코드가 들어가요.
@@ -398,6 +400,7 @@ papercast-cli phone disconnect [--json]
 | 연결 설정 누락 | `missing_api_base_url`, `missing_client_id`, `missing_client_secret` |
 | 브라우저 또는 루프백 열기 실패 | `browser_unavailable`, `loopback_unavailable` |
 | 로그인 취소 또는 콜백 시간 초과 | `login_cancelled`, `login_timeout` |
+| 연결 프로세스를 정리하거나 추적할 수 없음 | `cancel_failed` |
 | Google 토큰 교환 실패 또는 로그인 거부 | `google_exchange_failed`, `google_rejected` |
 | 초대받지 않은 계정 | `not_invited` |
 | 백엔드 연결 실패, 요청 실패 또는 잘못된 응답 | `offline`, `server_error`, `invalid_response` |
