@@ -18,7 +18,8 @@ flutter build ios --simulator --debug --no-codesign
 ## 구조
 
 - `lib/core`에 실행 설정을 둬요.
-- `lib/features`에 로그인, 에피소드 목록, 재생 화면을 각각 둬요.
+- `lib/features`에 로그인(`auth`), 에피소드 목록(`episodes`), 설정(`settings`), 재생(`player`)을 각각 둬요.
+- `lib/core/api`에 OpenAPI 계약에 맞춘 모델·HTTP 클라이언트·가짜 API(`fake_api.dart`)를, `lib/core/auth`에 키체인 토큰 저장소를 둬요.
 - `lib/shared`에 Riverpod 프로바이더, 라우터, 화면 공통 틀과 테마를 둬요.
 - `lib/l10n/app_ko.arb`에서 화면 문구를 관리해요. 문구를 바꾸면 `flutter gen-l10n`으로 Dart 파일을 갱신해요.
 
