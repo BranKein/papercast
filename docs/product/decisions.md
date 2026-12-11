@@ -94,3 +94,4 @@
 | 2026-12-11 | 대본 길이 목표 상향: 최소 10,200자(목표 11,000~12,000자), 속도 설정(audio.speed)은 사용자 설정으로 분리 | pc-8xd |
 | 2026-12-11 | **macOS 앱 아이콘 확정**: B4 낭독실의 흑연색·은회색 조합(B4-6)을 채택. 앱 번들에는 `desktop/app/assets/AppIcon.icns`를 사용 | [Figma 원본](https://www.figma.com/design/A2mJO1QTTdYI4SLc1WxnJ1/papercast-icon?node-id=5-127), pc-31w, pc-4xh |
 | 2026-12-11 | **기기 pepper는 Lambda가 콜드 스타트 때 SSM SecureString에서 직접 읽음**(`DEVICE_PEPPER_SSM_PARAMETER`, Terraform은 이름만 전달해 tfstate에 값이 안 남음). S3 업로드 정리는 v0에서 `pending_upload_user_ids` 사용자별 규칙 그대로(최대 999명), 사용자 추가 절차는 backend/README.md | pc-yf7 |
+| 2026-12-11 | **기기 등록 방식**: 데스크톱 설정 탭의 '폰과 연결' 버튼(시스템 브라우저 Google 로그인 → 기기 등록 → 키체인 저장). 연결 코드 방식은 쓰지 않음 | pc-p75 |
