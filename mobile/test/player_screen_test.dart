@@ -57,7 +57,12 @@ void main() {
     expect(find.bySemanticsLabel('재생 시작'), findsOneWidget);
 
     await tester.tap(playPause);
+    await tester.pump();
+    // Right after the tap the buffering label shows until sound starts.
+    expect(find.text('버퍼링 중이에요'), findsOneWidget);
+    fixture.engine.tick(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
+    expect(find.text('버퍼링 중이에요'), findsNothing);
     expect(fixture.engine.playing, isTrue);
     expect(find.bySemanticsLabel('일시 정지'), findsOneWidget);
     await tester.tap(playPause);
@@ -115,12 +120,12 @@ void main() {
       );
     };
     await launch(tester);
-    expect(find.text('오디오를 재생하지 못했어요'), findsOneWidget);
+    expect(find.text('오디오를 불러오지 못했어요'), findsOneWidget);
 
     fail = false;
     await tester.tap(find.text('다시 시도'));
     await tester.pumpAndSettle();
-    expect(find.text('오디오를 재생하지 못했어요'), findsNothing);
+    expect(find.text('오디오를 불러오지 못했어요'), findsNothing);
     expect(find.byKey(const ValueKey('player-play-pause')), findsOneWidget);
   });
 

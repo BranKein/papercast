@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart' show ProcessingState;
 import 'package:papercast/core/api/api_client.dart';
 import 'package:papercast/core/api/models.dart';
 import 'package:papercast/features/episodes/application/episodes_controller.dart';
@@ -278,5 +279,127 @@ void main() {
       5,
       7,
     ]);
+  });
+
+  group('loading and buffering feedback', () {
+    const fast = PlayerTimings(
+      watch: Duration(milliseconds: 5),
+      stall: Duration(milliseconds: 20),
+      timeout: Duration(milliseconds: 80),
+    );
+
+    Future<void> until(bool Function(PlayerState) done) {
+      final reached = Completer<void>();
+      final subscription = container.listen(_provider, (_, next) {
+        if (done(next) && !reached.isCompleted) reached.complete();
+      }, fireImmediately: true);
+      return reached.future
+          .timeout(const Duration(seconds: 2))
+          .whenComplete(subscription.close);
+    }
+
+    test('moves from getting the URL to preparing the audio', () async {
+      fixture.api.audioGate = Completer<void>();
+      container.read(_provider);
+      await until((state) => state.episode != null);
+      await settle();
+      var state = container.read(_provider);
+      expect((state.loading, state.stage), (true, LoadStage.connecting));
+
+      final prepared = Completer<void>();
+      fixture.engine.loadGate = prepared;
+      fixture.api.audioGate!.complete();
+      await until((state) => state.stage == LoadStage.preparing);
+      state = container.read(_provider);
+      expect((state.loading, state.failed), (true, false));
+
+      prepared.complete();
+      await until((state) => !state.loading);
+      expect(container.read(_provider).failed, isFalse);
+    });
+
+    test(
+      'shows buffering as soon as play is pressed until sound starts',
+      () async {
+        final subscription = await open();
+        final controller = container.read(_provider.notifier);
+        expect(container.read(_provider).buffering, isFalse);
+
+        await controller.play();
+        await settle();
+        expect(container.read(_provider).playing, isTrue);
+        expect(container.read(_provider).buffering, isTrue);
+
+        fixture.engine.tick(const Duration(milliseconds: 400));
+        await settle();
+        expect(container.read(_provider).buffering, isFalse);
+        subscription.close();
+      },
+    );
+
+    test('shows engine buffering with progress, then clears', () async {
+      final subscription = await open();
+      final engine = fixture.engine;
+      await container.read(_provider.notifier).play();
+      engine.tick(const Duration(seconds: 1));
+      await settle();
+
+      engine.buffer(const Duration(seconds: 6));
+      engine.state(true, ProcessingState.buffering);
+      await settle();
+      final state = container.read(_provider);
+      expect(
+        (state.buffering, state.buffered),
+        (true, const Duration(seconds: 6)),
+      );
+
+      engine.state(true, ProcessingState.ready);
+      await settle();
+      expect(container.read(_provider).buffering, isFalse);
+      subscription.close();
+    });
+
+    test('shows buffering when playback stops advancing', () async {
+      container = fixture.container(timings: fast);
+      await waitForSession(container);
+      final subscription = await open();
+      await container.read(_provider.notifier).play();
+      fixture.engine.tick(const Duration(seconds: 1));
+      await settle();
+      expect(container.read(_provider).buffering, isFalse);
+
+      await until((state) => state.buffering);
+      expect(container.read(_provider).failed, isFalse);
+      fixture.engine.tick(const Duration(seconds: 2));
+      await until((state) => !state.buffering);
+      subscription.close();
+    });
+
+    test('offers a retry when nothing plays before the timeout', () async {
+      container = fixture.container(timings: fast);
+      await waitForSession(container);
+      final subscription = await open();
+      await container.read(_provider.notifier).play();
+
+      await until((state) => state.failed);
+      final state = container.read(_provider);
+      expect((state.buffering, state.playing), (false, false));
+      expect(fixture.engine.playing, isFalse);
+      subscription.close();
+    });
+
+    test('fails when the server address or audio never arrives', () async {
+      container = fixture.container(timings: fast);
+      await waitForSession(container);
+      fixture.api.audioGate = Completer<void>();
+      container.read(_provider);
+      await until((state) => state.failed);
+      expect(container.read(_provider).loading, isFalse);
+
+      fixture.api.audioGate = null;
+      await container.read(_provider.notifier).retry();
+      expect(container.read(_provider).failed, isFalse);
+      expect(container.read(_provider).loading, isFalse);
+    });
   });
 }

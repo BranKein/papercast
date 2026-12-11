@@ -13,7 +13,16 @@
   "playerTitle": "재생",
   "playerBack": "듣기로",
   "playerLoading": "오디오를 불러오는 중이에요",
-  "playerError": "오디오를 재생하지 못했어요",
+  "playerConnecting": "서버에서 오디오 주소를 받는 중이에요",
+  "playerPreparing": "오디오를 준비하는 중이에요",
+  "playerBuffering": "버퍼링 중이에요",
+  "playerBufferingPercent": "버퍼링 중이에요 {percent}%",
+  "@playerBufferingPercent": {
+    "placeholders": {
+      "percent": { "type": "int" }
+    }
+  },
+  "playerError": "오디오를 불러오지 못했어요",
   "playerPlay": "재생 시작",
   "playerPause": "일시 정지",
   "playerSkipBack": "15초 되감기",

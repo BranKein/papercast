@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:papercast/core/api/api_client.dart';
@@ -19,6 +21,7 @@ class PlayerTestApi extends EpisodeTestApi {
   final progressWrites = <(String, ListeningProgress)>[];
   final subtitleRequests = <String>[];
   AudioDownload Function()? audioResponse;
+  Completer<void>? audioGate;
   Future<ProgressWriteResult> Function(String, ListeningProgress)? put;
   bool remoteSubtitles = false;
 
@@ -31,6 +34,7 @@ class PlayerTestApi extends EpisodeTestApi {
     AudioMode mode = AudioMode.stream,
   }) async {
     audioRequests.add((id, mode));
+    await audioGate?.future;
     return audioResponse?.call() ?? await fake.getAudioUrl(id, mode: mode);
   }
 
@@ -87,19 +91,22 @@ class PlayerFixture {
     return PlayerFixture(store, PlayerTestApi(fake));
   }
 
-  ProviderContainer container({http.Client? client}) => ProviderContainer.test(
-    overrides: [
-      tokenStoreProvider.overrideWithValue(store),
-      apiProvider.overrideWithValue(api),
-      playerClockProvider.overrideWithValue(() => now),
-      audioEngineFactoryProvider.overrideWithValue((_) {
-        final engine = FakeAudioEngine();
-        engines.add(engine);
-        return engine;
-      }),
-      if (client != null) playerHttpClientProvider.overrideWithValue(client),
-    ],
-  );
+  ProviderContainer container({http.Client? client, PlayerTimings? timings}) =>
+      ProviderContainer.test(
+        overrides: [
+          tokenStoreProvider.overrideWithValue(store),
+          apiProvider.overrideWithValue(api),
+          playerClockProvider.overrideWithValue(() => now),
+          audioEngineFactoryProvider.overrideWithValue((_) {
+            final engine = FakeAudioEngine();
+            engines.add(engine);
+            return engine;
+          }),
+          if (client != null)
+            playerHttpClientProvider.overrideWithValue(client),
+          if (timings != null) playerTimingsProvider.overrideWithValue(timings),
+        ],
+      );
 
   Future<void> seedProgress(
     double position, {

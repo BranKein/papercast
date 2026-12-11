@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +25,26 @@ final playerHttpClientProvider = Provider<http.Client>((ref) {
   return client;
 });
 
+/// How long a step may stay silent before the player shows "buffering"
+/// ([stall]), and before it gives up and offers a retry ([timeout]).
+final class PlayerTimings {
+  const PlayerTimings({
+    this.watch = const Duration(milliseconds: 500),
+    this.stall = const Duration(seconds: 1),
+    this.timeout = const Duration(seconds: 20),
+  });
+
+  final Duration watch;
+  final Duration stall;
+  final Duration timeout;
+}
+
+final playerTimingsProvider = Provider<PlayerTimings>(
+  (_) => const PlayerTimings(),
+);
+
+enum LoadStage { connecting, preparing }
+
 final playerProvider = NotifierProvider.autoDispose
     .family<PlayerController, PlayerState, String>(PlayerController.new);
 
@@ -35,6 +56,8 @@ final class PlayerState {
     this.playing = false,
     this.loading = true,
     this.buffering = false,
+    this.buffered = Duration.zero,
+    this.stage = LoadStage.connecting,
     this.failed = false,
     this.speed = 1.0,
     this.subtitles,
@@ -46,6 +69,8 @@ final class PlayerState {
   final bool playing;
   final bool loading;
   final bool buffering;
+  final Duration buffered;
+  final LoadStage stage;
   final bool failed;
   final double speed;
   final List<SubtitleLine>? subtitles;
@@ -61,6 +86,8 @@ final class PlayerState {
     bool? playing,
     bool? loading,
     bool? buffering,
+    Duration? buffered,
+    LoadStage? stage,
     bool? failed,
     double? speed,
     List<SubtitleLine>? subtitles,
@@ -71,6 +98,8 @@ final class PlayerState {
     playing: playing ?? this.playing,
     loading: loading ?? this.loading,
     buffering: buffering ?? this.buffering,
+    buffered: buffered ?? this.buffered,
+    stage: stage ?? this.stage,
     failed: failed ?? this.failed,
     speed: speed ?? this.speed,
     subtitles: subtitles ?? this.subtitles,
@@ -93,10 +122,23 @@ final class PlayerController extends Notifier<PlayerState>
   late final http.Client _http;
   late final Future<SharedPreferences> _preferences;
   late final AudioEngine Function(AudioCommands) _createEngine;
+  late final PlayerTimings _timings;
   final _subscriptions = <StreamSubscription<Object?>>[];
   AudioEngine? _engine;
   AudioDownload? _source;
   Timer? _expiryTimer;
+  Timer? _watchTimer;
+  // Why the buffering label is up: the engine says so, the user pressed play
+  // and nothing has sounded yet, or playback has stopped advancing.
+  final _idle = Stopwatch();
+  final _sincePlay = Stopwatch();
+  var _engineBuffering = false;
+  var _awaiting = false;
+  var _stalled = false;
+  var _soundBase = Duration.zero;
+  var _buffered = Duration.zero;
+  Duration? _watchPosition;
+  Duration? _watchBuffered;
   var _latest = const PlayerState();
   var _initialPosition = Duration.zero;
   (Duration, bool)? _lastSample;
@@ -117,12 +159,14 @@ final class PlayerController extends Notifier<PlayerState>
     _http = ref.read(playerHttpClientProvider);
     _preferences = ref.read(playerPreferencesProvider);
     _createEngine = ref.read(audioEngineFactoryProvider);
+    _timings = ref.read(playerTimingsProvider);
 
     final lifecycle = AppLifecycleListener(onStateChange: _lifecycleChanged);
     ref.onDispose(() {
       _disposed = true;
       lifecycle.dispose();
       _expiryTimer?.cancel();
+      _watchTimer?.cancel();
       unawaited(_flush(position: _currentPosition));
       for (final subscription in _subscriptions) {
         unawaited(subscription.cancel());
@@ -170,6 +214,7 @@ final class PlayerController extends Notifier<PlayerState>
       _engine = engine;
       _subscriptions.addAll([
         engine.positionStream.listen(_positionChanged),
+        engine.bufferedPositionStream.listen(_bufferedChanged),
         engine.durationStream.listen(_durationChanged),
         engine.playerStateStream.listen(_playbackChanged),
         engine.errorStream.listen((error) => unawaited(_sourceFailed(error))),
@@ -224,19 +269,36 @@ final class PlayerController extends Notifier<PlayerState>
     final episode = _latest.episode!;
     _resolvingSource = true;
     _expiryTimer?.cancel();
-    _show(_latest.copyWith(loading: true, failed: false, position: start));
+    _stopWaiting();
+    _show(
+      _latest.copyWith(
+        loading: true,
+        failed: false,
+        buffering: false,
+        stage: LoadStage.connecting,
+        position: start,
+      ),
+    );
     try {
       await engine.pause();
-      var source = await _api.getAudioUrl(id);
+      Future<AudioDownload> requestUrl() =>
+          _timed('audio url', _api.getAudioUrl(id));
+      Future<Duration?> prepare(AudioDownload source) {
+        _show(_latest.copyWith(stage: LoadStage.preparing));
+        return _timed('setUrl', engine.load(episode, source.url, start: start));
+      }
+
+      var source = await requestUrl();
       if (_disposed) return;
       Duration? duration;
       try {
-        duration = await engine.load(episode, source.url, start: start);
+        duration = await prepare(source);
       } catch (error) {
         if (_disposed || !_canRefresh(source, error)) rethrow;
-        source = await _api.getAudioUrl(id);
+        _show(_latest.copyWith(stage: LoadStage.connecting));
+        source = await requestUrl();
         if (_disposed) return;
-        duration = await engine.load(episode, source.url, start: start);
+        duration = await prepare(source);
       }
       if (_disposed) return;
       _source = source;
@@ -252,6 +314,7 @@ final class PlayerController extends Notifier<PlayerState>
         ),
       );
     } catch (_) {
+      _stopWaiting();
       _show(
         _latest.copyWith(
           loading: false,
@@ -263,7 +326,10 @@ final class PlayerController extends Notifier<PlayerState>
     } finally {
       _resolvingSource = false;
     }
-    if (!_disposed && !_latest.failed && _wantedPlaying) await engine.play();
+    if (!_disposed && !_latest.failed && _wantedPlaying) {
+      _awaitSound();
+      await engine.play();
+    }
     _scheduleRefresh();
   }
 
@@ -282,8 +348,101 @@ final class PlayerController extends Notifier<PlayerState>
       }
     }
     _expiryTimer?.cancel();
+    _stopWaiting();
     _show(_latest.copyWith(buffering: false, playing: false, failed: true));
     await _engine?.pause();
+  }
+
+  /// Fails a step that stays silent for [PlayerTimings.timeout].
+  Future<T> _timed<T>(String label, Future<T> step) {
+    final watch = Stopwatch()..start();
+    return step.timeout(_timings.timeout).whenComplete(() {
+      _log('$label ${watch.elapsedMilliseconds} ms');
+    });
+  }
+
+  // Debug builds only; never log URLs or tokens.
+  void _log(String message) {
+    if (kDebugMode) debugPrint('[player] $message');
+  }
+
+  void _stopWaiting() {
+    _awaiting = false;
+    _stalled = false;
+    _engineBuffering = false;
+    _sincePlay.stop();
+  }
+
+  void _awaitSound() {
+    _awaiting = true;
+    _stalled = false;
+    _soundBase = _latest.position;
+    _idle
+      ..reset()
+      ..start();
+    _sincePlay
+      ..reset()
+      ..start();
+    _watchPosition = null;
+    // Runs only while playback is wanted, so a paused player holds no timer.
+    _watchTimer ??= Timer.periodic(_timings.watch, (_) => _watch());
+    _syncBuffering();
+  }
+
+  void _syncBuffering() {
+    if (_disposed || _latest.loading || _latest.failed) return;
+    final buffering = _engineBuffering || _awaiting || _stalled;
+    if (buffering == _latest.buffering &&
+        (!buffering || _buffered == _latest.buffered)) {
+      return;
+    }
+    _show(_latest.copyWith(buffering: buffering, buffered: _buffered));
+  }
+
+  void _bufferedChanged(Duration buffered) {
+    _buffered = buffered;
+    if (_latest.buffering) _syncBuffering();
+  }
+
+  /// Notices playback that stopped advancing: shows "buffering" after
+  /// [PlayerTimings.stall] and fails after [PlayerTimings.timeout].
+  void _watch() {
+    final engine = _engine;
+    if (_disposed ||
+        engine == null ||
+        !_wantedPlaying ||
+        _completed ||
+        _latest.failed) {
+      _watchTimer?.cancel();
+      _watchTimer = null;
+      _idle
+        ..reset()
+        ..stop();
+      return;
+    }
+    if (_resolvingSource || _seeking || _latest.loading) return;
+    final position = engine.position;
+    if (position != _watchPosition || _buffered != _watchBuffered) {
+      _watchPosition = position;
+      _watchBuffered = _buffered;
+      _idle
+        ..reset()
+        ..start();
+      if (_stalled) {
+        _stalled = false;
+        _syncBuffering();
+      }
+      return;
+    }
+    if (!_idle.isRunning) _idle.start();
+    if (_idle.elapsed >= _timings.timeout) {
+      _log('no progress for ${_idle.elapsedMilliseconds} ms, giving up');
+      unawaited(_sourceFailed(TimeoutException('Playback made no progress')));
+    } else if (!_stalled && _idle.elapsed >= _timings.stall) {
+      _stalled = true;
+      _log('stalled at ${position.inSeconds}s');
+      _syncBuffering();
+    }
   }
 
   bool _canRefresh(AudioDownload source, Object error) {
@@ -329,6 +488,13 @@ final class PlayerController extends Notifier<PlayerState>
     }
     position = _bound(position, _latest.duration);
     _show(_latest.copyWith(position: position));
+    if (_awaiting && position > _soundBase) {
+      _log('first sound ${_sincePlay.elapsedMilliseconds} ms after play');
+      _awaiting = false;
+      _stalled = false;
+      _sincePlay.stop();
+      _syncBuffering();
+    }
     if (!_latest.playing || _seeking || _completed) return;
     _refreshIfNeeded();
     final last = _lastReport;
@@ -351,12 +517,18 @@ final class PlayerController extends Notifier<PlayerState>
     final completed = processing == audio.ProcessingState.completed;
     final wasPlaying = _latest.playing;
     final playing = playback.playing && !completed;
+    _engineBuffering =
+        processing == audio.ProcessingState.loading ||
+        processing == audio.ProcessingState.buffering;
+    if (!playing) {
+      _awaiting = false;
+      _stalled = false;
+    }
     _show(
       _latest.copyWith(
         playing: playing,
-        buffering:
-            processing == audio.ProcessingState.loading ||
-            processing == audio.ProcessingState.buffering,
+        buffering: _engineBuffering || _awaiting || _stalled,
+        buffered: _buffered,
       ),
     );
     if (completed && !_completed && !_seeking) {
@@ -374,6 +546,7 @@ final class PlayerController extends Notifier<PlayerState>
     } else if (playing && !wasPlaying) {
       _wantedPlaying = true;
       _lastReport = _now();
+      if (!_awaiting) _awaitSound(); // started from outside, e.g. lock screen
     } else if (wasPlaying && !playing) {
       _wantedPlaying = false;
       unawaited(_flush(position: _currentPosition));
@@ -438,6 +611,8 @@ final class PlayerController extends Notifier<PlayerState>
     if (_isNearExpiry(_source)) {
       await _loadSource(start);
     } else {
+      // Show "buffering" right away; it clears once the position advances.
+      _awaitSound();
       await _engine!.play();
     }
   }
@@ -447,6 +622,9 @@ final class PlayerController extends Notifier<PlayerState>
     if (_disposed || _engine == null) return;
     _wantedPlaying = false;
     _expiryTimer?.cancel();
+    _awaiting = false;
+    _stalled = false;
+    _syncBuffering();
     await _engine!.pause();
     if (!_disposed) await _flush(position: _currentPosition);
   }
@@ -460,6 +638,7 @@ final class PlayerController extends Notifier<PlayerState>
     _seeking = true;
     _completed = false;
     _finished = false;
+    _soundBase = target;
     try {
       if (_isNearExpiry(_source)) {
         await _loadSource(target);
