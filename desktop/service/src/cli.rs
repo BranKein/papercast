@@ -352,6 +352,7 @@ pub trait Cli {
     fn config_set(&mut self, key: &str, value: &str) -> Result<()>;
     fn phone_status(&mut self) -> Result<PhoneStatus>;
     fn phone_connect(&mut self) -> Result<()>;
+    fn phone_cancel(&mut self) -> Result<()>;
     fn phone_disconnect(&mut self) -> Result<()>;
     fn prompt_list(&mut self) -> Result<Vec<PromptInfo>>;
     fn prompt_get(&mut self, kind: &str) -> Result<PromptDetail>;
@@ -447,6 +448,11 @@ impl Cli for ProcessCli {
 
     fn phone_connect(&mut self) -> Result<()> {
         self.request::<Value>(&["phone".into(), "connect".into()])
+            .map(drop)
+    }
+
+    fn phone_cancel(&mut self) -> Result<()> {
+        self.request::<Value>(&["phone".into(), "cancel".into()])
             .map(drop)
     }
 
@@ -682,6 +688,7 @@ pub enum Call {
     ConfigSet(String, String),
     PhoneStatus,
     PhoneConnect,
+    PhoneCancel,
     PhoneDisconnect,
     PromptList,
     PromptGet(String),
@@ -820,6 +827,11 @@ impl Cli for FakeCli {
         self.phone.connected = true;
         self.phone.source = Some("keychain".into());
         self.phone.device_id = Some("fake-device-id".into());
+        Ok(())
+    }
+
+    fn phone_cancel(&mut self) -> Result<()> {
+        self.calls.push(Call::PhoneCancel);
         Ok(())
     }
 
@@ -1503,6 +1515,12 @@ if [ -f fail ]; then exit 1; fi
         fixture.response(json!({"connected": true, "device_id": "12345678-abcd"}));
         fixture.cli.phone_connect().unwrap();
         assert_eq!(fixture.args(), args("connect"));
+
+        for cancelled in [true, false] {
+            fixture.response(json!({"cancelled": cancelled}));
+            fixture.cli.phone_cancel().unwrap();
+            assert_eq!(fixture.args(), args("cancel"));
+        }
 
         fixture.response(json!({"disconnected": true, "server_device_kept": true}));
         fixture.cli.phone_disconnect().unwrap();

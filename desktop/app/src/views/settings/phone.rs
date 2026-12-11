@@ -12,6 +12,7 @@ use crate::{
 use super::SettingsView;
 
 pub(super) const ACTION_ID: &str = "settings-phone-action";
+const CANCEL_ID: &str = "settings-phone-cancel";
 const DISCONNECTED_NOTICE: &str = "이 Mac의 자격만 지웠어요. 서버에 등록된 기기는 그대로 남아요.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,10 +37,36 @@ impl Action {
 pub(super) struct PhoneCard {
     open: bool,
     cli: Option<Arc<ProcessCli>>,
-    pending: Option<Action>,
+    pending: Option<(Action, Arc<ProcessCli>)>,
+    cancelling: bool,
     status: Option<PhoneStatus>,
     error: Option<String>,
     disconnected: bool,
+}
+
+impl PhoneCard {
+    fn pending_action(&self) -> Option<Action> {
+        self.pending.as_ref().map(|(action, _)| *action)
+    }
+
+    fn cancel_label(&self) -> Option<&'static str> {
+        if self.cancelling {
+            Some("취소하는 중…")
+        } else if self.pending_action() == Some(Action::Connect) {
+            Some("취소")
+        } else {
+            None
+        }
+    }
+
+    fn available_action(&self) -> Option<Action> {
+        // A cancellation still in flight can reach a new connect for the same home.
+        if self.pending.is_none() && !self.cancelling {
+            self.status.as_ref().and_then(available_action)
+        } else {
+            None
+        }
+    }
 }
 
 impl SettingsView {
@@ -49,6 +76,7 @@ impl SettingsView {
             self.phone.cli = self.state.read(cx).phone_cli();
             self.run_phone(Action::Status, cx);
         } else {
+            self.cancel_phone_connect(cx);
             self.phone.disconnected = false;
         }
     }
@@ -61,6 +89,7 @@ impl SettingsView {
             _ => false,
         };
         if !same {
+            self.cancel_phone_connect(cx);
             self.phone.cli = cli;
             self.phone.status = None;
             self.phone.error = None;
@@ -71,6 +100,42 @@ impl SettingsView {
         }
     }
 
+    fn cancel_phone_connect(&mut self, cx: &mut Context<Self>) {
+        let phone = &mut self.phone;
+        let Some((Action::Connect, cli)) = &phone.pending else {
+            return;
+        };
+        if phone.cancelling {
+            return;
+        }
+        let cli = cli.clone();
+        phone.cancelling = true;
+        phone.error = None;
+        cx.notify();
+
+        let mut process = (*cli).clone();
+        let task = cx.background_spawn(async move { process.phone_cancel() });
+        cx.spawn(async move |view, cx| {
+            let result = task.await;
+            view.update(cx, |view, cx| {
+                let phone = &mut view.phone;
+                phone.cancelling = false;
+                if result.is_err()
+                    && phone.pending_action() == Some(Action::Connect)
+                    && phone
+                        .cli
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &cli))
+                {
+                    phone.error = Some(message_for_code("cancel_failed"));
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn run_phone(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some(cli) = self.phone.cli.clone() else {
             return;
@@ -79,15 +144,12 @@ impl SettingsView {
             return;
         }
         if action != Action::Status {
-            let Some(status) = &self.phone.status else {
-                return;
-            };
-            if available_action(status) != Some(action) {
+            if self.phone.available_action() != Some(action) {
                 return;
             }
             self.phone.disconnected = false;
         }
-        self.phone.pending = Some(action);
+        self.phone.pending = Some((action, cli.clone()));
         self.phone.error = None;
         cx.notify();
 
@@ -138,13 +200,13 @@ impl SettingsView {
         let status = self.phone.status.as_ref().filter(|_| unavailable.is_none());
         let env = status.is_some_and(from_env);
         let connected = status.is_some_and(|status| status.connected);
-        let action = if unavailable.is_none() && self.phone.pending.is_none() {
-            status.and_then(available_action)
+        let action = if unavailable.is_none() {
+            self.phone.available_action()
         } else {
             None
         };
-        let label = match self.phone.pending {
-            Some(Action::Connect) => "연결 중…",
+        let pending = self.phone.pending_action();
+        let label = match pending {
             Some(Action::Disconnect) => "연결 해제 중…",
             _ if connected => "연결 해제",
             _ => "폰과 연결하기",
@@ -154,16 +216,28 @@ impl SettingsView {
         } else {
             ButtonKind::Primary
         };
-        let control = button(ACTION_ID, label, kind, action.is_none(), ui)
-            .aria_label(label)
-            .when_some(action, |control, action| {
-                control.on_click(cx.listener(move |this, _, _, cx| this.run_phone(action, cx)))
-            });
+        let control = if let Some(label) = self.phone.cancel_label() {
+            let cancelling = self.phone.cancelling;
+            button(CANCEL_ID, label, ButtonKind::Secondary, cancelling, ui)
+                .aria_label(label)
+                .when(!cancelling, |control| {
+                    control.on_click(cx.listener(|this, _, _, cx| this.cancel_phone_connect(cx)))
+                })
+        } else {
+            button(ACTION_ID, label, kind, action.is_none(), ui)
+                .aria_label(label)
+                .when_some(action, |control, action| {
+                    control.on_click(cx.listener(move |this, _, _, cx| this.run_phone(action, cx)))
+                })
+        };
         let status_line = if let Some(reason) = unavailable {
             Some(reason.into())
-        } else if self.phone.pending == Some(Action::Connect) {
-            Some("브라우저에서 Google 로그인을 마쳐 주세요. 5분 안에 끝나야 해요.".into())
-        } else if status.is_none() && self.phone.pending == Some(Action::Status) {
+        } else if pending == Some(Action::Connect) {
+            Some(
+                "브라우저에서 Google 로그인을 마쳐 주세요. 5분 안에 끝나야 해요. 탭을 닫았다면 취소를 눌러 다시 시도할 수 있어요."
+                    .into(),
+            )
+        } else if status.is_none() && pending == Some(Action::Status) {
             Some("연결 상태를 확인하는 중이에요.".into())
         } else {
             status.map(status_message)
@@ -294,6 +368,7 @@ fn error_message(error: &Error, action: Action) -> String {
 fn message_for_code(code: &str) -> String {
     match code {
         "login_cancelled" => "로그인을 취소했어요",
+        "cancel_failed" => "취소하지 못했어요. 잠시 뒤 다시 눌러 주세요",
         "login_timeout" => "5분 안에 로그인하지 않아 멈췄어요. 다시 눌러 주세요",
         "browser_unavailable" => "브라우저를 열지 못했어요",
         "loopback_unavailable" => "이 Mac에서 로그인 응답을 받을 수 없어요",
@@ -364,6 +439,40 @@ mod tests {
                 Call::PhoneStatus
             ]
         );
+    }
+
+    #[test]
+    fn cancellation_keeps_connect_disabled_until_both_commands_finish() {
+        let mut cli = FakeCli {
+            phone: configured(),
+            phone_connect_error: Some("login_cancelled"),
+            ..FakeCli::default()
+        };
+        let mut card = PhoneCard {
+            pending: Some((Action::Connect, Arc::new(ProcessCli::default()))),
+            status: Some(configured()),
+            ..PhoneCard::default()
+        };
+        assert_eq!(card.cancel_label(), Some("취소"));
+        assert!(card.available_action().is_none());
+
+        card.cancelling = true;
+        cli.phone_cancel().unwrap();
+        assert_eq!(cli.calls, [Call::PhoneCancel]);
+        assert_eq!(card.cancel_label(), Some("취소하는 중…"));
+
+        let (result, status) = Action::Connect.run(&mut cli);
+        assert_eq!(
+            error_message(&result.unwrap_err(), Action::Connect),
+            "로그인을 취소했어요"
+        );
+        card.pending = None;
+        card.status = status.ok();
+        assert!(card.available_action().is_none());
+        card.cancelling = false;
+
+        assert!(card.cancel_label().is_none());
+        assert!(matches!(card.available_action(), Some(Action::Connect)));
     }
 
     #[test]
