@@ -172,10 +172,34 @@ abstract class AppLocalizations {
   /// **'오디오를 불러오는 중이에요'**
   String get playerLoading;
 
+  /// No description provided for @playerConnecting.
+  ///
+  /// In ko, this message translates to:
+  /// **'서버에서 오디오 주소를 받는 중이에요'**
+  String get playerConnecting;
+
+  /// No description provided for @playerPreparing.
+  ///
+  /// In ko, this message translates to:
+  /// **'오디오를 준비하는 중이에요'**
+  String get playerPreparing;
+
+  /// No description provided for @playerBuffering.
+  ///
+  /// In ko, this message translates to:
+  /// **'버퍼링 중이에요'**
+  String get playerBuffering;
+
+  /// No description provided for @playerBufferingPercent.
+  ///
+  /// In ko, this message translates to:
+  /// **'버퍼링 중이에요 {percent}%'**
+  String playerBufferingPercent(int percent);
+
   /// No description provided for @playerError.
   ///
   /// In ko, this message translates to:
-  /// **'오디오를 재생하지 못했어요'**
+  /// **'오디오를 불러오지 못했어요'**
   String get playerError;
 
   /// No description provided for @playerPlay.

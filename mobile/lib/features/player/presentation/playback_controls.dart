@@ -159,7 +159,14 @@ class _PlaybackControlsState extends ConsumerState<PlaybackControls> {
             ),
           ],
         ),
-        if (loading || state.buffering) const PlayerLoading(),
+        if (loading)
+          PlayerLoading(
+            label: state.stage == LoadStage.connecting
+                ? strings.playerConnecting
+                : strings.playerPreparing,
+          )
+        else if (state.buffering)
+          PlayerLoading(label: _bufferingLabel(strings, state)),
       ],
     );
   }
@@ -239,8 +246,24 @@ class _SkipButton extends StatelessWidget {
   }
 }
 
+String _bufferingLabel(AppLocalizations strings, PlayerState state) {
+  final duration = state.duration;
+  if (duration == null || duration <= Duration.zero) {
+    return strings.playerBuffering;
+  }
+  final percent =
+      (state.buffered.inMilliseconds * 100 / duration.inMilliseconds)
+          .floor()
+          .clamp(0, 100);
+  return percent == 0
+      ? strings.playerBuffering
+      : strings.playerBufferingPercent(percent);
+}
+
 class PlayerLoading extends StatelessWidget {
-  const PlayerLoading({super.key});
+  const PlayerLoading({this.label, super.key});
+
+  final String? label;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -254,7 +277,7 @@ class PlayerLoading extends StatelessWidget {
         children: [
           const CupertinoActivityIndicator(radius: 8),
           Text(
-            AppLocalizations.of(context).playerLoading,
+            label ?? AppLocalizations.of(context).playerLoading,
             style: Theme.of(context).textTheme.bodySmall,
             textAlign: TextAlign.center,
           ),

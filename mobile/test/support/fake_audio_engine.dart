@@ -12,18 +12,23 @@ final class FakeAudioEngine implements AudioEngine {
   final seeks = <Duration>[];
   final speeds = <double>[];
   final _positions = StreamController<Duration>.broadcast();
+  final _buffered = StreamController<Duration>.broadcast();
   final _durations = StreamController<Duration?>.broadcast();
   final _states = StreamController<PlayerState>.broadcast();
   final _errors = StreamController<Object>.broadcast();
   bool playing = false;
   bool disposed = false;
   Object? loadError;
+  Completer<void>? loadGate;
 
   @override
   Duration position = Duration.zero;
 
   @override
   Stream<Duration> get positionStream => _positions.stream;
+
+  @override
+  Stream<Duration> get bufferedPositionStream => _buffered.stream;
 
   @override
   Stream<Duration?> get durationStream => _durations.stream;
@@ -41,6 +46,7 @@ final class FakeAudioEngine implements AudioEngine {
     required Duration start,
   }) async {
     loads.add((url, start));
+    await loadGate?.future;
     final error = loadError;
     if (error != null) throw error;
     tick(start);
@@ -76,6 +82,11 @@ final class FakeAudioEngine implements AudioEngine {
     _positions.add(value);
   }
 
+  void buffer(Duration value) => _buffered.add(value);
+
+  void state(bool playing, ProcessingState processing) =>
+      _states.add(PlayerState(playing, processing));
+
   void complete(Duration value) {
     tick(value);
     _states.add(PlayerState(playing, ProcessingState.completed));
@@ -89,6 +100,7 @@ final class FakeAudioEngine implements AudioEngine {
     playing = false;
     await Future.wait([
       _positions.close(),
+      _buffered.close(),
       _durations.close(),
       _states.close(),
       _errors.close(),

@@ -49,7 +49,21 @@ class AppLocalizationsKo extends AppLocalizations {
   String get playerLoading => '오디오를 불러오는 중이에요';
 
   @override
-  String get playerError => '오디오를 재생하지 못했어요';
+  String get playerConnecting => '서버에서 오디오 주소를 받는 중이에요';
+
+  @override
+  String get playerPreparing => '오디오를 준비하는 중이에요';
+
+  @override
+  String get playerBuffering => '버퍼링 중이에요';
+
+  @override
+  String playerBufferingPercent(int percent) {
+    return '버퍼링 중이에요 $percent%';
+  }
+
+  @override
+  String get playerError => '오디오를 불러오지 못했어요';
 
   @override
   String get playerPlay => '재생 시작';

@@ -18,6 +18,7 @@ abstract interface class AudioCommands {
 abstract interface class AudioEngine implements AudioCommands {
   Duration get position;
   Stream<Duration> get positionStream;
+  Stream<Duration> get bufferedPositionStream;
   Stream<Duration?> get durationStream;
   Stream<PlayerState> get playerStateStream;
   Stream<Object> get errorStream;
@@ -64,6 +65,9 @@ final class JustAudioEngine implements AudioEngine {
 
   @override
   late final positionStream = _player.createPositionStream();
+
+  @override
+  Stream<Duration> get bufferedPositionStream => _player.bufferedPositionStream;
 
   @override
   Stream<Duration?> get durationStream => _player.durationStream;
