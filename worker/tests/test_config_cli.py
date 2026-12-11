@@ -22,7 +22,7 @@ def test_get_defaults_without_creating_home(home, capsys):
         "data": {"config": config.get(paths.config_path(home))},
     }
     values = out["data"]["config"]
-    assert len(values) == 23
+    assert len(values) == 24
     assert values["items_per_tick"] == 1
     assert values["engines.review.engine"] == "claude"
     assert values["engine_limits.claude_min_remaining_pct"] == 15
@@ -32,6 +32,7 @@ def test_get_defaults_without_creating_home(home, capsys):
     assert values["ui.mode"] == "system"
     assert values["ui.auto_run"] == "false"
     assert values["ui.subtitle_style"] == "list"
+    assert values["sync.api_base_url"] == ""
     assert not home.exists()
 
 
@@ -63,6 +64,15 @@ def test_get_single_key(home, capsys):
         ("ui.mode", "dark", "dark", "system"),
         ("ui.auto_run", "true", "true", "false"),
         ("ui.subtitle_style", "chat", "chat", "list"),
+        (
+            "sync.api_base_url",
+            "https://api.example.test/v0///",
+            "https://api.example.test/v0",
+            "",
+        ),
+        ("sync.api_base_url", "http://127.0.0.1:8000/", "http://127.0.0.1:8000", ""),
+        ("sync.api_base_url", "http://localhost:8000/", "http://localhost:8000", ""),
+        ("sync.api_base_url", "", "", ""),
     ],
 )
 def test_set_converts_and_round_trips(home, capsys, key, value, expected, previous):
@@ -106,6 +116,11 @@ def test_set_converts_and_round_trips(home, capsys, key, value, expected, previo
         ("set", "ui.mode", "invalid"),
         ("set", "ui.auto_run", "invalid"),
         ("set", "ui.subtitle_style", "invalid"),
+        ("set", "sync.api_base_url", "http://api.example.test"),
+        ("set", "sync.api_base_url", "http://localhost.example.test"),
+        ("set", "sync.api_base_url", "http://127.0.0.1@example.test"),
+        ("set", "sync.api_base_url", "https://"),
+        ("set", "sync.api_base_url", "ftp://localhost"),
     ],
 )
 def test_invalid_input_preserves_file(home, capsys, action, key, value):
@@ -119,8 +134,8 @@ def test_invalid_input_preserves_file(home, capsys, action, key, value):
     assert out["v"] == 1
     assert out["ok"] is False
     assert out["error"]["code"] == "error"
-    if key == "audio.speed":
-        assert out["error"]["message"] == "Invalid value for config key 'audio.speed'"
+    if key in ("audio.speed", "sync.api_base_url"):
+        assert out["error"]["message"] == f"Invalid value for config key {key!r}"
     assert path.read_bytes() == original
     assert list(home.iterdir()) == [path]
 

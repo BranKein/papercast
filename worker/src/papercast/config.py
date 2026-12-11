@@ -4,6 +4,7 @@ import tempfile
 import tomllib
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,11 @@ class UiConfig:
     subtitle_style: str = "list"
 
 
+@dataclass(frozen=True)
+class SyncConfig:
+    api_base_url: str = ""
+
+
 def _default_engines() -> dict[str, EngineConfig]:
     writer = EngineConfig("codex", "claude")
     return {
@@ -52,6 +58,7 @@ class Config:
     engine_limits: EngineLimits = field(default_factory=EngineLimits)
     audio: AudioConfig = field(default_factory=AudioConfig)
     ui: UiConfig = field(default_factory=UiConfig)
+    sync: SyncConfig = field(default_factory=SyncConfig)
 
 
 def _read_settings(defaults, values, warnings, prefix=""):
@@ -71,6 +78,8 @@ def _read_settings(defaults, values, warnings, prefix=""):
             value = parse_audio_speed(value)
         elif type(value) is not type(default):
             raise TypeError(f"Invalid type for config key {name!r}")
+        elif name == "sync.api_base_url":
+            value = parse_sync_api_base_url(value)
         overrides[key] = value
     return replace(defaults, **overrides)
 
@@ -148,6 +157,32 @@ def parse_audio_speed(value: str | float) -> float:
     return speed
 
 
+def parse_sync_api_base_url(value: str) -> str:
+    if not value:
+        return ""
+    try:
+        url = urlsplit(value)
+        _ = url.port  # Validate the port when one is supplied.
+        if (
+            url.hostname
+            and url.username is None
+            and "?" not in value
+            and "#" not in value
+            and not any(char.isspace() or ord(char) < 32 for char in value)
+            and (
+                value.startswith("https://")
+                or (
+                    value.startswith("http://")
+                    and url.hostname in ("127.0.0.1", "localhost")
+                )
+            )
+        ):
+            return value.rstrip("/")
+    except ValueError:
+        pass
+    raise ValueError("Invalid value for config key 'sync.api_base_url'")
+
+
 def set_value(path: Path, key: str, value: str) -> dict:
     previous = get(path, key)
     default = _flatten(asdict(Config()))[key]
@@ -173,6 +208,8 @@ def set_value(path: Path, key: str, value: str) -> dict:
         choices = ("true", "false")
     elif key == "ui.subtitle_style":
         choices = ("list", "chat")
+    elif key == "sync.api_base_url":
+        converted = parse_sync_api_base_url(converted)
     elif key.startswith("engines."):
         if key.endswith(".engine"):
             choices = ("claude", "codex", "fake")
