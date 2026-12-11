@@ -62,32 +62,45 @@ def backfill_timings(connection: Connection, home: Path) -> dict[str, int]:
             output = directory / "timings.json"
             episode = directory / "episode.m4a"
             script_path = directory / "script.json"
-            if output.exists() or output.is_symlink():
+            if output.is_symlink():
                 continue
-            if not episode.is_file() or not script_path.is_file():
-                continue
+            if output.exists():
+                timings = json.loads(output.read_bytes())
+                if not isinstance(timings["lines"], list):
+                    raise TypeError("Timing lines must be an array")
+                if all("text" in line for line in timings["lines"]):
+                    continue
+                if any("text" in line for line in timings["lines"]):
+                    raise ValueError("Timing lines have inconsistent text fields")
+                parsed_script = json.loads(script_path.read_bytes())
+                timings = audio.with_script_text(timings, parsed_script["lines"])
+            else:
+                if not episode.is_file() or not script_path.is_file():
+                    continue
 
-            parsed_script = json.loads(script_path.read_bytes())
-            filenames = [f"{i:03d}.wav" for i in range(len(parsed_script["lines"]))]
-            complete_caches = (
-                cache
-                for cache in (directory / "audio_cache").glob("*/")
-                if all((cache / name).is_file() for name in filenames)
-            )
-            cache = max(
-                complete_caches, key=lambda path: path.stat().st_mtime_ns, default=None
-            )
-            if cache is None:
-                counts["skipped"] += 1
-                continue
+                parsed_script = json.loads(script_path.read_bytes())
+                filenames = [f"{i:03d}.wav" for i in range(len(parsed_script["lines"]))]
+                complete_caches = (
+                    cache
+                    for cache in (directory / "audio_cache").glob("*/")
+                    if all((cache / name).is_file() for name in filenames)
+                )
+                cache = max(
+                    complete_caches,
+                    key=lambda path: path.stat().st_mtime_ns,
+                    default=None,
+                )
+                if cache is None:
+                    counts["skipped"] += 1
+                    continue
 
-            timings = audio.timings_from_cache(parsed_script, cache)
-            duration = timings["duration_s"]
-            # shortcut: Estimate duration from 64 kbps AAC size, decode the M4A if more precision is needed.
-            estimated = episode.stat().st_size / 8000
-            if duration <= 0 or abs(estimated - duration) / duration > 0.15:
-                counts["skipped"] += 1
-                continue
+                timings = audio.timings_from_cache(parsed_script, cache)
+                duration = timings["duration_s"]
+                # shortcut: Estimate duration from 64 kbps AAC size, decode the M4A if more precision is needed.
+                estimated = episode.stat().st_size / 8000
+                if duration <= 0 or abs(estimated - duration) / duration > 0.15:
+                    counts["skipped"] += 1
+                    continue
             audio.write_timings(output, timings)
         except (
             ValueError,

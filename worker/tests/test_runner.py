@@ -111,13 +111,84 @@ def test_backfill_timings_skips_bad_episode_and_continues(
 
 def test_backfill_timings_preserves_existing_file(connection, home, rendered_episode):
     timings = rendered_episode() / "timings.json"
-    timings.write_bytes(b"existing timings")
+    original = timings.read_bytes()
     os.utime(timings, (1, 1))
     mtime = timings.stat().st_mtime_ns
 
     assert runner.backfill_timings(connection, home) == {"written": 0, "skipped": 0}
-    assert timings.read_bytes() == b"existing timings"
+    assert timings.read_bytes() == original
     assert timings.stat().st_mtime_ns == mtime
+
+
+def test_backfill_timings_enriches_legacy_without_recalculating(
+    connection, home, rendered_episode
+):
+    directory = rendered_episode()
+    path = directory / "timings.json"
+    expected = json.loads(path.read_bytes())
+    expected["duration_s"] = 9.876
+    expected["lines"][0].update(start_s=0.123456, end_s=4.56789)
+    expected["lines"][1].update(start_s=5.6789, end_s=9.876)
+    legacy = {
+        **expected,
+        "lines": [
+            {
+                key: value
+                for key, value in line.items()
+                if key not in ("speaker", "text")
+            }
+            for line in expected["lines"]
+        ],
+    }
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    shutil.rmtree(directory / "audio_cache")
+    (directory / "episode.m4a").unlink()
+
+    assert runner.backfill_timings(connection, home) == {"written": 1, "skipped": 0}
+    assert json.loads(path.read_bytes()) == expected
+    assert runner.backfill_timings(connection, home) == {"written": 0, "skipped": 0}
+
+
+@pytest.mark.parametrize(
+    "issue",
+    [
+        "line_count",
+        "timings_json",
+        "script_json",
+        "missing_script",
+        "timing_line",
+        "script_text",
+    ],
+)
+def test_backfill_timings_preserves_bad_legacy_files(
+    connection, home, rendered_episode, issue
+):
+    directory = rendered_episode()
+    path = directory / "timings.json"
+    legacy = json.loads(path.read_bytes())
+    for line in legacy["lines"]:
+        del line["speaker"], line["text"]
+    script_path = directory / "script.json"
+    if issue == "line_count":
+        legacy["lines"].pop()
+    elif issue == "timing_line":
+        del legacy["lines"][0]["end_s"]
+    elif issue == "script_json":
+        script_path.write_bytes(b"{")
+    elif issue == "missing_script":
+        script_path.unlink()
+    elif issue == "script_text":
+        script = json.loads(script_path.read_bytes())
+        script["lines"][0]["text"] = None
+        script_path.write_text(json.dumps(script), encoding="utf-8")
+    path.write_bytes(b"{" if issue == "timings_json" else json.dumps(legacy).encode())
+    original = path.read_bytes()
+    os.utime(path, (1, 1))
+    mtime = path.stat().st_mtime_ns
+
+    assert runner.backfill_timings(connection, home) == {"written": 0, "skipped": 1}
+    assert path.read_bytes() == original
+    assert path.stat().st_mtime_ns == mtime
 
 
 def test_backfill_timings_uses_newest_complete_cache(
