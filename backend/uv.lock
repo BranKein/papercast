@@ -352,6 +352,9 @@ s3 = [
     { name = "py-partiql-parser" },
     { name = "pyyaml" },
 ]
+ssm = [
+    { name = "pyyaml" },
+]
 
 [[package]]
 name = "packaging"
@@ -374,7 +377,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "jsonschema", extra = ["format"] },
-    { name = "moto", extra = ["dynamodb", "s3"] },
+    { name = "moto", extra = ["dynamodb", "s3", "ssm"] },
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "ruff" },
@@ -389,7 +392,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "jsonschema", extras = ["format"] },
-    { name = "moto", extras = ["dynamodb", "s3", "kms"] },
+    { name = "moto", extras = ["dynamodb", "s3", "kms", "ssm"] },
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "ruff" },

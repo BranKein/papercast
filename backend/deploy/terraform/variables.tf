@@ -9,8 +9,19 @@ variable "bucket_name" {
 }
 
 variable "device_pepper_ssm_parameter_name" {
-  description = "Name of the existing SSM SecureString parameter containing the device pepper."
+  description = "Name (starting with /) of the existing SSM SecureString parameter holding the device pepper. The API Lambda reads it at cold start; Terraform never reads the value."
   type        = string
+
+  validation {
+    condition     = startswith(var.device_pepper_ssm_parameter_name, "/")
+    error_message = "The SSM parameter name must start with /, for example /papercast/device-pepper."
+  }
+}
+
+variable "device_pepper_kms_key_arn" {
+  description = "ARN of the customer managed KMS key encrypting the pepper parameter. Leave null for the default aws/ssm key."
+  type        = string
+  default     = null
 }
 
 variable "google_client_ids" {

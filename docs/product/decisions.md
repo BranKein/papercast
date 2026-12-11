@@ -93,3 +93,4 @@
 | 2026-12-10 | **TTS는 로컬 생성만**(ElevenLabs 연동 이슈 삭제). TTS 속도는 고정 1.2배가 아니라 **설정 탭의 TTS 섹션**에서 엔진 선택 + 샘플 듣기 + 속도 조절(기본 1.0). **백엔드·모바일 초기 버전을 P1로 올림**: 휴대폰은 새 논문 큐잉 없이 **만들어진 오디오 듣기(이어 듣기 포함)만**, 백엔드는 그에 필요한 최소(로그인, 목록, 오디오 올리기, 재생 URL, 진행 저장). TTS·대본 품질 이슈를 끝낸 뒤 시작 | pc-0j4, pc-hcz, pc-m8y |
 | 2026-12-11 | 대본 길이 목표 상향: 최소 10,200자(목표 11,000~12,000자), 속도 설정(audio.speed)은 사용자 설정으로 분리 | pc-8xd |
 | 2026-12-11 | **macOS 앱 아이콘 확정**: B4 낭독실의 흑연색·은회색 조합(B4-6)을 채택. 앱 번들에는 `desktop/app/assets/AppIcon.icns`를 사용 | [Figma 원본](https://www.figma.com/design/A2mJO1QTTdYI4SLc1WxnJ1/papercast-icon?node-id=5-127), pc-31w, pc-4xh |
+| 2026-12-11 | **기기 pepper는 Lambda가 콜드 스타트 때 SSM SecureString에서 직접 읽음**(`DEVICE_PEPPER_SSM_PARAMETER`, Terraform은 이름만 전달해 tfstate에 값이 안 남음). S3 업로드 정리는 v0에서 `pending_upload_user_ids` 사용자별 규칙 그대로(최대 999명), 사용자 추가 절차는 backend/README.md | pc-yf7 |

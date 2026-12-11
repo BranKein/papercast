@@ -1,15 +1,3 @@
-data "aws_ssm_parameter" "device_pepper" {
-  name            = var.device_pepper_ssm_parameter_name
-  with_decryption = true
-
-  lifecycle {
-    postcondition {
-      condition     = self.type == "SecureString"
-      error_message = "The device pepper SSM parameter must be a SecureString."
-    }
-  }
-}
-
 locals {
   function_names = {
     api        = local.name
@@ -43,9 +31,9 @@ resource "aws_lambda_function" "api" {
 
   environment {
     variables = merge(local.common_environment, {
-      BUCKET_NAME       = aws_s3_bucket.artifacts.bucket
-      GOOGLE_CLIENT_IDS = join(",", var.google_client_ids)
-      DEVICE_PEPPER     = sensitive(data.aws_ssm_parameter.device_pepper.value)
+      BUCKET_NAME                 = aws_s3_bucket.artifacts.bucket
+      GOOGLE_CLIENT_IDS           = join(",", var.google_client_ids)
+      DEVICE_PEPPER_SSM_PARAMETER = var.device_pepper_ssm_parameter_name
     })
   }
 

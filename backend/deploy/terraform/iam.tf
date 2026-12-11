@@ -25,12 +25,16 @@ resource "aws_iam_role_policy" "logging" {
   })
 }
 
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+data "aws_region" "current" {}
+
 resource "aws_iam_role_policy" "api" {
   name = "backend-api"
   role = aws_iam_role.lambda["api"].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid    = "TableItems"
         Effect = "Allow"
@@ -48,6 +52,12 @@ resource "aws_iam_role_policy" "api" {
         Effect   = "Allow"
         Action   = "dynamodb:Query"
         Resource = [aws_dynamodb_table.backend.arn, "${aws_dynamodb_table.backend.arn}/index/GSI1", "${aws_dynamodb_table.backend.arn}/index/GSI2"]
+      },
+      {
+        Sid      = "ReadDevicePepper"
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:parameter${var.device_pepper_ssm_parameter_name}"
       },
       {
         Sid      = "SignTokens"
@@ -73,7 +83,14 @@ resource "aws_iam_role_policy" "api" {
         Action   = ["s3:PutObject", "s3:GetObjectVersion"]
         Resource = "${aws_s3_bucket.artifacts.arn}/u/*/episodes/*"
       },
-    ]
+      ], var.device_pepper_kms_key_arn == null ? [] : [
+      {
+        Sid      = "DecryptDevicePepper"
+        Effect   = "Allow"
+        Action   = "kms:Decrypt"
+        Resource = var.device_pepper_kms_key_arn
+      },
+    ])
   })
 }
 

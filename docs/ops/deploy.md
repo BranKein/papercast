@@ -48,10 +48,10 @@ papercast/
 코드와 Terraform 초안은 저장소에 있고, 실제 AWS 변경·비밀 값은 사용자가 vibe-infra로 해요. 명령어는 [backend/README.md](../../backend/README.md) "배포 순서"에 모두 있어요.
 
 1. `bash backend/scripts/package.sh` → arm64 ZIP(`backend/dist/`, git 제외).
-2. `aws ssm put-parameter --type SecureString`으로 기기 pepper 저장(주의: 초안은 Terraform이 읽어서 상태 파일에 값이 남아요, 미정).
+2. `aws ssm put-parameter --type SecureString`으로 기기 pepper 저장. Terraform은 파라미터 이름만 Lambda에 넘기고, Lambda가 시작할 때 SSM에서 직접 읽어서 상태 파일에 값이 남지 않아요(2026-12-11 결정).
 3. `backend/deploy/terraform/`을 vibe-infra `sites/vibe-papercast-api/`로 복사 → PR plan 검토 → 병합 시 apply. 필요한 변수·권한은 [Terraform README](../../backend/deploy/terraform/README.md).
 4. `aws dynamodb put-item`으로 초대 이메일 항목(`PK=INVITE#<소문자 이메일>`, `SK=INVITE`) 등록.
-5. `curl`로 스모크 테스트(토큰 없는 `/me` → 401), 앱으로 첫 로그인 → 사용자 ID를 `pending_upload_user_ids`에 추가해 다시 apply.
+5. `curl`로 스모크 테스트(토큰 없는 `/me` → 401), 앱으로 첫 로그인 → 사용자 ID를 찾아 `pending_upload_user_ids`에 추가하고 다시 apply(명령은 backend/README.md 6번).
 6. 도메인(`api.papercast.yeonhyuk.me`)은 ACM 인증서·DNS 연결 후 `domain_name`·`certificate_arn` 변수로 켜요.
 
 ### TTS 설치

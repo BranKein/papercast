@@ -5,7 +5,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = ["boto3", "PyJWT[crypto]"]
 
 [dependency-groups]
-dev = ["jsonschema[format]", "moto[dynamodb,s3,kms]", "pytest", "PyYAML", "ruff"]
+dev = ["jsonschema[format]", "moto[dynamodb,s3,kms,ssm]", "pytest", "PyYAML", "ruff"]
 
 [build-system]
 requires = ["hatchling"]

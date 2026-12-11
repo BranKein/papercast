@@ -45,9 +45,17 @@ class Services:
 
     @cached_property
     def device_pepper(self):
-        pepper = os.environ["DEVICE_PEPPER"].encode()
+        # DEVICE_PEPPER (plain value) is only a test/local fallback; deployments pass the SSM name.
+        name = os.environ.get("DEVICE_PEPPER_SSM_PARAMETER")
+        if name:
+            value = self.aws.client("ssm").get_parameter(Name=name, WithDecryption=True)[
+                "Parameter"
+            ]["Value"]
+        else:
+            value = os.environ["DEVICE_PEPPER"]
+        pepper = value.encode()
         if len(pepper) < 32:
-            raise ValueError("DEVICE_PEPPER must be at least 32 UTF-8 bytes")
+            raise ValueError("The device pepper must be at least 32 UTF-8 bytes")
         return pepper
 
 
