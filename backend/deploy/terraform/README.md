@@ -7,10 +7,10 @@
 1. Google OAuth 클라이언트 ID를 준비하고 서울 리전의 SSM SecureString에 기기 pepper를 저장해요. pepper는 암호학적으로 안전한 난수로 만들고 UTF-8 기준 32바이트 이상으로 설정해요. 커스텀 도메인을 쓸 경우 같은 리전에서 해당 이름의 ACM 인증서를 발급·검증해요.
 2. Papercast에서 `bash backend/scripts/package.sh`로 `backend/dist/papercast-backend.zip`을 만들어요. Python 3.12용 잠금 파일의 런타임 패키지를 Linux arm64 manylinux 휠로 담아요. Graviton은 GB·초 단가가 낮아요. 두 Lambda가 같은 ZIP을 사용해요.
 3. [변수 예제](terraform.tfvars.example)를 참고해 vibe-infra의 Actions에서 값을 공급해요. plan과 apply 작업 시작 전에 동일한 Papercast 리비전에서 ZIP을 빌드하거나 동일한 빌드 산출물을 받아 `lambda_zip_path`에 둬요. 상대 경로는 이 스택 폴더를 기준으로 해요. SHA-256이 달라지면 Terraform이 함수 코드를 갱신해요.
-4. vibe-infra의 GitHub Actions에서 PR의 plan을 검토한 뒤 사용자가 병합하면 apply가 실행돼요. 기존 OIDC 배포 역할은 이 스택에 필요한 KMS 키·별칭, S3 버킷, API Gateway 액세스 로그 그룹·로그 전달 설정, 선택한 경우 API Gateway 커스텀 도메인 권한을 추가로 갖춰야 해요. plan·apply 역할에 SSM 파라미터 읽기 권한이 필요하며, 해당 SecureString을 고객 관리형 키로 암호화했다면 그 키의 복호화 권한도 필요해요.
+4. vibe-infra의 GitHub Actions에서 PR의 plan을 검토한 뒤 사용자가 병합하면 apply가 실행돼요. 기존 OIDC 배포 역할은 이 스택에 필요한 KMS 키·별칭, S3 버킷, API Gateway 액세스 로그 그룹·로그 전달 설정, 선택한 경우 API Gateway 커스텀 도메인 권한을 추가로 갖춰야 해요. Terraform은 SSM 값을 읽지 않으므로 plan·apply 역할에 SSM 읽기 권한은 필요 없어요.
 5. 커스텀 도메인을 설정했다면 `domain_target`으로 DNS 레코드를 연결해요. DynamoDB에 초대 항목(`PK=INVITE#<소문자 이메일>`, `SK=INVITE`)을 등록하고 로그인, 401·429, 서명된 S3 PUT과 Range GET, 기기 폐기를 확인해요. 첫 로그인에서 받은 사용자 ID를 대기 업로드 정리 목록에 추가해요.
 
-이 초안의 범위에는 DNS(Cloudflare 포함), ACM 인증서 발급, GitHub Actions 구성, SSM 파라미터와 초대 항목 생성이 빠져 있어요.
+이 초안의 범위에는 DNS(Cloudflare 포함), ACM 인증서 발급, GitHub Actions 구성, SSM 파라미터 생성과 초대 항목 생성이 빠져 있어요.
 
 ## 변수
 
@@ -18,10 +18,10 @@
 |---|---|
 | `lambda_zip_path` | plan·apply 러너에서 읽을 수 있는 ZIP 경로 |
 | `bucket_name` | 전역에서 유일한 비공개 파일 버킷 이름 |
-| `device_pepper_ssm_parameter_name` | 기존 SecureString 파라미터 이름 |
+| `device_pepper_ssm_parameter_name` | 기존 SecureString 파라미터 이름(`/`로 시작, 값은 읽지 않음) |
 | `google_client_ids` | 허용할 Google OAuth 클라이언트 ID 목록 |
 
-선택 변수는 `pending_upload_user_ids`, `cors_allowed_origins`, `domain_name`과 `certificate_arn`이에요. 사용자·CORS 출처 목록의 기본값은 빈 목록이에요. `domain_name`과 `certificate_arn`이 모두 있으면 `api_base_url`과 JWT의 `ISSUER`가 커스텀 HTTPS 주소를 사용해요. 기본 발급자는 API Gateway의 HTTPS 주소예요. 발급자가 바뀌면 기존 access token을 다시 발급받아야 해요. `variables.tf`에서 JWT audience, DynamoDB 삭제 보호, Lambda 메모리·시간 제한, 로그 보존 기간, 일반·인증 경로별 요청 한도를 조정할 수 있어요.
+선택 변수는 `device_pepper_kms_key_arn`, `pending_upload_user_ids`, `cors_allowed_origins`, `domain_name`과 `certificate_arn`이에요. 사용자·CORS 출처 목록의 기본값은 빈 목록이에요. `domain_name`과 `certificate_arn`이 모두 있으면 `api_base_url`과 JWT의 `ISSUER`가 커스텀 HTTPS 주소를 사용해요. 기본 발급자는 API Gateway의 HTTPS 주소예요. 발급자가 바뀌면 기존 access token을 다시 발급받아야 해요. `variables.tf`에서 JWT audience, DynamoDB 삭제 보호, Lambda 메모리·시간 제한, 로그 보존 기간, 일반·인증 경로별 요청 한도를 조정할 수 있어요.
 
 ## 대기 업로드 정리
 
@@ -31,6 +31,6 @@ S3 수명주기의 접두사 필터는 키 중간에 와일드카드를 쓸 수 
 
 ## 비밀과 권한
 
-Terraform이 SSM SecureString을 복호화해 API Lambda의 `DEVICE_PEPPER` 환경 변수로 전달해요. 민감 값으로 표시해 CLI 출력과 스택 출력에서는 숨기지만 **복호화된 값이 Terraform 상태와 저장된 plan 파일에 남아요**. 원격 상태와 plan 파일 접근을 제한해야 해요. Lambda가 시작할 때 SSM에서 직접 읽도록 바꾸면 Terraform에서 값을 읽는 단계를 없앨 수 있어요. 그 방식에는 애플리케이션 변경과 API Lambda의 SSM 읽기 권한이 필요해요.
+Terraform은 SSM 파라미터 **이름**만 API Lambda의 `DEVICE_PEPPER_SSM_PARAMETER`로 넘기고 값은 읽지 않아요. 그래서 pepper가 Terraform 상태·plan 파일에 남지 않아요. Lambda가 콜드 스타트 때 `ssm:GetParameter`(복호화)로 읽어 프로세스 안에 캐시해요. API 역할에는 그 파라미터 하나에 대한 `ssm:GetParameter`만 있고, 고객 관리형 KMS 키를 쓰면 `device_pepper_kms_key_arn`으로 `kms:Decrypt`를 줘요. 기본 `aws/ssm` 키는 추가 권한이 필요 없어요. pepper를 바꾸면 이미 실행 중인 Lambda는 옛 값을 캐시하므로 함수를 다시 배포(또는 설정 갱신)해요.
 
 실행 역할의 ARN 와일드카드는 배포 뒤 생성되는 Lambda 로그 스트림과 사용자별 S3 객체 경로에 사용해요. S3의 TLS 강제 정책은 버킷과 그 안의 모든 객체에 적용해요. API Lambda의 호출 권한은 해당 API의 `$default` 스테이지에, authorizer 호출 권한은 해당 authorizer ARN에 한정해요. 액세스 로그에는 요청 ID, 경로, 상태, 지연 시간, IP만 기록해요.

@@ -35,4 +35,6 @@ def test_lambda_config_declares_backend_environment_variables():
         re.findall(r"^\s*([A-Z_]+)\s*=", (TERRAFORM / "lambda.tf").read_text(), re.MULTILINE)
     )
     assert required
-    assert required <= declared
+    optional = {"DEVICE_PEPPER"}  # local/test fallback; deployments use DEVICE_PEPPER_SSM_PARAMETER
+    assert (required - optional) <= declared
+    assert "DEVICE_PEPPER" not in declared
