@@ -10,3 +10,4 @@ transcripts/
 *.ogg
 *.mp4
 *.pdf
+.cache/
