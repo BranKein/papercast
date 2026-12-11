@@ -59,8 +59,10 @@ papercast/
 기본 백엔드인 Qwen3로 로컬에서 음성을 만들려면 저장소 루트에서 일꾼을 설치해 주세요.
 
 ```sh
-uv tool install --reinstall --editable "./worker[tts]" --python 3.12
+uv tool install --reinstall --editable "./worker[tts,supertonic]" --python 3.12
 ```
+
+두 백엔드(Qwen3, Supertonic)를 모두 쓸 수 있게 extra 두 개를 같이 설치해요.
 
 Qwen3는 첫 오디오 실행 때 저장소에 포함된 확정 목소리(A=지윤, B=도현)를 데이터 폴더의 `voices/A.wav`와 `voices/B.wav`에 자동으로 복사해요. 새 데이터 폴더에서도 같은 목소리를 사용해요. 목소리를 바꾸려면 데이터 폴더의 해당 파일을 교체해 주세요.
 

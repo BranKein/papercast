@@ -243,7 +243,7 @@ def _supertonic():
         from supertonic import TTS
     except ImportError as exc:
         raise RuntimeError(
-            "install the supertonic extra: uv sync --extra supertonic"
+            "install the supertonic extra: uv tool install --reinstall --editable ./worker[tts,supertonic] --python 3.12"
         ) from exc
 
     model = None

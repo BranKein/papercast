@@ -240,7 +240,7 @@ def test_supertonic_reports_missing_extra(home, monkeypatch):
     (directory / "script.json").write_text(json.dumps(script), encoding="utf-8")
 
     with pytest.raises(
-        RuntimeError, match="install the supertonic extra: uv sync --extra supertonic"
+        RuntimeError, match="install the supertonic extra"
     ) as exc:
         audio._supertonic()
     assert isinstance(exc.value.__cause__, ImportError)
