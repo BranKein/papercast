@@ -11,3 +11,4 @@ transcripts/
 *.mp4
 *.pdf
 .cache/
+.transcribe.log
