@@ -1,0 +1,84 @@
+{
+  "@@locale": "ko",
+  "appTitle": "Papercast",
+  "signInDescription": "논문 팟캐스트를 휴대폰에서 들어요",
+  "signInWithGoogle": "Google로 로그인",
+  "signInLoading": "로그인 중이에요",
+  "sessionLoading": "세션을 확인하는 중이에요",
+  "signInSessionExpired": "세션이 만료됐어요",
+  "signInInvitationDenied": "초대된 계정으로만 로그인할 수 있어요",
+  "signInConnectionError": "연결을 확인해 주세요",
+  "signInError": "로그인하지 못했어요. 다시 시도해 주세요",
+  "episodesTitle": "듣기",
+  "playerTitle": "재생",
+  "playerBack": "듣기로",
+  "playerLoading": "오디오를 불러오는 중이에요",
+  "playerError": "오디오를 재생하지 못했어요",
+  "playerPlay": "재생 시작",
+  "playerPause": "일시 정지",
+  "playerSkipBack": "15초 되감기",
+  "playerSkipForward": "15초 빨리 감기",
+  "playerSkipSeconds": "15",
+  "playerPosition": "재생 위치",
+  "playerSpeed": "재생 속도",
+  "playerSpeedValue": "{speed}배속",
+  "@playerSpeedValue": {
+    "placeholders": {
+      "speed": { "type": "String" }
+    }
+  },
+  "playerSubtitles": "자막",
+  "playerSubtitlesUnavailable": "이 에피소드에는 자막이 없어요",
+  "episodesLoading": "에피소드를 불러오는 중이에요",
+  "episodesEmptyTitle": "아직 들을 에피소드가 없어요",
+  "episodesEmptyDescription": "Mac에서 만든 에피소드가 여기에 나타나요",
+  "episodesError": "에피소드를 불러오지 못했어요",
+  "episodesMoreError": "다음 에피소드를 불러오지 못했어요",
+  "episodesOffline": "인터넷 연결을 확인해 주세요",
+  "episodesContinue": "이어 듣기",
+  "episodesLoadMore": "더 보기",
+  "episodesRetry": "다시 시도",
+  "episodeImported": "가져옴",
+  "episodeOtherAuthors": "{first} 외 {count}명",
+  "@episodeOtherAuthors": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "durationMinutes": "{minutes}분",
+  "@durationMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "durationUnderMinute": "1분 미만",
+  "listeningNotStarted": "안 들음",
+  "listeningUnderMinute": "듣는 중 1분 미만",
+  "listeningMinutes": "듣는 중 {minutes}분",
+  "@listeningMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "listeningFinished": "다 들음",
+  "settingsTitle": "설정",
+  "settingsAccount": "계정",
+  "settingsProfileError": "계정 정보를 불러오지 못했어요",
+  "settingsServer": "서버 주소",
+  "settingsMockServer": "목 데이터",
+  "settingsServerUnset": "설정되지 않았어요",
+  "settingsSignOut": "로그아웃",
+  "settingsSignOutConfirm": "로그아웃할까요?",
+  "settingsSignOutLoading": "로그아웃 중이에요",
+  "settingsSignOutError": "로그아웃하지 못했어요. 다시 시도해 주세요",
+  "settingsCancel": "취소"
+}

@@ -26,7 +26,7 @@ poc/                    오디오 POC (POC팀 담당, 다른 팀은 건드리지
 worker/                 Mac 일꾼 — Python 3.12 + uv (큐·CLI·엔진 어댑터·fetch·리뷰·오디오 구현 중, 계약은 docs/architecture/cli.md)
 backend/                듣기 전용 v0 API — Python 3.12 Lambda + uv, 인프라는 vibe-infra(Terraform)
 desktop/                PC 앱 — Rust + GPUI (`desktop/scripts/bundle-app.sh`로 .app 설치, 개발 실행은 `Papercast-dev` 데이터 사용 — docs/ops/deploy.md)
-mobile/   (예정)        iPhone 앱 — Flutter (iOS만, ~/IdeaProjects/yometeku 구조)
+mobile/                 iPhone 앱 — Flutter (iOS만, 듣기 전용 v0 구현 중)
 ```
 
 ## 구성요소별 언어와 명령
