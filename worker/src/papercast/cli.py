@@ -686,6 +686,47 @@ class Retry:
         return _item_output(args, root, row)
 
 
+class Remake:
+    @staticmethod
+    def register(subparsers):
+        parser = subparsers.add_parser(
+            "remake", help="Redo a stage and all later stages", allow_abbrev=False
+        )
+        parser.add_argument("id")
+        parser.add_argument(
+            "--from", dest="from_stage", required=True, choices=queue.STAGES[1:]
+        )
+        for stage in ("review", "script"):
+            parser.add_argument(
+                f"--{stage}-engine", choices=("claude", "codex", "fake")
+            )
+            parser.add_argument(f"--{stage}-model")
+        return parser
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        overrides = {}
+        for stage in ("review", "script"):
+            engine = getattr(args, f"{stage}_engine")
+            model = getattr(args, f"{stage}_model")
+            if engine is None and model is None:
+                continue
+            if queue.STAGES.index(stage) < queue.STAGES.index(args.from_stage):
+                raise UsageError(
+                    f"--{stage}-engine and --{stage}-model require remaking {stage}"
+                )
+            if model is not None and not config._valid_model(model):
+                raise UsageError(f"Invalid --{stage}-model")
+            overrides[stage] = {"engine": engine, "model": model}
+        root = paths.home(args.home)
+        with closing(db.connect(paths.db_path(root))) as connection:
+            try:
+                row = queue.remake(connection, args.id, args.from_stage, overrides)
+            except ValueError as error:
+                raise UsageError(str(error)) from error
+        return _item_output(args, root, row)
+
+
 class Remove:
     @staticmethod
     def register(subparsers):
@@ -1316,6 +1357,7 @@ COMMANDS = [
     Metadata,
     TtsSample,
     Retry,
+    Remake,
     Remove,
     Timings,
     Sync,

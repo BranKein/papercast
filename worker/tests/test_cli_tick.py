@@ -456,3 +456,20 @@ def test_cli_process_runs_an_empty_tick(home):
     assert result.returncode == 0
     emitted = [json.loads(line) for line in result.stdout.splitlines()]
     assert [event["event"] for event in emitted] == ["started", "finished"]
+
+
+def test_tick_picks_ready_episode_after_remake(home, fake, invoke):
+    item_id = add_paper(home)
+    with closing(db.connect(paths.db_path(home))) as connection:
+        for stage in queue.STAGES:
+            queue.set_stage_result(connection, item_id, stage, state="done")
+
+    assert invoke("tick")["items"] == []
+    assert (
+        invoke("remake", item_id, "--from", "review")["item"]["status"] == "in_progress"
+    )
+    assert invoke("tick")["items"] == [
+        {"item": item_id, "stages_done": ["review"], "status": "ready"}
+    ]
+    assert stage_state(home, item_id, "script") == "pending"
+    assert stage_state(home, item_id, "audio") == "pending"

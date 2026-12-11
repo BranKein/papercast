@@ -11,22 +11,26 @@ use papercast_service::{
 };
 
 use crate::{
+    select::{Select, SelectChanged, SelectOption},
     state::{AppState, DataSource},
     text_area::TextArea,
     theme::{Colors, FONT_MONO, FS_LG, FS_SM, R_LG, SP_2, SP_3, Theme},
     widgets::{ButtonKind, button},
 };
 
-const STAGES: [(&str, &str); 4] = [
-    ("review", "리뷰"),
-    ("script_writer", "대본 쓰기"),
-    ("script_expander", "대본 늘리기"),
-    ("script_editor", "대본 다듬기"),
+const STAGES: [&str; 4] = [
+    "review",
+    "script_writer",
+    "script_expander",
+    "script_editor",
 ];
+const CARD_TITLES: [&str; 2] = ["리뷰", "대본"];
+const SCRIPT_CARD: usize = 1;
 const ENGINES: [(&str, &str, &str); 2] = [
     ("claude", "Claude", "claude"),
     ("codex", "Codex", "codex login"),
 ];
+pub(super) const CUSTOM_MODEL: &str = "\0custom";
 const MODEL_FIELDS: [&str; 2] = ["model", "fallback_model"];
 const DEFAULT_LIMIT: i64 = 15;
 const MAX_LIMIT: i64 = 50;
@@ -39,7 +43,20 @@ struct StageEngines {
 
 impl StageEngines {
     fn allows(self, fallback: bool, candidate: &str) -> bool {
-        candidate.is_empty() || candidate != if fallback { self.engine } else { self.fallback }
+        !fallback || candidate.is_empty() || candidate != self.engine
+    }
+}
+
+fn choose_engine(current: StageEngines, candidate: &'static str) -> StageEngines {
+    let fallback = if current.fallback == candidate && !candidate.is_empty() {
+        let [(first, _, _), (second, _, _)] = ENGINES;
+        if candidate == first { second } else { first }
+    } else {
+        current.fallback
+    };
+    StageEngines {
+        engine: candidate,
+        fallback,
     }
 }
 
@@ -81,7 +98,7 @@ impl EngineSettings {
             choices.iter().copied().find(|choice| *choice == value)
         };
 
-        for ((stage, _), setting) in STAGES.into_iter().zip(&mut settings.stages) {
+        for (stage, setting) in STAGES.into_iter().zip(&mut settings.stages) {
             setting.engine = read_engine(&format!("engines.{stage}.engine"), &["claude", "codex"])
                 .unwrap_or(setting.engine);
             setting.fallback = read_engine(
@@ -90,7 +107,7 @@ impl EngineSettings {
             )
             .unwrap_or(setting.fallback);
         }
-        for ((stage, _), models) in STAGES.into_iter().zip(&mut settings.models) {
+        for (stage, models) in STAGES.into_iter().zip(&mut settings.models) {
             for (field, model) in MODEL_FIELDS.into_iter().zip(models) {
                 *model = values
                     .get(&format!("engines.{stage}.{field}"))
@@ -110,6 +127,32 @@ impl EngineSettings {
     }
 }
 
+fn config_stages(index: usize) -> &'static [&'static str] {
+    match index {
+        0 => &STAGES[..SCRIPT_CARD],
+        SCRIPT_CARD => &STAGES[SCRIPT_CARD..],
+        _ => unreachable!("invalid engine card index"),
+    }
+}
+
+fn stage_changes(index: usize, fields: &[(&str, &str)]) -> Vec<(String, String)> {
+    config_stages(index)
+        .iter()
+        .flat_map(|stage| {
+            fields.iter().map(move |(field, value)| {
+                (format!("engines.{stage}.{field}"), (*value).to_owned())
+            })
+        })
+        .collect()
+}
+
+fn script_parts_differ(settings: &EngineSettings) -> bool {
+    (SCRIPT_CARD + 1..STAGES.len()).any(|index| {
+        settings.stages[index] != settings.stages[SCRIPT_CARD]
+            || settings.models[index] != settings.models[SCRIPT_CARD]
+    })
+}
+
 fn default_model_label(engine: &str, info: Option<&EngineInfo>) -> String {
     if engine.is_empty() {
         return "폴백 없음".into();
@@ -125,6 +168,34 @@ fn default_model_label(engine: &str, info: Option<&EngineInfo>) -> String {
         (Some("catalog"), Some(model)) => format!("CLI 기본 (추정: {model})"),
         _ => "CLI 기본 (아직 몰라요 — 한 번 돌리면 알려 드려요)".into(),
     }
+}
+
+pub(super) fn model_options(
+    engine: &str,
+    info: Option<&EngineInfo>,
+    saved: &str,
+) -> Vec<SelectOption> {
+    let mut options = vec![SelectOption {
+        value: String::new(),
+        label: default_model_label(engine, info),
+    }];
+    if let Some(info) = info {
+        options.extend(info.models.iter().map(|model| SelectOption {
+            value: model.clone(),
+            label: model.clone(),
+        }));
+    }
+    if !saved.is_empty() && !options.iter().any(|option| option.value == saved) {
+        options.push(SelectOption {
+            value: saved.to_owned(),
+            label: format!("{saved} (목록에 없음)"),
+        });
+    }
+    options.push(SelectOption {
+        value: CUSTOM_MODEL.to_owned(),
+        label: "직접 입력…".to_owned(),
+    });
+    options
 }
 
 fn unknown_model(model: &str, info: Option<&EngineInfo>) -> bool {
@@ -176,7 +247,9 @@ fn connection_status<'a>(
 pub(super) struct EnginesView {
     state: Entity<AppState>,
     settings: EngineSettings,
-    model_inputs: [[Entity<TextArea>; 2]; STAGES.len()],
+    model_inputs: [[Entity<TextArea>; 2]; CARD_TITLES.len()],
+    model_selects: [[Entity<Select>; 2]; CARD_TITLES.len()],
+    custom_models: [[bool; 2]; CARD_TITLES.len()],
     engine_info: BTreeMap<String, EngineInfo>,
     open: bool,
     needs_load: bool,
@@ -205,14 +278,28 @@ impl EnginesView {
         });
         let model_inputs =
             std::array::from_fn(|_| std::array::from_fn(|_| cx.new(|cx| TextArea::new("", cx))));
-        let model_observers = model_inputs
+        let mut model_observers: Vec<_> = model_inputs
             .iter()
             .flatten()
             .map(|input| cx.observe(input, |_, _, cx| cx.notify()))
             .collect();
+        let model_selects = std::array::from_fn(|index| {
+            std::array::from_fn(|field| {
+                let select = cx.new(|cx| Select::new(Vec::new(), "", cx));
+                model_observers.push(cx.subscribe(
+                    &select,
+                    move |this, _, event: &SelectChanged, cx| {
+                        this.choose_model(index, field, &event.0, cx);
+                    },
+                ));
+                select
+            })
+        });
         Self {
             state,
             model_inputs,
+            model_selects,
+            custom_models: Default::default(),
             engine_info: BTreeMap::new(),
             settings: EngineSettings::default(),
             open: false,
@@ -356,8 +443,7 @@ impl EnginesView {
 
     fn save(
         &mut self,
-        key: String,
-        value: String,
+        changes: Vec<(String, String)>,
         apply: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -366,12 +452,15 @@ impl EnginesView {
         }
         self.busy = true;
         self.error = None;
+        let multiple_changes = changes.len() > 1;
         let view = cx.weak_entity();
         self.state.update(cx, |state, cx| {
             state.with_cli(
                 cx,
                 move |cli| {
-                    cli.config_set(&key, &value)?;
+                    for (key, value) in changes {
+                        cli.config_set(&key, &value)?;
+                    }
                     // Changing the writer can also change inherited script stage settings.
                     Ok(EngineSettings::load(cli))
                 },
@@ -395,6 +484,11 @@ impl EnginesView {
                                     ));
                                 }
                                 Err(error) => {
+                                    if multiple_changes {
+                                        this.loaded = false;
+                                        this.needs_load = true;
+                                        this.load_if_needed(cx);
+                                    }
                                     this.error = Some(format!("저장하지 못했어요. {error}"))
                                 }
                             }
@@ -416,14 +510,23 @@ impl EnginesView {
         ui: &Colors,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let (stage, title) = STAGES[index];
+        let title = CARD_TITLES[index];
         let setting = self.settings.stages[index];
         div()
-            .id(stage)
+            .id(STAGES[index])
             .flex()
             .flex_col()
             .gap(SP_2)
             .child(div().font_weight(FontWeight::MEDIUM).child(title))
+            .when(index == SCRIPT_CARD, |el| {
+                el.child(detail(ui, "쓰기·늘리기·다듬기에 같은 엔진과 모델을 써요"))
+                    .when(script_parts_differ(&self.settings), |el| {
+                        el.child(detail(
+                            ui,
+                            "늘리기·다듬기에 따로 저장된 값이 있어요. 여기서 고르면 셋 모두 같은 값으로 바뀌어요.",
+                        ))
+                    })
+            })
             .children([("엔진", "engine", false), ("폴백", "fallback", true)].map(
                 |(label, field, fallback)| {
                     let engine = if fallback {
@@ -466,22 +569,25 @@ impl EnginesView {
                                     !blocked && !selected,
                                     |el| {
                                         el.on_click(cx.listener(move |this, _, _, cx| {
-                                            if !this.settings.stages[index]
-                                                .allows(fallback, candidate)
-                                            {
+                                            let current = this.settings.stages[index];
+                                            if !current.allows(fallback, candidate) {
                                                 return;
                                             }
+                                            let next = if fallback {
+                                                StageEngines {
+                                                    fallback: candidate,
+                                                    ..current
+                                                }
+                                            } else {
+                                                choose_engine(current, candidate)
+                                            };
+                                            let mut fields = vec![(field, candidate)];
+                                            if !fallback && next.fallback != current.fallback {
+                                                fields.push(("fallback", next.fallback));
+                                            }
                                             this.save(
-                                                format!("engines.{stage}.{field}"),
-                                                candidate.to_owned(),
-                                                move |this, _| {
-                                                    let setting = &mut this.settings.stages[index];
-                                                    if fallback {
-                                                        setting.fallback = candidate;
-                                                    } else {
-                                                        setting.engine = candidate;
-                                                    }
-                                                },
+                                                stage_changes(index, &fields),
+                                                move |this, _| this.settings.stages[index] = next,
                                                 cx,
                                             );
                                         }))
@@ -512,89 +618,102 @@ impl EnginesView {
         if engine.is_empty() {
             return detail(ui, default_model_label(engine, info)).id("no-fallback-model");
         }
-        let (_, title) = STAGES[index];
+        let title = CARD_TITLES[index];
         let field = usize::from(fallback);
         let key = MODEL_FIELDS[field];
         let label = if fallback { "폴백 모델" } else { "모델" };
         let input = &self.model_inputs[index][field];
         let saved = &self.settings.models[index][field];
+        let custom = self.custom_models[index][field];
+        let select = &self.model_selects[index][field];
+        select.update(cx, |select, cx| {
+            select.set_options(model_options(engine, info, saved), cx);
+            select.set_selected(if custom { CUSTOM_MODEL } else { saved }, cx);
+            if select.set_disabled(disabled) {
+                cx.notify();
+            }
+        });
+
         let raw = input.read(cx).text();
         let draft = raw.trim();
         let multiline = raw.contains(['\r', '\n']);
-        let current = if saved.is_empty() {
-            default_model_label(engine, info)
-        } else {
-            saved.clone()
-        };
-        let warning = if multiline {
+        let warning = if custom && multiline {
             Some("한 줄로 적어 주세요.")
-        } else if unknown_model(draft, info) {
+        } else if unknown_model(if custom { draft } else { saved }, info) {
             Some("목록에 없는 이름이에요. 그래도 저장은 돼요. 틀리면 실행할 때 실패해요.")
         } else {
             None
         };
+        let blocked = disabled || multiline || draft == saved;
 
         div()
             .id(key)
+            .role(Role::Group)
+            .aria_label(format!("{title} {label}"))
             .flex()
             .flex_col()
             .gap(SP_2)
-            .child(detail(ui, format!("{label} · {current}")))
-            .child(
-                div()
-                    .id("input")
-                    .role(Role::Group)
-                    .aria_label(format!("{title} {label}"))
-                    .w_full()
-                    .h(px(44.0))
-                    .child(input.clone()),
-            )
+            .child(detail(ui, label))
+            .child(select.clone())
+            .when(custom, |el| {
+                el.child(
+                    div()
+                        .id("input")
+                        .role(Role::Group)
+                        .aria_label(format!("{title} {label} 직접 입력"))
+                        .w_full()
+                        .h(px(44.0))
+                        .child(input.clone()),
+                )
+            })
             .children(warning.map(|message| detail(ui, message).text_color(ui.wait)))
-            .children(
-                info.filter(|info| !info.models.is_empty())
-                    .map(|info| detail(ui, format!("고를 수 있어요: {}", info.models.join(", ")))),
-            )
-            .child(div().flex().flex_wrap().gap(SP_2).children(
-                [("저장", false), ("CLI 기본으로", true)].map(|(action, reset)| {
-                    let blocked = disabled
-                        || if reset {
-                            saved.is_empty() && raw.is_empty()
-                        } else {
-                            multiline || draft == saved
-                        };
-                    button(action, action, ButtonKind::Secondary, blocked, ui)
-                        .aria_label(format!("{title} {label} {action}"))
-                        .when(!blocked, |el| {
-                            el.on_click(cx.listener(move |this, _, _, cx| {
-                                this.save_model(index, field, reset, cx);
-                            }))
-                        })
-                }),
-            ))
+            .when(custom, |el| {
+                el.child(
+                    div().flex().child(
+                        button("save", "저장", ButtonKind::Secondary, blocked, ui)
+                            .aria_label(format!("{title} {label} 저장"))
+                            .when(!blocked, |el| {
+                                el.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.save_model(index, field, cx);
+                                }))
+                            }),
+                    ),
+                )
+            })
     }
 
-    fn save_model(&mut self, index: usize, field: usize, reset: bool, cx: &mut Context<Self>) {
-        let input = &self.model_inputs[index][field];
-        let raw = input.read(cx).text();
-        if !reset && raw.contains(['\r', '\n']) {
+    fn choose_model(&mut self, index: usize, field: usize, value: &str, cx: &mut Context<Self>) {
+        if self.busy || !self.loaded || self.disabled_reason(cx).is_some() {
+            cx.notify();
             return;
         }
-        let value = if reset {
-            String::new()
+        let custom = value == CUSTOM_MODEL;
+        self.custom_models[index][field] = custom;
+        if custom {
+            let saved = &self.settings.models[index][field];
+            self.model_inputs[index][field].update(cx, |input, cx| input.set_text(saved, cx));
         } else {
-            raw.trim().to_owned()
-        };
-        let submitted = raw.to_owned();
-        let (stage, _) = STAGES[index];
+            self.persist_model(index, field, value.to_owned(), cx);
+        }
+        cx.notify();
+    }
+
+    fn save_model(&mut self, index: usize, field: usize, cx: &mut Context<Self>) {
+        let raw = self.model_inputs[index][field].read(cx).text();
+        if !raw.contains(['\r', '\n']) {
+            self.persist_model(index, field, raw.trim().to_owned(), cx);
+        }
+    }
+
+    fn persist_model(&mut self, index: usize, field: usize, value: String, cx: &mut Context<Self>) {
+        if self.settings.models[index][field] == value {
+            return;
+        }
         let key = MODEL_FIELDS[field];
         self.save(
-            format!("engines.{stage}.{key}"),
-            value.clone(),
-            move |this, cx| {
-                let input = &this.model_inputs[index][field];
-                if input.read(cx).text() == submitted {
-                    input.update(cx, |input, cx| input.set_text(&value, cx));
-                }
+            stage_changes(index, &[(key, &value)]),
+            move |this, _| {
+                this.custom_models[index][field] = false;
                 this.settings.models[index][field] = value;
             },
             cx,
@@ -631,8 +750,7 @@ impl EnginesView {
                         .when(!blocked, |el| {
                             el.on_click(cx.listener(move |this, _, _, cx| {
                                 this.save(
-                                    limit_key(engine),
-                                    next.to_string(),
+                                    vec![(limit_key(engine), next.to_string())],
                                     move |this, _| this.settings.limits[index] = next,
                                     cx,
                                 );
@@ -840,8 +958,8 @@ impl Render for EnginesView {
             .child(
                 card(ui)
                     .child(heading("단계별 엔진"))
-                    .child(detail(ui, "모델 설정을 비워 두면 CLI 기본 모델을 사용해요."))
-                    .children((0..STAGES.len()).map(|index| self.stage_choices(index, disabled, ui, cx))),
+                    .child(detail(ui, "CLI 기본을 고르면 해당 CLI의 기본 모델을 사용해요."))
+                    .children((0..CARD_TITLES.len()).map(|index| self.stage_choices(index, disabled, ui, cx))),
             )
             .child(
                 card(ui)
@@ -860,6 +978,28 @@ mod tests {
     use super::*;
     use crate::sample::sample_cli;
     use papercast_service::cli::{FakeCli, Stage};
+
+    #[test]
+    fn maps_cards_to_config_stages() {
+        assert_eq!(config_stages(0), ["review"]);
+        assert_eq!(
+            config_stages(SCRIPT_CARD),
+            ["script_writer", "script_expander", "script_editor"]
+        );
+    }
+
+    #[test]
+    fn detects_separate_script_part_settings() {
+        let mut settings = EngineSettings::default();
+        assert!(!script_parts_differ(&settings));
+
+        settings.stages[2].fallback = "";
+        assert!(script_parts_differ(&settings));
+        settings.stages[2] = settings.stages[SCRIPT_CARD];
+
+        settings.models[3][0] = "custom-model".to_owned();
+        assert!(script_parts_differ(&settings));
+    }
 
     #[test]
     fn connection_cards_prefer_usage_and_fall_back_to_status() {
@@ -950,6 +1090,49 @@ mod tests {
     }
 
     #[test]
+    fn model_options_put_default_first_and_custom_last() {
+        let mut info = EngineInfo {
+            installed: true,
+            default_model: Some("sonnet".into()),
+            default_source: None,
+            models: vec!["sonnet".into(), "opus".into()],
+            model_prefixes: Vec::new(),
+        };
+        for (source, expected) in [
+            (Some("observed"), "CLI 기본 (sonnet)"),
+            (Some("catalog"), "CLI 기본 (추정: sonnet)"),
+            (None, "CLI 기본 (아직 몰라요 — 한 번 돌리면 알려 드려요)"),
+        ] {
+            info.default_source = source.map(str::to_owned);
+            let options = model_options("claude", Some(&info), "pinned");
+            assert_eq!(
+                options
+                    .iter()
+                    .map(|option| option.value.as_str())
+                    .collect::<Vec<_>>(),
+                ["", "sonnet", "opus", "pinned", CUSTOM_MODEL]
+            );
+            assert_eq!(
+                options
+                    .iter()
+                    .map(|option| option.label.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    expected,
+                    "sonnet",
+                    "opus",
+                    "pinned (목록에 없음)",
+                    "직접 입력…"
+                ]
+            );
+        }
+        assert_eq!(model_options("claude", Some(&info), "sonnet").len(), 4);
+        let options = model_options("claude", None, "");
+        assert_eq!(options.len(), 2);
+        assert_eq!(options[0].label, "CLI 기본 (모름)");
+    }
+
+    #[test]
     fn warns_only_for_nonempty_names_outside_the_catalog_and_prefixes() {
         let info = EngineInfo {
             installed: true,
@@ -966,12 +1149,38 @@ mod tests {
     }
 
     #[test]
-    fn cannot_choose_the_same_engine_for_both_roles() {
+    fn only_fallback_choices_exclude_the_primary_engine() {
         let setting = EngineSettings::default().stages[0];
-        assert!(!setting.allows(false, "codex"));
+        assert!(setting.allows(false, "claude"));
+        assert!(setting.allows(false, "codex"));
         assert!(!setting.allows(true, "claude"));
         assert!(setting.allows(true, "codex"));
         assert!(setting.allows(true, ""));
+    }
+
+    #[test]
+    fn choosing_a_primary_engine_swaps_a_matching_fallback() {
+        let script = EngineSettings::default().stages[1];
+        let review = EngineSettings::default().stages[0];
+        assert_eq!(choose_engine(script, "claude"), review);
+        assert_eq!(choose_engine(review, "codex"), script);
+    }
+
+    #[test]
+    fn choosing_a_primary_engine_keeps_other_fallbacks() {
+        let script = EngineSettings::default().stages[1];
+        assert_eq!(choose_engine(script, "codex"), script);
+        let without_fallback = StageEngines {
+            fallback: "",
+            ..script
+        };
+        assert_eq!(
+            choose_engine(without_fallback, "claude"),
+            StageEngines {
+                engine: "claude",
+                fallback: ""
+            }
+        );
     }
 
     #[test]

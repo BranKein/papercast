@@ -17,7 +17,7 @@
 
 ## 2. 설정 모양
 
-사용자 설정(`USER#<id>` / `SETTINGS`)의 `engines`. 데스크톱 앱 설정 > 엔진에서 고쳐요.
+사용자 설정(`USER#<id>` / `SETTINGS`)의 `engines`. 데스크톱 앱 설정 > 엔진에서는 리뷰와 대본을 각각 고쳐요. 대본 카드는 `script_writer` 설정을 표시하고, 변경한 값을 `script_writer`, `script_expander`, `script_editor`에 함께 저장해요. 세 단계의 기존 설정이 서로 다르면 대본 카드에 안내해요.
 
 ```json
 "engines": {
@@ -37,13 +37,14 @@
 - `engine_limits`는 **남은 양 기준**이에요(2026-12-06 사용자 결정): "남은 주간 사용량이 20% 아래로 떨어지면 이 엔진으로 논문을 돌리지 않음". Claude·Codex 따로 정해요. 값은 제안.
 
 - `model`은 각 CLI가 받는 이름 그대로(`claude --model`, `codex -m`). `null`이면 CLI 기본 모델. 폴백 엔진에 줄 모델은 `fallback_model`(일꾼 설정 `engines.<단계>.fallback_model`, 비면 그 CLI 기본)이에요.
-- **"CLI 기본"이 무슨 모델인지는 설정 파일로 알 수 없어요.** 일꾼은 Claude를 `--setting-sources ""`, Codex를 `--ignore-user-config`로 불러서 `~/.claude/settings.json`·`~/.codex/config.toml`의 모델이 적용되지 않아요(실제로 config.toml에 적힌 모델과 달랐음). 그래서 실행 때마다 **응답에서 읽은 실제 모델**(Claude는 `--output-format json`의 `modelUsage`, Codex는 stderr 머리말의 `model:` 줄)을 `observed_models.json`에 기록하고, 설정 화면은 "CLI 기본 (claude-sonnet-5-5)"처럼 그 값을 보여 줘요. 아직 한 번도 안 돌렸으면 Codex는 `codex debug models` 목록의 첫 모델을 "추정"으로, Claude는 "아직 모름"으로 보여 줘요.
+- **"CLI 기본"이 무슨 모델인지는 설정 파일로 알 수 없어요.** 일꾼은 Claude를 `--setting-sources ""`, Codex를 `--ignore-user-config`로 불러서 `~/.claude/settings.json`·`~/.codex/config.toml`의 모델이 적용되지 않아요(실제로 config.toml에 적힌 모델과 달랐음). 그래서 실행 때마다 **응답에서 읽은 실제 모델**(Claude는 `--output-format json`의 `modelUsage`, Codex는 stderr 머리말의 `model:` 줄)을 `observed_models.json`에 기록하고, 설정 화면은 "CLI 기본 (claude-sonnet-5-5)"처럼 그 값을 보여 줘요. 아직 한 번도 안 돌렸으면 Codex는 `codex debug models` 목록의 첫 모델을 "추정"으로, Claude는 "아직 모름"으로 보여 줘요. 설정 화면의 모델·폴백 모델 드롭다운에서 CLI 기본이나 모델 이름을 고르면 바로 저장해요. 목록에 없는 저장값은 그대로 표시하고, 직접 입력을 고르면 고정 모델 이름을 적어 저장할 수 있어요.
 - **모델 이름 검사**: 설정에 넣을 때 모양(영문·숫자·`.`·`_`·`:`·`/`·`[]`·`-`, 맨 앞은 영문·숫자, 100자 이하)을 검사해 CLI 인자 주입을 막아요. 목록에 없는 이름은 화면이 "목록에 없는 이름이에요"라고 알려 줘요(Claude는 `opus`·`sonnet`·`haiku` 또는 `claude-` 로 시작, Codex는 `codex debug models` 목록). 새 모델이 목록보다 먼저 나올 수 있어서 막지는 않아요.
-- 앱은 **묶음 버튼**도 줘요: "모두 Claude", "모두 Codex", "리뷰 Claude · 대본 Codex(추천)". 누르면 위 값이 채워지고 단계별로 다시 바꿀 수 있어요.
+- 앱은 **묶음 버튼**도 줘요: "모두 Claude", "모두 Codex", "리뷰 Claude · 대본 Codex(추천)". 누르면 위 값이 채워지고 리뷰와 대본을 각각 다시 바꿀 수 있어요.
 - 작업이 claim될 때 그 시점 설정이 Job에 고정돼요(프롬프트 버전과 같은 방식). 에피소드의 `made_with.models`에 **실제로 쓴** 엔진·모델과 폴백 여부를 남겨요.
   - 일꾼은 단계 기록(`stages.review`, `stages.script`)에 `model`(요청한 모델, 비면 생략), `model_used`(응답에서 읽은 실제 모델, 모르면 생략), `fallback_used`, 부품별 `models`(`review`, `script_writer`, `script_expander`, `script_editor` — 각각 `engine`·`model`·`model_used`·`fallback_used`)를 남겨요. 클라우드 `made_with.models`는 이 `models`를 그대로 올리면 돼요(업로드는 아직 안 함). 응답에 모델명이 있으면 **요청값이 아니라 응답값**을 `model_used`로 써요.
   - 이 기록은 데스크톱 에피소드 상세와 `papercast-cli show/status`(JSON의 `stages`)에서 보여요. 대본 품질을 모델에 연결해서 볼 때 이걸 써요.
   - `rank` 단계는 아직 일꾼에 없어요(클라우드 쪽 계획). 생기면 같은 `models` 모양으로 기록해요.
+- **에피소드 다시 만들기(제자리)**: 데스크톱 라이브러리 상세의 "다시 만들기"는 `papercast-cli remake <id> --from review|script|audio`를 불러요([cli.md](cli.md#remake)). 고른 단계부터 `pending`으로 돌리고, 이번 한 번만 쓸 엔진·모델을 `stages.<단계>.override`에 남겨요(설정 파일은 안 바뀜). 대본 override는 작가·늘리기·다듬기 세 부품에 모두 적용되고, 엔진을 바꾸면 모델은 비워 새 엔진의 CLI 기본을 써요. 새 엔진이 폴백과 같으면 폴백은 반대 엔진으로 바뀌어요. 화면에서 모델은 엔진을 고른 뒤에만 고를 수 있어요(엔진을 안 고르면 현재 설정 그대로). "늘리기·다듬기만 다시"는 일꾼이 부분 파이프라인을 지원하지 않아서 없어요. 새 프롬프트 버전으로 새 항목을 만드는 "다른 버전으로 다시 만들기"(D12, pc-b5m)와는 별개예요.
 
 ## 3. 같은 프롬프트를 두 엔진에
 
@@ -60,6 +61,8 @@
 - 사용률을 못 읽으면(오류) 막지 않고 진행하되 "사용량 모름"으로 표시해요.
 
 ## 5. 폴백 규칙
+
+데스크톱 설정에서 주 엔진은 Claude와 Codex 중에서 골라요. 새 주 엔진이 기존 폴백과 같으면 폴백을 다른 엔진으로 자동 전환해요. 폴백에서는 주 엔진과 다른 엔진이나 ‘없음’을 고를 수 있고, 이미 ‘없음’이면 주 엔진을 바꿔도 그대로 유지해요.
 
 단계 하나를 돌릴 때 엔진 고르는 순서:
 

@@ -404,7 +404,7 @@ def _set_target(connection: Connection, row: Row, target: str) -> Row:
     stages = _stages(row)
     for stage in STAGES[STAGES.index(row["target"]) + 1 : STAGES.index(target) + 1]:
         if stages[stage]["state"] in RETRY_STATES:
-            stages[stage] = {"state": "pending", "attempts": 0}
+            stages[stage] = _retry_record(stages[stage])
     connection.execute(
         "UPDATE items SET target = ?, stages = ?, updated_at = ? WHERE id = ?",
         (target, json.dumps(stages), _now(), row["id"]),
@@ -605,10 +605,15 @@ def set_stage_result(
     model_used: str | None = None,
     fallback_used: bool | None = None,
     models: dict | None = None,
-) -> None:
+    require_prerequisites: bool = False,
+) -> bool:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         stages = _stages(get_row(connection, item_id))
+        if require_prerequisites and any(
+            stages[name]["state"] != "done" for name in STAGES[: STAGES.index(stage)]
+        ):
+            return False
         previous = stages[stage]
         result = {"state": state}
         if state == "failed":
@@ -623,6 +628,7 @@ def set_stage_result(
             ("model_used", model_used or None),
             ("fallback_used", fallback_used),
             ("models", models),
+            ("override", previous.get("override")),
         ):
             if value is not None:
                 result[key] = value
@@ -631,6 +637,8 @@ def set_stage_result(
             "UPDATE items SET stages = ?, updated_at = ? WHERE id = ?",
             (json.dumps(stages), _now(), item_id),
         )
+
+    return True
 
 
 def reset_running(connection: Connection) -> int:
@@ -643,8 +651,9 @@ def reset_running(connection: Connection) -> int:
             for name, previous in stages.items():
                 if previous["state"] == "running":
                     stages[name] = {"state": "pending"}
-                    if "attempts" in previous:
-                        stages[name]["attempts"] = previous["attempts"]
+                    for key in ("attempts", "override"):
+                        if key in previous:
+                            stages[name][key] = previous[key]
                     count += 1
                     changed = True
             if changed:
@@ -655,20 +664,58 @@ def reset_running(connection: Connection) -> int:
     return count
 
 
+def _retry_record(previous: dict) -> dict:
+    record = {"state": "pending", "attempts": 0}
+    if "override" in previous:
+        record["override"] = previous["override"]
+    return record
+
+
 def retry(connection: Connection, item_id: str, stage: str | None) -> Row:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         row = get_row(connection, item_id)
         stages = _stages(row)
         for name in (stage,) if stage is not None else STAGES:
-            if stages[name]["state"] in RETRY_STATES:
-                stages[name] = {"state": "pending", "attempts": 0}
+            previous = stages[name]
+            if previous["state"] in RETRY_STATES:
+                stages[name] = _retry_record(previous)
                 connection.execute(
                     "UPDATE items SET stages = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(stages), _now(), item_id),
                 )
                 return get_row(connection, item_id)
         return row
+
+
+def remake(
+    connection: Connection,
+    item_id: str,
+    from_stage: str,
+    overrides: dict[str, dict[str, str | None]],
+) -> Row:
+    if from_stage not in STAGES[1:]:
+        raise ValueError("Remake must start at review, script, or audio")
+    start = STAGES.index(from_stage)
+    affected = STAGES[start:]
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = get_row(connection, item_id)
+        stages = _stages(row)
+        if any(record["state"] == "running" for record in stages.values()):
+            raise lock.Busy("Another worker is running")
+        if any(stages[name].get("imported") is True for name in affected):
+            raise ValueError("imported stage cannot be remade")
+        for name in affected:
+            stages[name] = {"state": "pending", "attempts": 0}
+            if name in overrides:
+                stages[name]["override"] = overrides[name]
+        target = STAGES[max(start, STAGES.index(row["target"]))]
+        connection.execute(
+            "UPDATE items SET target = ?, stages = ?, updated_at = ? WHERE id = ?",
+            (target, json.dumps(stages), _now(), item_id),
+        )
+        return get_row(connection, item_id)
 
 
 def remove(
