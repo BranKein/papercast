@@ -34,7 +34,7 @@ from papercast import (
     sync,
 )
 from papercast.engines import base as engine_base
-from papercast.engines import usage
+from papercast.engines import catalog, observed, usage
 from papercast.stages import audio
 
 _METADATA_DELAY_S = 3
@@ -89,6 +89,46 @@ class UsageError(Exception):
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         raise UsageError(message)
+
+
+class Engines:
+    @staticmethod
+    def register(subparsers):
+        return subparsers.add_parser(
+            "engines", help="List engines and models", allow_abbrev=False
+        )
+
+    @staticmethod
+    def run(args: argparse.Namespace) -> int:
+        defaults = observed.read(paths.home(args.home))
+        path = engine_base.scrubbed_env().get("PATH")
+        engines = {}
+        summary = []
+        for engine, models, prefixes in (
+            ("claude", ["opus", "sonnet", "haiku"], ["claude-"]),
+            ("codex", catalog.codex_models(), []),
+        ):
+            model = defaults.get(engine)
+            source = None
+            label = "기본 모델 아직 모름"
+            if model:
+                source = "observed"
+                label = f"기본 {model} (관찰)"
+            elif engine == "codex" and models:
+                model = models[0]
+                source = "catalog"
+                label = f"기본 {model} (목록 기준 추정)"
+            engines[engine] = {
+                "installed": shutil.which(engine, path=path) is not None,
+                "default_model": model or None,
+                "default_source": source,
+                "models": models,
+                "model_prefixes": prefixes,
+            }
+            summary.append(f"{engine}: {label}")
+        return ok(
+            {"engines": engines}, json_output=args.json, summary="\n".join(summary)
+        )
 
 
 class Status:
@@ -1263,6 +1303,7 @@ class Service:
 
 
 COMMANDS = [
+    Engines,
     Status,
     Add,
     Import,

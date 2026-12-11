@@ -54,3 +54,7 @@ def logs_dir(root: Path) -> Path:
 
 def config_path(root: Path) -> Path:
     return root / "config.toml"
+
+
+def observed_models_path(root: Path) -> Path:
+    return root / "observed_models.json"

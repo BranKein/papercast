@@ -602,6 +602,9 @@ def set_stage_result(
     resets_at: str | None = None,
     engine: str | None = None,
     model: str | None = None,
+    model_used: str | None = None,
+    fallback_used: bool | None = None,
+    models: dict | None = None,
 ) -> None:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -616,7 +619,10 @@ def set_stage_result(
             ("error", error),
             ("resets_at", resets_at),
             ("engine", engine),
-            ("model", model),
+            ("model", model or None),
+            ("model_used", model_used or None),
+            ("fallback_used", fallback_used),
+            ("models", models),
         ):
             if value is not None:
                 result[key] = value

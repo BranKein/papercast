@@ -84,7 +84,7 @@ def test_writes_checked_script_and_registers_json(home, paper):
     answer = encode(original)
     engine = FakeEngine({WRITER: answer, EDITOR: answer})
     outcome = run_script(home, paper, {"claude": engine})
-    assert outcome == script.ScriptOutcome("done", engine="claude", model="opus")
+    assert (outcome.state, outcome.engine, outcome.model) == ("done", "claude", "opus")
     assert stages(engine) == [WRITER, EDITOR]
     contents = (directory / "script.json").read_text(encoding="utf-8")
     assert "심층 대본" in contents
@@ -110,6 +110,16 @@ def test_writes_checked_script_and_registers_json(home, paper):
         "state": "done",
         "engine": "claude",
         "model": "opus",
+        "fallback_used": False,
+        "models": {
+            stage: {
+                "engine": "claude",
+                "model": "opus",
+                "model_used": None,
+                "fallback_used": False,
+            }
+            for stage in (WRITER, EDITOR)
+        },
     }
     assert result["files"]["script"] == f"library/{item['id']}/script.json"
 
@@ -117,29 +127,50 @@ def test_writes_checked_script_and_registers_json(home, paper):
 def test_expansion_budget_spans_writer_and_editor(home, paper):
     short = encode(draft(30))
     long = encode(draft())
-    writer = FakeEngine({WRITER: short})
-    expander = FakeEngine({EXPANDER: [long, long]})
-    editor = FakeEngine({EDITOR: short})
+    writer = FakeEngine({WRITER: short}, model_used="claude-opus-5-5")
+    fallback = FakeEngine({EXPANDER: long}, model_used="fake-expander")
+    codex = FakeEngine({EDITOR: short, EXPANDER: long}, model_used="gpt-6.2-sol")
+    codex_usage = iter([LOW, AVAILABLE, AVAILABLE])
 
     outcome = run_script(
         home,
         paper,
-        {"claude": writer, "fake": expander, "codex": editor},
+        {"claude": writer, "fake": fallback, "codex": codex},
         configs={
-            EXPANDER: EngineConfig("fake", "", "expand"),
+            EXPANDER: EngineConfig("codex", "fake", "expand", "fallback-expand"),
             EDITOR: EngineConfig("codex", "", "edit"),
         },
+        read_usage=lambda engine: next(codex_usage) if engine == "codex" else AVAILABLE,
     )
-    assert outcome == script.ScriptOutcome("done", engine="claude", model="opus")
+    assert (outcome.state, outcome.engine, outcome.model) == ("done", "claude", "opus")
+    with closing(db.connect(paths.db_path(home))) as connection:
+        script.apply(connection, paper[0]["id"], outcome)
+        recorded = queue.item_json(home, queue.get_row(connection, paper[0]["id"]))
+    stage = recorded["stages"]["script"]
+    assert stage["model_used"] == "claude-opus-5-5"
+    assert stage["fallback_used"] is True
+    assert stage["models"] == {
+        key: {
+            "engine": engine,
+            "model": requested,
+            "model_used": actual,
+            "fallback_used": key == EXPANDER,
+        }
+        for key, engine, requested, actual in (
+            (WRITER, "claude", "opus", "claude-opus-5-5"),
+            (EXPANDER, "codex", "expand", "gpt-6.2-sol"),
+            (EDITOR, "codex", "edit", "gpt-6.2-sol"),
+        )
+    }
     assert stages(writer) == [WRITER]
-    assert stages(expander) == [EXPANDER, EXPANDER]
-    assert stages(editor) == [EDITOR]
-    assert [call.model for call in expander.calls] == ["expand", "expand"]
-    assert editor.calls[0].model == "edit"
-    assert "short)" in expander.calls[0].prompt
-    assert "short)" in expander.calls[1].prompt
-    assert "설계 1876자" in editor.calls[0].prompt
-    assert "PASS" in editor.calls[0].prompt
+    assert stages(fallback) == [EXPANDER]
+    assert stages(codex) == [EDITOR, EXPANDER]
+    assert fallback.calls[0].model == "fallback-expand"
+    assert [call.model for call in codex.calls] == ["edit", "expand"]
+    assert "short)" in fallback.calls[0].prompt
+    assert "short)" in codex.calls[1].prompt
+    assert "설계 1876자" in codex.calls[0].prompt
+    assert "PASS" in codex.calls[0].prompt
 
 
 @pytest.mark.parametrize("bad_expansion", ["garbage", encode(draft(25))])
@@ -177,8 +208,25 @@ def test_invalid_writer_retries_then_uses_fallback_once(home, paper, answer, err
         configs={WRITER: EngineConfig("claude", "codex", "opus")},
     )
     assert outcome == script.ScriptOutcome(
-        "failed", error=error, engine="codex", model="", fallback_used=True
+        "failed",
+        error=error,
+        engine="codex",
+        model="",
+        fallback_used=True,
+        models={
+            WRITER: {
+                "engine": "codex",
+                "model": None,
+                "model_used": None,
+                "fallback_used": True,
+            }
+        },
     )
+    with closing(db.connect(paths.db_path(home))) as connection:
+        script.apply(connection, paper[0]["id"], outcome)
+        recorded = queue.item_json(home, queue.get_row(connection, paper[0]["id"]))
+    assert "model" not in recorded["stages"]["script"]
+    assert "model_used" not in recorded["stages"]["script"]
     assert stages(primary) == [WRITER, WRITER]
     assert stages(fallback) == [WRITER]
     assert not list(paper[1].glob("script*"))
@@ -234,6 +282,26 @@ def test_failed_final_check_saves_latest_draft_and_only_reports_codes(home, pape
         engine="claude",
         model="opus",
         fallback_used=True,
+        models={
+            WRITER: {
+                "engine": "claude",
+                "model": "opus",
+                "model_used": None,
+                "fallback_used": False,
+            },
+            EXPANDER: {
+                "engine": "claude",
+                "model": "opus",
+                "model_used": None,
+                "fallback_used": False,
+            },
+            EDITOR: {
+                "engine": "codex",
+                "model": None,
+                "model_used": None,
+                "fallback_used": True,
+            },
+        },
     )
     assert stages(primary) == [WRITER, EXPANDER, EXPANDER, EDITOR, EDITOR]
     assert stages(fallback) == [EDITOR]
@@ -249,7 +317,11 @@ def test_blocked_writer_waits_for_quota(home, paper):
     engine = FakeEngine()
     assert run_script(home, paper, {"claude": engine}, read_usage=lambda _: LOW) == (
         script.ScriptOutcome(
-            "waiting_quota", error="usage_low", resets_at=RESET, engine="claude"
+            "waiting_quota",
+            error="usage_low",
+            resets_at=RESET,
+            engine="claude",
+            models={},
         )
     )
     assert engine.calls == []
@@ -281,6 +353,7 @@ def test_blocked_expander_is_skipped_at_both_points(home, paper):
     assert outcome.warnings == ("expander_skipped", "script_short")
     assert stages(primary) == [WRITER, EDITOR]
     assert expander.calls == []
+    assert set(outcome.models) == {WRITER, EDITOR}
 
 
 def test_blocked_editor_preserves_writer_metadata_and_draft(home, paper):
@@ -299,6 +372,14 @@ def test_blocked_editor_preserves_writer_metadata_and_draft(home, paper):
         resets_at=RESET,
         engine="claude",
         model="opus",
+        models={
+            WRITER: {
+                "engine": "claude",
+                "model": "opus",
+                "model_used": None,
+                "fallback_used": False,
+            }
+        },
     )
     assert editor.calls == []
     assert (paper[1] / "script.draft.json").is_file()

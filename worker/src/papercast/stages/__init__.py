@@ -8,7 +8,7 @@ from typing import Literal
 
 from papercast import paths, runlog
 from papercast.config import Config, EngineConfig
-from papercast.engines import select
+from papercast.engines import observed, select
 from papercast.engines.base import Engine, EngineRequest
 from papercast.engines.usage import Usage
 
@@ -22,6 +22,16 @@ class StageOutcome:
     model: str | None = None
     fallback_used: bool = False
     warnings: tuple[str, ...] = ()
+    model_used: str | None = None
+    models: dict[str, dict] | None = None
+
+    def model_record(self) -> dict:
+        return {
+            "engine": self.engine,
+            "model": self.model or None,
+            "model_used": self.model_used,
+            "fallback_used": self.fallback_used,
+        }
 
 
 @contextmanager
@@ -52,6 +62,7 @@ def run_engine_stage(
     job_files: tuple[str, ...] = (),
     attempts: int = 3,
     recheck_quota: bool = False,
+    record_call: Callable[[StageOutcome], None] | None = None,
 ) -> tuple[StageOutcome, str | None]:
     """Retry rejected output once on the same engine, then once on the fallback."""
     settings = config.engines[stage]
@@ -70,8 +81,7 @@ def run_engine_stage(
                 or settings.fallback == settings.engine
             ):
                 break
-            # shortcut: Use the adapter default until fallback models are configurable.
-            candidate = EngineConfig(settings.fallback, "")
+            candidate = EngineConfig(settings.fallback, "", settings.fallback_model)
 
         if attempt != 1 or recheck_quota:
             choice = select.choose(
@@ -79,6 +89,7 @@ def run_engine_stage(
                 config.engine_limits,
                 installed=installed,
                 read_usage=read_usage,
+                fallback_models={settings.fallback: settings.fallback_model},
             )
             if isinstance(choice, select.Blocked):
                 if attempt and not recheck_quota:
@@ -94,6 +105,9 @@ def run_engine_stage(
                 outcome,
                 engine=choice.engine,
                 model=choice.model,
+                model_used=outcome.model_used
+                if choice.engine == outcome.engine
+                else None,
                 fallback_used=outcome.fallback_used
                 or choice.fallback_used
                 or attempt == 2,
@@ -131,15 +145,22 @@ def run_engine_stage(
             attempt=attempt + 1,
             engine=result.engine,
             model=result.model,
+            model_used=result.model_used or None,
+            fallback_used=outcome.fallback_used,
             kind=result.kind,
             exit_code=result.exit_code,
             elapsed_s=round(result.elapsed_s, 1),
             error=result.error,
             stderr_tail=result.stderr_tail or None,
         )
+        outcome = replace(outcome, model_used=result.model_used or outcome.model_used)
+        if record_call is not None:
+            record_call(outcome)
         if not result.ok:
             state = "waiting_quota" if result.kind == "limit_reached" else "failed"
             return replace(outcome, state=state, error=result.kind), None
+        if not outcome.model and result.model_used and result.engine != "fake":
+            observed.record(home, result.engine, result.model_used)
         error = validate(result.text)
         if error is not None:
             runlog.write(

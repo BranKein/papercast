@@ -3,15 +3,16 @@ use std::time::SystemTime;
 
 use gpui::{
     ClipboardItem, Context, Div, Entity, FontWeight, IntoElement, Render, Role, Stateful,
-    Subscription, Window, div, prelude::*,
+    Subscription, Window, div, prelude::*, px,
 };
 use papercast_service::{
-    cli::{Cli, EngineStatus, Item, Result},
+    cli::{Cli, EngineInfo, EngineStatus, Item, Result},
     time::{format_local, parse_utc},
 };
 
 use crate::{
     state::{AppState, DataSource},
+    text_area::TextArea,
     theme::{Colors, FONT_MONO, FS_LG, FS_SM, R_LG, SP_2, SP_3, Theme},
     widgets::{ButtonKind, button},
 };
@@ -26,6 +27,7 @@ const ENGINES: [(&str, &str, &str); 2] = [
     ("claude", "Claude", "claude"),
     ("codex", "Codex", "codex login"),
 ];
+const MODEL_FIELDS: [&str; 2] = ["model", "fallback_model"];
 const DEFAULT_LIMIT: i64 = 15;
 const MAX_LIMIT: i64 = 50;
 
@@ -44,6 +46,7 @@ impl StageEngines {
 #[derive(Debug, PartialEq, Eq)]
 struct EngineSettings {
     stages: [StageEngines; 4],
+    models: [[String; 2]; STAGES.len()],
     limits: [i64; 2],
 }
 
@@ -63,6 +66,7 @@ impl Default for EngineSettings {
                 script,
                 script,
             ],
+            models: Default::default(),
             limits: [DEFAULT_LIMIT; 2],
         }
     }
@@ -86,6 +90,15 @@ impl EngineSettings {
             )
             .unwrap_or(setting.fallback);
         }
+        for ((stage, _), models) in STAGES.into_iter().zip(&mut settings.models) {
+            for (field, model) in MODEL_FIELDS.into_iter().zip(models) {
+                *model = values
+                    .get(&format!("engines.{stage}.{field}"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+            }
+        }
         for ((engine, _, _), limit) in ENGINES.into_iter().zip(&mut settings.limits) {
             *limit = values
                 .get(&limit_key(engine))
@@ -95,6 +108,34 @@ impl EngineSettings {
         }
         Ok(settings)
     }
+}
+
+fn default_model_label(engine: &str, info: Option<&EngineInfo>) -> String {
+    if engine.is_empty() {
+        return "폴백 없음".into();
+    }
+    let Some(info) = info else {
+        return "CLI 기본 (모름)".into();
+    };
+    match (
+        info.default_source.as_deref(),
+        info.default_model.as_deref(),
+    ) {
+        (Some("observed"), Some(model)) => format!("CLI 기본 ({model})"),
+        (Some("catalog"), Some(model)) => format!("CLI 기본 (추정: {model})"),
+        _ => "CLI 기본 (아직 몰라요 — 한 번 돌리면 알려 드려요)".into(),
+    }
+}
+
+fn unknown_model(model: &str, info: Option<&EngineInfo>) -> bool {
+    !model.is_empty()
+        && info.is_some_and(|info| {
+            !info.models.iter().any(|name| name == model)
+                && !info
+                    .model_prefixes
+                    .iter()
+                    .any(|prefix| model.starts_with(prefix))
+        })
 }
 
 fn limit_key(engine: &str) -> String {
@@ -135,6 +176,8 @@ fn connection_status<'a>(
 pub(super) struct EnginesView {
     state: Entity<AppState>,
     settings: EngineSettings,
+    model_inputs: [[Entity<TextArea>; 2]; STAGES.len()],
+    engine_info: BTreeMap<String, EngineInfo>,
     open: bool,
     needs_load: bool,
     busy: bool,
@@ -144,6 +187,7 @@ pub(super) struct EnginesView {
     usage_loading: bool,
     usage_error: Option<&'static str>,
     _observer: Subscription,
+    _model_observers: Vec<Subscription>,
 }
 
 impl EnginesView {
@@ -152,14 +196,24 @@ impl EnginesView {
             if this.disabled_reason(cx).is_some() {
                 this.needs_load = true;
                 this.loaded = false;
+                this.engine_info.clear();
                 this.usage = None;
                 this.usage_error = None;
             }
             this.load_if_needed(cx);
             cx.notify();
         });
+        let model_inputs =
+            std::array::from_fn(|_| std::array::from_fn(|_| cx.new(|cx| TextArea::new("", cx))));
+        let model_observers = model_inputs
+            .iter()
+            .flatten()
+            .map(|input| cx.observe(input, |_, _, cx| cx.notify()))
+            .collect();
         Self {
             state,
+            model_inputs,
+            engine_info: BTreeMap::new(),
             settings: EngineSettings::default(),
             open: false,
             needs_load: false,
@@ -170,6 +224,7 @@ impl EnginesView {
             usage_loading: false,
             usage_error: None,
             _observer: observer,
+            _model_observers: model_observers,
         }
     }
 
@@ -204,13 +259,30 @@ impl EnginesView {
         self.error = None;
         let view = cx.weak_entity();
         self.state.update(cx, |state, cx| {
+            let info_view = view.clone();
+            state.with_cli(
+                cx,
+                |cli| cli.engines(),
+                move |_, result, cx| {
+                    cx.defer(move |cx| {
+                        info_view
+                            .update(cx, |this, cx| {
+                                if this.disabled_reason(cx).is_none() {
+                                    this.engine_info = result.unwrap_or_default();
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
+                    });
+                },
+            );
             state.with_cli(cx, EngineSettings::load, move |_, result, cx| {
                 cx.defer(move |cx| {
                     view.update(cx, |this, cx| {
                         this.busy = false;
                         match result {
                             Ok(settings) => {
-                                this.settings = settings;
+                                this.update_settings(settings, cx);
                                 this.loaded = true;
                             }
                             Err(error) => {
@@ -266,11 +338,27 @@ impl EnginesView {
         cx.notify();
     }
 
+    fn update_settings(&mut self, settings: EngineSettings, cx: &mut Context<Self>) {
+        for ((inputs, old), new) in self
+            .model_inputs
+            .iter()
+            .zip(&self.settings.models)
+            .zip(&settings.models)
+        {
+            for ((input, old), new) in inputs.iter().zip(old).zip(new) {
+                if old != new && input.read(cx).text() == old {
+                    input.update(cx, |input, cx| input.set_text(new, cx));
+                }
+            }
+        }
+        self.settings = settings;
+    }
+
     fn save(
         &mut self,
         key: String,
         value: String,
-        apply: impl FnOnce(&mut EngineSettings) + 'static,
+        apply: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         if self.busy || !self.loaded || self.disabled_reason(cx).is_some() {
@@ -295,9 +383,12 @@ impl EnginesView {
                         view.update(cx, |this, cx| {
                             this.busy = false;
                             match result {
-                                Ok(Ok(settings)) => this.settings = settings,
+                                Ok(Ok(settings)) => {
+                                    apply(this, cx);
+                                    this.update_settings(settings, cx);
+                                }
                                 Ok(Err(error)) => {
-                                    apply(&mut this.settings);
+                                    apply(this, cx);
                                     this.loaded = false;
                                     this.error = Some(format!(
                                         "저장했지만 엔진 설정을 다시 읽지 못했어요. {error}"
@@ -335,13 +426,13 @@ impl EnginesView {
             .child(div().font_weight(FontWeight::MEDIUM).child(title))
             .children([("엔진", "engine", false), ("폴백", "fallback", true)].map(
                 |(label, field, fallback)| {
-                    let current = if fallback {
+                    let engine = if fallback {
                         setting.fallback
                     } else {
                         setting.engine
                     };
                     let options = [("claude", "Claude"), ("codex", "Codex"), ("", "없음")];
-                    div()
+                    let choices = div()
                         .id(field)
                         .flex()
                         .flex_wrap()
@@ -350,7 +441,7 @@ impl EnginesView {
                         .child(detail(ui, label))
                         .children(options.into_iter().take(if fallback { 3 } else { 2 }).map(
                             |(candidate, name)| {
-                                let selected = current == candidate;
+                                let selected = engine == candidate;
                                 let blocked = disabled || !setting.allows(fallback, candidate);
                                 button(
                                     name,
@@ -383,8 +474,8 @@ impl EnginesView {
                                             this.save(
                                                 format!("engines.{stage}.{field}"),
                                                 candidate.to_owned(),
-                                                move |settings| {
-                                                    let setting = &mut settings.stages[index];
+                                                move |this, _| {
+                                                    let setting = &mut this.settings.stages[index];
                                                     if fallback {
                                                         setting.fallback = candidate;
                                                     } else {
@@ -397,9 +488,117 @@ impl EnginesView {
                                     },
                                 )
                             },
-                        ))
+                        ));
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(SP_2)
+                        .child(choices)
+                        .child(self.model_field(index, fallback, engine, disabled, ui, cx))
                 },
             ))
+    }
+
+    fn model_field(
+        &self,
+        index: usize,
+        fallback: bool,
+        engine: &str,
+        disabled: bool,
+        ui: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let info = self.engine_info.get(engine);
+        if engine.is_empty() {
+            return detail(ui, default_model_label(engine, info)).id("no-fallback-model");
+        }
+        let (_, title) = STAGES[index];
+        let field = usize::from(fallback);
+        let key = MODEL_FIELDS[field];
+        let label = if fallback { "폴백 모델" } else { "모델" };
+        let input = &self.model_inputs[index][field];
+        let saved = &self.settings.models[index][field];
+        let raw = input.read(cx).text();
+        let draft = raw.trim();
+        let multiline = raw.contains(['\r', '\n']);
+        let current = if saved.is_empty() {
+            default_model_label(engine, info)
+        } else {
+            saved.clone()
+        };
+        let warning = if multiline {
+            Some("한 줄로 적어 주세요.")
+        } else if unknown_model(draft, info) {
+            Some("목록에 없는 이름이에요. 그래도 저장은 돼요. 틀리면 실행할 때 실패해요.")
+        } else {
+            None
+        };
+
+        div()
+            .id(key)
+            .flex()
+            .flex_col()
+            .gap(SP_2)
+            .child(detail(ui, format!("{label} · {current}")))
+            .child(
+                div()
+                    .id("input")
+                    .role(Role::Group)
+                    .aria_label(format!("{title} {label}"))
+                    .w_full()
+                    .h(px(44.0))
+                    .child(input.clone()),
+            )
+            .children(warning.map(|message| detail(ui, message).text_color(ui.wait)))
+            .children(
+                info.filter(|info| !info.models.is_empty())
+                    .map(|info| detail(ui, format!("고를 수 있어요: {}", info.models.join(", ")))),
+            )
+            .child(div().flex().flex_wrap().gap(SP_2).children(
+                [("저장", false), ("CLI 기본으로", true)].map(|(action, reset)| {
+                    let blocked = disabled
+                        || if reset {
+                            saved.is_empty() && raw.is_empty()
+                        } else {
+                            multiline || draft == saved
+                        };
+                    button(action, action, ButtonKind::Secondary, blocked, ui)
+                        .aria_label(format!("{title} {label} {action}"))
+                        .when(!blocked, |el| {
+                            el.on_click(cx.listener(move |this, _, _, cx| {
+                                this.save_model(index, field, reset, cx);
+                            }))
+                        })
+                }),
+            ))
+    }
+
+    fn save_model(&mut self, index: usize, field: usize, reset: bool, cx: &mut Context<Self>) {
+        let input = &self.model_inputs[index][field];
+        let raw = input.read(cx).text();
+        if !reset && raw.contains(['\r', '\n']) {
+            return;
+        }
+        let value = if reset {
+            String::new()
+        } else {
+            raw.trim().to_owned()
+        };
+        let submitted = raw.to_owned();
+        let (stage, _) = STAGES[index];
+        let key = MODEL_FIELDS[field];
+        self.save(
+            format!("engines.{stage}.{key}"),
+            value.clone(),
+            move |this, cx| {
+                let input = &this.model_inputs[index][field];
+                if input.read(cx).text() == submitted {
+                    input.update(cx, |input, cx| input.set_text(&value, cx));
+                }
+                this.settings.models[index][field] = value;
+            },
+            cx,
+        );
     }
 
     fn limit_row(
@@ -434,7 +633,7 @@ impl EnginesView {
                                 this.save(
                                     limit_key(engine),
                                     next.to_string(),
-                                    move |settings| settings.limits[index] = next,
+                                    move |this, _| this.settings.limits[index] = next,
                                     cx,
                                 );
                             }))
@@ -564,9 +763,12 @@ fn connection_card(
 impl Render for EnginesView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = cx.global::<Theme>().colors();
-        let state = self.state.read(cx);
         let reason = self.disabled_reason(cx);
         let disabled = reason.is_some() || self.busy || !self.loaded;
+        for input in self.model_inputs.iter().flatten() {
+            input.update(cx, |input, _| input.set_read_only(disabled));
+        }
+        let state = self.state.read(cx);
         let (waiting, earliest) = quota_wait(&state.items);
         let wait_message = (waiting > 0).then(|| {
             let mut message = format!("한도 때문에 {waiting}편이 기다리고 있어요.");
@@ -683,6 +885,7 @@ mod tests {
             settings.stages.map(|setting| setting.fallback),
             ["codex", "claude", "claude", "claude"]
         );
+        assert!(settings.models.iter().flatten().all(String::is_empty));
         assert_eq!(settings.limits, [15, 15]);
     }
 
@@ -692,6 +895,8 @@ mod tests {
             config: [
                 ("engines.review.engine".into(), "codex".into()),
                 ("engines.review.fallback".into(), "".into()),
+                ("engines.review.model".into(), "gpt-6.2-sol".into()),
+                ("engines.review.fallback_model".into(), "sonnet".into()),
                 ("engines.script_expander.engine".into(), "claude".into()),
                 ("engines.script_expander.fallback".into(), "codex".into()),
                 ("engines.script_editor.engine".into(), "fake".into()),
@@ -710,7 +915,54 @@ mod tests {
             settings.stages.map(|setting| setting.fallback),
             ["", "claude", "codex", "claude"]
         );
+        assert_eq!(settings.models[0], ["gpt-6.2-sol", "sonnet"]);
+        assert_eq!(settings.models[1], ["", ""]);
         assert_eq!(settings.limits, [80, 15]);
+    }
+
+    #[test]
+    fn describes_cli_defaults_and_missing_fallback() {
+        let mut info = FakeCli::default()
+            .engines()
+            .unwrap()
+            .remove("claude")
+            .unwrap();
+        info.default_model = Some("claude-sonnet-5-5".into());
+        info.default_source = Some("observed".into());
+        assert_eq!(
+            default_model_label("claude", Some(&info)),
+            "CLI 기본 (claude-sonnet-5-5)"
+        );
+        info.default_model = Some("gpt-6.2-sol".into());
+        info.default_source = Some("catalog".into());
+        assert_eq!(
+            default_model_label("codex", Some(&info)),
+            "CLI 기본 (추정: gpt-6.2-sol)"
+        );
+        info.default_source = None;
+        info.default_model = None;
+        assert_eq!(
+            default_model_label("codex", Some(&info)),
+            "CLI 기본 (아직 몰라요 — 한 번 돌리면 알려 드려요)"
+        );
+        assert_eq!(default_model_label("codex", None), "CLI 기본 (모름)");
+        assert_eq!(default_model_label("", None), "폴백 없음");
+    }
+
+    #[test]
+    fn warns_only_for_nonempty_names_outside_the_catalog_and_prefixes() {
+        let info = EngineInfo {
+            installed: true,
+            default_model: None,
+            default_source: None,
+            models: vec!["sonnet".into()],
+            model_prefixes: vec!["claude-".into()],
+        };
+        assert!(!unknown_model("sonnet", Some(&info)));
+        assert!(!unknown_model("claude-new", Some(&info)));
+        assert!(unknown_model("unknown", Some(&info)));
+        assert!(!unknown_model("", Some(&info)));
+        assert!(!unknown_model("unknown", None));
     }
 
     #[test]

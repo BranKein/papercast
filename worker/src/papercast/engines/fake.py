@@ -16,10 +16,12 @@ class FakeEngine:
         *,
         kind: EngineKind = "ok",
         wait_s: float = 0,
+        model_used: str = "",
     ):
         self.calls: list[EngineRequest] = []
         self._kind = kind
         self._wait_s = wait_s
+        self._model_used = model_used
         self._respond = responses if callable(responses) else None
         self._responses = (
             {
@@ -55,5 +57,6 @@ class FakeEngine:
             kind=kind,
             engine=self.name,
             model=request.model,
+            model_used=self._model_used,
             elapsed_s=monotonic() - started,
         )

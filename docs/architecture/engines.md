@@ -36,9 +36,14 @@
 
 - `engine_limits`는 **남은 양 기준**이에요(2026-12-06 사용자 결정): "남은 주간 사용량이 20% 아래로 떨어지면 이 엔진으로 논문을 돌리지 않음". Claude·Codex 따로 정해요. 값은 제안.
 
-- `model`은 각 CLI가 받는 이름 그대로(`claude --model`, `codex -m`). `null`이면 CLI 기본 모델.
+- `model`은 각 CLI가 받는 이름 그대로(`claude --model`, `codex -m`). `null`이면 CLI 기본 모델. 폴백 엔진에 줄 모델은 `fallback_model`(일꾼 설정 `engines.<단계>.fallback_model`, 비면 그 CLI 기본)이에요.
+- **"CLI 기본"이 무슨 모델인지는 설정 파일로 알 수 없어요.** 일꾼은 Claude를 `--setting-sources ""`, Codex를 `--ignore-user-config`로 불러서 `~/.claude/settings.json`·`~/.codex/config.toml`의 모델이 적용되지 않아요(실제로 config.toml에 적힌 모델과 달랐음). 그래서 실행 때마다 **응답에서 읽은 실제 모델**(Claude는 `--output-format json`의 `modelUsage`, Codex는 stderr 머리말의 `model:` 줄)을 `observed_models.json`에 기록하고, 설정 화면은 "CLI 기본 (claude-sonnet-5-5)"처럼 그 값을 보여 줘요. 아직 한 번도 안 돌렸으면 Codex는 `codex debug models` 목록의 첫 모델을 "추정"으로, Claude는 "아직 모름"으로 보여 줘요.
+- **모델 이름 검사**: 설정에 넣을 때 모양(영문·숫자·`.`·`_`·`:`·`/`·`[]`·`-`, 맨 앞은 영문·숫자, 100자 이하)을 검사해 CLI 인자 주입을 막아요. 목록에 없는 이름은 화면이 "목록에 없는 이름이에요"라고 알려 줘요(Claude는 `opus`·`sonnet`·`haiku` 또는 `claude-` 로 시작, Codex는 `codex debug models` 목록). 새 모델이 목록보다 먼저 나올 수 있어서 막지는 않아요.
 - 앱은 **묶음 버튼**도 줘요: "모두 Claude", "모두 Codex", "리뷰 Claude · 대본 Codex(추천)". 누르면 위 값이 채워지고 단계별로 다시 바꿀 수 있어요.
 - 작업이 claim될 때 그 시점 설정이 Job에 고정돼요(프롬프트 버전과 같은 방식). 에피소드의 `made_with.models`에 **실제로 쓴** 엔진·모델과 폴백 여부를 남겨요.
+  - 일꾼은 단계 기록(`stages.review`, `stages.script`)에 `model`(요청한 모델, 비면 생략), `model_used`(응답에서 읽은 실제 모델, 모르면 생략), `fallback_used`, 부품별 `models`(`review`, `script_writer`, `script_expander`, `script_editor` — 각각 `engine`·`model`·`model_used`·`fallback_used`)를 남겨요. 클라우드 `made_with.models`는 이 `models`를 그대로 올리면 돼요(업로드는 아직 안 함). 응답에 모델명이 있으면 **요청값이 아니라 응답값**을 `model_used`로 써요.
+  - 이 기록은 데스크톱 에피소드 상세와 `papercast-cli show/status`(JSON의 `stages`)에서 보여요. 대본 품질을 모델에 연결해서 볼 때 이걸 써요.
+  - `rank` 단계는 아직 일꾼에 없어요(클라우드 쪽 계획). 생기면 같은 `models` 모양으로 기록해요.
 
 ## 3. 같은 프롬프트를 두 엔진에
 

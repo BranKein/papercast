@@ -164,4 +164,7 @@ def apply(connection: Connection, item_id: str, outcome: ReviewOutcome) -> None:
         resets_at=outcome.resets_at,
         engine=outcome.engine,
         model=outcome.model,
+        model_used=outcome.model_used,
+        fallback_used=outcome.fallback_used,
+        models={"review": outcome.model_record()},
     )

@@ -75,7 +75,7 @@ while [ "$#" -gt 0 ]; do
     fi
     shift
 done
-printf 'review'
+printf '%s' '{"result":"review","is_error":false,"modelUsage":{"claude-test":{"outputTokens":4}}}'
 """,
     )
 
@@ -88,6 +88,7 @@ printf 'review'
         None,
     )
     assert (result.text, result.engine, result.model) == ("review", "claude", "sonnet")
+    assert result.model_used == "claude-test"
     assert result.elapsed_s >= 0
     argv = assert_invocation(request, bin_dir)
     assert argv[0] == "-p"
@@ -99,7 +100,7 @@ printf 'review'
         "--setting-sources": "",
         "--permission-mode": "dontAsk",
         "--permission-prompts": "none",
-        "--output-format": "text",
+        "--output-format": "json",
         "--model": "sonnet",
     }.items():
         assert argv[argv.index(flag) + 1] == value
@@ -107,6 +108,68 @@ printf 'review'
     mcp_path = Path(argv[argv.index("--mcp-config") + 1])
     assert mcp_path.is_relative_to(workdir)
     assert not mcp_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("output", "kind", "answer", "model_used", "error"),
+    [
+        (
+            '{"result":"ok","modelUsage":{"main":{"outputTokens":8},"helper":{"outputTokens":2}}}',
+            "ok",
+            "ok",
+            "main",
+            None,
+        ),
+        ('{"result":"ok"}', "ok", "ok", "", None),
+        ("invalid output", "error", "", "", "Claude output was not valid JSON."),
+        ('{"result":7}', "error", "", "", "Claude output was not valid JSON."),
+        (
+            '{"is_error":true,"result":"Usage limit reached with private content"}',
+            "limit_reached",
+            "",
+            "",
+            "CLI usage limit reached.",
+        ),
+        (
+            '{"is_error":true,"result":"Private error detail"}',
+            "error",
+            "",
+            "",
+            "Claude reported an error.",
+        ),
+    ],
+)
+def test_claude_json_result(job, output, kind, answer, model_used, error):
+    workdir, bin_dir = job
+    install_cli(bin_dir, "claude", f"printf '%s' '{output}'")
+    result = get("claude").run(EngineRequest("review", "Prompt", "", workdir, 2))
+    assert (result.kind, result.text, result.model_used, result.error) == (
+        kind,
+        answer,
+        model_used,
+        error,
+    )
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "model_used"), [(0, ""), (0, "gpt-test"), (1, "gpt-test")]
+)
+def test_codex_reports_model_from_stderr(job, exit_code, model_used):
+    workdir, bin_dir = job
+    header = (
+        f"printf 'OpenAI Codex\\nmodel: {model_used}\\n' >&2" if model_used else "true"
+    )
+    install_cli(
+        bin_dir,
+        "codex",
+        'while [ "$1" != --output-last-message ]; do shift; done\n'
+        'printf ok > "$2"\n'
+        f"{header}\nexit {exit_code}",
+    )
+    result = get("codex").run(EngineRequest("review", "Prompt", "", workdir, 2))
+    assert result.kind == ("ok" if exit_code == 0 else "error")
+    assert result.model == ""
+    assert result.model_used == model_used
 
 
 @pytest.mark.parametrize(

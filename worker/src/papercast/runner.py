@@ -336,6 +336,7 @@ def execute(
                 state=state,
                 engine=engine_outcome.engine if engine_outcome else None,
                 model=engine_outcome.model if engine_outcome else None,
+                model_used=engine_outcome.model_used if engine_outcome else None,
                 fallback_used=engine_outcome.fallback_used if engine_outcome else False,
                 elapsed_s=time.monotonic() - started,
             )

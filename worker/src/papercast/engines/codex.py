@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -60,8 +61,9 @@ class CodexEngine:
                 text="",
                 error="Could not use Codex's output directory.",
             )
+        model = re.search(r"(?m)^model: (\S+)$", result.stderr_head)
         return replace(result, elapsed_s=monotonic() - started).for_engine(
-            self.name, request.model
+            self.name, request.model, model[1] if model else ""
         )
 
 

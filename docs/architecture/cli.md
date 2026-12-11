@@ -88,14 +88,20 @@
   "status": "in_progress",
   "stages": {
     "fetch":  {"state": "done"},
-    "review": {"state": "running", "attempts": 1, "engine": "claude", "model": "claude-opus-5-5", "started_at": "2026-12-06T09:00:00Z"},
-    "script": {"state": "pending"},
+    "review": {
+      "state": "done", "engine": "claude", "model": "opus",
+      "model_used": "claude-opus-5-5", "fallback_used": false,
+      "models": {
+        "review": {"engine": "claude", "model": "opus", "model_used": "claude-opus-5-5", "fallback_used": false}
+      }
+    },
+    "script": {"state": "running"},
     "audio":  {"state": "pending"}
   },
   "position": 1.0,
   "tier": 1,
   "note": null,
-  "files": {"pdf": "library/arxiv-2611.01234/paper.pdf", "review": null, "script": null, "audio": null, "timings": null},
+  "files": {"pdf": "library/arxiv-2611.01234/paper.pdf", "review": "library/arxiv-2611.01234/review.md", "script": null, "audio": null, "timings": null},
   "listening": null,
   "sync": null,
   "created_at": "2026-12-06T08:55:00Z",
@@ -106,6 +112,7 @@
 - 저자(`authors`)를 모르면 `[]`, 연도(`year`)와 학회·저널(`venue`)을 모르면 `null`로 표시해요. 값을 추측해서 채우지 않아요.
 - `target`: `review` | `script` | `audio` ([worker-pipeline](worker-pipeline.md) 3.1). `files`의 경로는 `<home>` 기준 상대 경로, 아직 없으면 `null`.
 - `stages.<단계>.state`: `pending` | `running` | `done` | `waiting_quota` | `needs_pdf`(fetch만) | `failed` | `skipped`. `failed`·`waiting_quota`에는 `error`(짧은 글)·`resets_at`(있으면)이 붙어요.
+- `review`와 `script`의 단계 기록에는 폴백 사용 여부(`fallback_used`)와 부품별 기록(`models`)이 들어가요. 요청 모델이 CLI 기본값이면 `model`을, 응답에서 실제 모델을 확인할 수 없으면 `model_used`를 생략해요. `models` 안의 두 모델 필드는 같은 경우에 `null`이에요. `script`의 최상위 엔진과 모델은 writer 기준이고, 폴백은 어느 부품에서든 사용하면 `true`예요. `models`에는 실행된 `script_writer`, `script_expander`, `script_editor`만 들어가요.
 - `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `blocked`(`needs_pdf`·`waiting_quota`) | `failed`.
 - 단계 이름은 `fetch`, `review`, `script`, `audio`예요. 앞으로 실행할 단계는 목표 밖이어도 `pending`으로 둬요.
 - 가져온 단계와 가져오기로 건너뛴 단계에는 `state: "done"`과 `imported: true`가 붙어요. 실행을 생략했고 결과 파일도 없는 단계에는 `skipped: true`가 함께 붙어요. `state`의 값으로 쓰는 `skipped`는 예약 상태예요.
@@ -131,7 +138,7 @@
 |---|---|---|
 | `started` | 실행 시작 | `trigger`(`schedule`·`manual`·`launchd`·`app`·`agent`), `mode`(`tick`·`run`), `pid` |
 | `item` | 항목 하나 시작·끝 | `item`, `state`(`started`·`finished`), `status` |
-| `stage` | 단계 상태 바뀜 | `item`, `stage`, `state`, `pct`(모르면 생략), `engine`, `model`, `fallback_used`, `elapsed_s` |
+| `stage` | 단계 상태 바뀜 | `item`, `stage`, `state`, `pct`(모르면 생략), `engine`, `model`, `model_used`, `fallback_used`, `elapsed_s` |
 | `stopped` | 사용량·한도로 멈춤 | `reason`(`usage_low`·`daily_limit`·`limit_reached`), `engine`, `remaining_pct`, `threshold_pct`, `resets_at` |
 | `warning` | 계속 가는 경고 | `code`(예: `api_key_in_env`, `usage_unknown`), `message` |
 | `finished` | 실행 끝(항상 마지막 줄) | `exit_code`, `summary`: `{items_started, stages_done, stages_failed, stopped}` |
@@ -172,6 +179,7 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 
 | 명령 | 하는 일 | 출력 `data` |
 |---|---|---|
+| `engines` | 엔진 설치 여부와 기본·선택 가능 모델 조회 | `{"engines": {…}}` (4.16 참고) |
 | `move <id> (--top \| --after <id2> \| --tier N)` | 큐 순서 바꿈(`position`은 실수형, 사이 끼우기) | `{"item": Item}` |
 | `target <id> review\|script\|audio` | 목표 단계 바꿈. 올리면 남은 단계만 다시 대기, 내려도 이미 만든 결과는 그대로 | `{"item": Item}` |
 | `retry <id> [--stage S]` | `failed`·`waiting_quota`·`needs_pdf` 단계를 `pending`으로(시도 횟수 0). `--stage` 없으면 막힌 첫 단계 | `{"item": Item}` |
@@ -299,6 +307,7 @@ papercast-cli config set <key> <value> [--json]
 - `set`은 대상 필드 타입에 맞게 정수 또는 문자열로 변환하고 `{"key": "…", "value": …, "previous": …}`를 돌려줘요. 임시 파일을 기존 로더로 검증한 뒤 원자적으로 교체해요. TOML 주석은 보존하지 않아요.
 - Google 데스크톱 OAuth 설정을 `set`하면 응답의 `value`와 `previous`는 `null`이에요. 저장한 값은 `config get`으로 확인할 수 있어요.
 - 알 수 없는 키, 잘못된 타입·목표·엔진·오디오 백엔드는 종료 코드 1(`error`). 실패하면 기존 파일은 바꾸지 않아요. 엔진 폴백은 빈 문자열로 끌 수 있어요.
+- `engines.<stage>.model`과 `fallback_model`은 빈 문자열(CLI 기본 모델) 또는 영문자·숫자로 시작하는 1~100자 이름을 받아요. 나머지 문자에는 영문자·숫자와 `._:/[]-`를 쓸 수 있어요. TOML에서 잘못된 값은 경고를 남기고 기본값을 사용해요.
 
 ### 4.10 `prompt list/get/set/reset`
 
@@ -406,6 +415,28 @@ papercast-cli phone disconnect [--json]
 | 백엔드 연결 실패, 요청 실패 또는 잘못된 응답 | `offline`, `server_error`, `invalid_response` |
 | 키체인 저장 또는 삭제 실패 | `keychain_write_failed`, `keychain_delete_failed` |
 
+### 4.16 `engines`
+
+```sh
+papercast-cli engines [--json]
+```
+
+```json
+{
+  "v": 1, "ok": true,
+  "data": {
+    "engines": {
+      "claude": {"installed": true, "default_model": "claude-sonnet-5-5", "default_source": "observed", "models": ["opus", "sonnet", "haiku"], "model_prefixes": ["claude-"]},
+      "codex": {"installed": true, "default_model": "gpt-6.2-sol", "default_source": "catalog", "models": ["gpt-6.2-sol"], "model_prefixes": []}
+    }
+  }
+}
+```
+
+- 기본 모델은 모델을 지정하지 않은 성공한 실행에서 관찰해 `observed_models.json`에 저장해요(`observed`). 사용자 CLI 설정 파일의 모델 설정은 일꾼 실행에 적용되지 않아요.
+- 관찰값이 없으면 Codex는 공개 모델 목록의 첫 항목을 추정값으로 표시해요(`catalog`). 확인할 값이 없으면 `default_model`과 `default_source`는 `null`이에요.
+- Codex 목록은 로컬 `codex debug models`에서 읽어요. 미설치, 명령 실패 또는 10초 시간 초과 시 빈 목록이에요. Claude는 별칭과 전체 모델명 접두사를 제공해요.
+
 ## 5. 6시간 스케줄 (GUI 없을 때)
 
 - LaunchAgent `com.papercast.tick`(제안): 자주(예: **30분마다** + 로그인 때) `papercast-cli tick --if-due --trigger launchd --events jsonl`을 불러요. 로그는 `<home>/logs/launchd.log`.
@@ -423,6 +454,7 @@ tick_interval_hours = 6
 engine = "claude"       # claude | codex | fake(테스트용)
 model = ""              # 빈 값이면 CLI 기본 모델
 fallback = "codex"
+fallback_model = ""     # 폴백 엔진에 줄 모델, ""이면 그 CLI 기본
 
 [engines.script_writer]
 engine = "codex"
@@ -489,7 +521,7 @@ worker/
 `tick`·`run`은 `--events` 여부와 상관없이 **같은 자리(`<home>/logs/papercast.jsonl`)에 한 줄에 JSON 하나씩** 남겨요. 파일 권한은 600, 10 MiB를 넘으면 다음 실행 때 `papercast.jsonl.1`로 한 번 넘기고 새로 시작해요(옛 파일은 하나만 보관).
 - 모든 줄에 `ts`, `run_id`, `event`가 있어요. `run_id`로 한 실행을 묶어 봐요.
 - 3절의 이벤트(`started`·`item`·`stage`·`warning`·`stopped`·`finished`)가 그대로 들어가요.
-- 엔진 호출마다 `engine` 줄: `item`, `stage`, `attempt`, `engine`, `model`, `kind`, `exit_code`, `elapsed_s`, `error`(고정 문구), **실패하면 `stderr_tail`**(엔진 stderr 끝 2000자). 에러 원인(예: 샌드박스 오류, 로그인 만료)은 여기서 봐요.
+- 엔진 호출마다 `engine` 줄: `item`, `stage`, `attempt`, `engine`, `model`, `model_used`, `fallback_used`, `kind`, `exit_code`, `elapsed_s`, `error`(고정 문구), **실패하면 `stderr_tail`**(엔진 stderr 끝 2000자). 에러 원인(예: 샌드박스 오류, 로그인 만료)은 여기서 봐요.
 - 형식 검사에 걸린 출력은 `validation` 줄(`error`는 `check_failed:코드,…`, 글자 수만 있고 본문은 없음).
 - 실패·대기로 끝난 단계는 `stage_failed`/`stage_blocked` 줄(`item`, `stage`, `state`, `error`). 오디오·러너의 예외는 `exception` 줄에 traceback 끝 4000자.
 - **남기지 않는 것**: 프롬프트, 논문 본문, 리뷰·대본 본문, 토큰·키. `stderr_tail`에서는 프롬프트 그대로 에코된 부분을 `[prompt omitted]`로, 토큰처럼 보이는 문자열을 `[redacted]`로 바꿔요(완벽한 검열은 아니라서 로그 파일을 남에게 보내기 전에는 훑어봐요).
