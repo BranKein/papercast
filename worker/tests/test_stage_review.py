@@ -5,6 +5,7 @@ import pytest
 
 from papercast import db, paths, prompts, queue, runlog
 from papercast.config import Config, EngineConfig
+from papercast.engines import observed
 from papercast.engines.base import EngineResult
 from papercast.engines.fake import FakeEngine
 from papercast.engines.usage import Usage, Window
@@ -451,3 +452,33 @@ def test_rejected_review_is_logged_as_validation(home, paper):
     kinds = [json.loads(line)["event"] for line in lines]
     assert kinds == ["engine", "validation", "engine"]
     assert BAD not in "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    ("engine", "model", "kind", "expected"),
+    [
+        ("claude", "", "ok", {"claude": "claude-sonnet-5-5"}),
+        ("claude", "sonnet", "ok", {}),
+        ("claude", "", "limit_reached", {}),
+        ("fake", "", "ok", {}),
+    ],
+)
+def test_only_successful_cli_defaults_are_observed(
+    home, paper, engine, model, kind, expected
+):
+    item, _ = paper
+    settings = Config()
+    settings.engines["review"] = EngineConfig(engine, "", model)
+    stub = FakeEngine({"review": VALID}, model_used="claude-sonnet-5-5", kind=kind)
+    stub.name = engine
+    review.run(
+        item,
+        home,
+        settings,
+        installed=lambda _: True,
+        read_usage=lambda _: AVAILABLE,
+        get_engine=lambda _: stub,
+        workdir_timeout_s=30,
+    )
+    assert [request.model for request in stub.calls] == [model]
+    assert observed.read(home) == expected

@@ -8,7 +8,7 @@ from typing import Literal
 
 from papercast import paths, runlog
 from papercast.config import Config, EngineConfig
-from papercast.engines import select
+from papercast.engines import observed, select
 from papercast.engines.base import Engine, EngineRequest
 from papercast.engines.usage import Usage
 
@@ -159,6 +159,8 @@ def run_engine_stage(
         if not result.ok:
             state = "waiting_quota" if result.kind == "limit_reached" else "failed"
             return replace(outcome, state=state, error=result.kind), None
+        if not outcome.model and result.model_used and result.engine != "fake":
+            observed.record(home, result.engine, result.model_used)
         error = validate(result.text)
         if error is not None:
             runlog.write(
