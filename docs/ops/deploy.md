@@ -43,6 +43,17 @@ papercast/
 | desktop | `cargo bundle` 등으로 `.app` 빌드, 안에 `uv`·일꾼 wheel을 같이 넣음([runner](../architecture/runner.md) 5절). 혼자 쓸 때는 서명 없이 로컬 설치, 남에게 줄 때는 Developer ID 서명·공증 |
 | mobile | Xcode로 내 iPhone에 직접 설치(무료 계정은 7일마다 다시 설치) → 유료 개발자 계정이 생기면 TestFlight |
 
+### 백엔드 v0 배포 순서 (사용자가 할 일)
+
+코드와 Terraform 초안은 저장소에 있고, 실제 AWS 변경·비밀 값은 사용자가 vibe-infra로 해요. 명령어는 [backend/README.md](../../backend/README.md) "배포 순서"에 모두 있어요.
+
+1. `bash backend/scripts/package.sh` → arm64 ZIP(`backend/dist/`, git 제외).
+2. `aws ssm put-parameter --type SecureString`으로 기기 pepper 저장(주의: 초안은 Terraform이 읽어서 상태 파일에 값이 남아요, 미정).
+3. `backend/deploy/terraform/`을 vibe-infra `sites/vibe-papercast-api/`로 복사 → PR plan 검토 → 병합 시 apply. 필요한 변수·권한은 [Terraform README](../../backend/deploy/terraform/README.md).
+4. `aws dynamodb put-item`으로 초대 이메일 항목(`PK=INVITE#<소문자 이메일>`, `SK=INVITE`) 등록.
+5. `curl`로 스모크 테스트(토큰 없는 `/me` → 401), 앱으로 첫 로그인 → 사용자 ID를 `pending_upload_user_ids`에 추가해 다시 apply.
+6. 도메인(`api.papercast.yeonhyuk.me`)은 ACM 인증서·DNS 연결 후 `domain_name`·`certificate_arn` 변수로 켜요.
+
 ### TTS 설치
 
 기본 백엔드인 Qwen3로 로컬에서 음성을 만들려면 저장소 루트에서 일꾼을 설치해 주세요.
