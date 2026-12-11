@@ -86,9 +86,32 @@ pub struct Stage {
     pub skipped: bool,
     pub engine: Option<String>,
     pub model: Option<String>,
+    pub model_used: Option<String>,
+    #[serde(default)]
+    pub fallback_used: bool,
+    #[serde(default)]
+    pub models: BTreeMap<String, StageModel>,
     pub started_at: Option<String>,
     pub error: Option<String>,
     pub resets_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct StageModel {
+    pub engine: Option<String>,
+    pub model: Option<String>,
+    pub model_used: Option<String>,
+    #[serde(default)]
+    pub fallback_used: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct EngineInfo {
+    pub installed: bool,
+    pub default_model: Option<String>,
+    pub default_source: Option<String>,
+    pub models: Vec<String>,
+    pub model_prefixes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -347,6 +370,7 @@ pub trait Cli {
     fn retry(&mut self, id: &str, stage: Option<&str>) -> Result<Item>;
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult>;
     fn stop(&mut self) -> Result<StopResult>;
+    fn engines(&mut self) -> Result<BTreeMap<String, EngineInfo>>;
     /// One key gives `{key: value}`; `None` gives every flattened setting.
     fn config_get(&mut self, key: Option<&str>) -> Result<BTreeMap<String, Value>>;
     fn config_set(&mut self, key: &str, value: &str) -> Result<()>;
@@ -605,6 +629,15 @@ impl Cli for ProcessCli {
     fn stop(&mut self) -> Result<StopResult> {
         self.request(&["stop".into()])
     }
+    fn engines(&mut self) -> Result<BTreeMap<String, EngineInfo>> {
+        #[derive(Deserialize)]
+        struct Engines {
+            engines: BTreeMap<String, EngineInfo>,
+        }
+
+        self.request::<Engines>(&["engines".into()])
+            .map(|result| result.engines)
+    }
     fn config_get(&mut self, key: Option<&str>) -> Result<BTreeMap<String, Value>> {
         let mut args = vec!["config".into(), "get".into()];
         match key {
@@ -684,6 +717,7 @@ pub enum Call {
     Retry(String, Option<String>),
     Remove(String, bool),
     Stop,
+    Engines,
     ConfigGet(Option<String>),
     ConfigSet(String, String),
     PhoneStatus,
@@ -1199,6 +1233,31 @@ impl Cli for FakeCli {
             pid: running.map(|running| running.pid),
             killed: false,
         })
+    }
+    fn engines(&mut self) -> Result<BTreeMap<String, EngineInfo>> {
+        self.calls.push(Call::Engines);
+        Ok(BTreeMap::from([
+            (
+                "claude".into(),
+                EngineInfo {
+                    installed: true,
+                    default_model: Some("claude-sonnet-5-5".into()),
+                    default_source: Some("observed".into()),
+                    models: ["opus", "sonnet", "haiku"].map(str::to_owned).to_vec(),
+                    model_prefixes: vec!["claude-".into()],
+                },
+            ),
+            (
+                "codex".into(),
+                EngineInfo {
+                    installed: true,
+                    default_model: Some("gpt-6.2-sol".into()),
+                    default_source: Some("catalog".into()),
+                    models: vec!["gpt-6.2-sol".into()],
+                    model_prefixes: Vec::new(),
+                },
+            ),
+        ]))
     }
     fn config_get(&mut self, key: Option<&str>) -> Result<BTreeMap<String, Value>> {
         self.calls.push(Call::ConfigGet(key.map(str::to_owned)));

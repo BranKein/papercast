@@ -433,3 +433,68 @@ fn fake_config_round_trips_and_rejects_unknown_keys() {
     assert_eq!(cli.config_get(None).unwrap().len(), 1);
     assert_eq!(cli.calls.last(), Some(&Call::ConfigGet(None)));
 }
+
+#[test]
+fn item_parses_stage_models_and_defaults_missing_metadata() {
+    let mut payload = item();
+    payload["stages"]["script"] = json!({
+        "state": "done",
+        "engine": "codex",
+        "model_used": "gpt-6.2-sol",
+        "fallback_used": true,
+        "models": {
+            "script_writer": {
+                "engine": "codex", "model": null, "model_used": "gpt-6.2-sol",
+                "fallback_used": true
+            },
+            "script_editor": {"engine": "claude", "model": "sonnet"}
+        }
+    });
+    let item: Item = serde_json::from_value(payload).unwrap();
+    let script = &item.stages["script"];
+    assert_eq!(script.model_used.as_deref(), Some("gpt-6.2-sol"));
+    assert!(script.fallback_used);
+    let writer = &script.models["script_writer"];
+    assert_eq!(writer.engine.as_deref(), Some("codex"));
+    assert_eq!(writer.model, None);
+    assert_eq!(writer.model_used.as_deref(), Some("gpt-6.2-sol"));
+    assert!(writer.fallback_used);
+    let editor = &script.models["script_editor"];
+    assert_eq!(editor.model.as_deref(), Some("sonnet"));
+    assert_eq!(editor.model_used, None);
+    assert!(!editor.fallback_used);
+
+    let review = &item.stages["review"];
+    assert_eq!(review.model.as_deref(), Some("test"));
+    assert_eq!(review.model_used, None);
+    assert!(!review.fallback_used);
+    assert!(review.models.is_empty());
+}
+
+#[test]
+fn engines_builds_arguments_and_parses_catalog() {
+    let mut fixture = Fixture::new(json!({"engines": {
+        "claude": {
+            "installed": false, "default_model": null, "default_source": null,
+            "models": ["opus", "sonnet", "haiku"], "model_prefixes": ["claude-"]
+        },
+        "codex": {
+            "installed": true, "default_model": "gpt-6.2-sol", "default_source": "catalog",
+            "models": ["gpt-6.2-sol"], "model_prefixes": []
+        }
+    }}));
+    let engines = fixture.cli.engines().unwrap();
+    fixture.assert_args(&["engines"]);
+    let claude = &engines["claude"];
+    assert!(!claude.installed);
+    assert_eq!(claude.default_model, None);
+    assert_eq!(claude.default_source, None);
+    assert_eq!(claude.models, ["opus", "sonnet", "haiku"]);
+    assert_eq!(claude.model_prefixes, ["claude-"]);
+    let codex = &engines["codex"];
+    assert!(codex.installed);
+    assert_eq!(codex.default_model.as_deref(), Some("gpt-6.2-sol"));
+    assert_eq!(codex.default_source.as_deref(), Some("catalog"));
+    assert_eq!(codex.models, ["gpt-6.2-sol"]);
+    assert!(codex.model_prefixes.is_empty());
+}
