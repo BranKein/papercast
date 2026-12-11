@@ -91,16 +91,26 @@ class SignInScreen extends ConsumerWidget {
                                   .signInWithGoogle,
                         child: Semantics(
                           liveRegion: session.isBusy,
-                          child: Text(
-                            session.isBusy
-                                ? strings.signInLoading
-                                : strings.signInWithGoogle,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: session.isBusy
-                                  ? colors.text
-                                  : colors.accentInk,
-                            ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (session.isBusy) ...[
+                                CupertinoActivityIndicator(color: colors.text),
+                                const SizedBox(width: PapercastSpacing.sp2),
+                              ],
+                              Text(
+                                session.isBusy
+                                    ? strings.signInLoading
+                                    : strings.signInWithGoogle,
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: session.isBusy
+                                      ? colors.text
+                                      : colors.accentInk,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
