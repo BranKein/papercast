@@ -11,6 +11,7 @@ use papercast_service::{
 };
 
 use crate::{
+    select::{Select, SelectChanged, SelectOption},
     state::{AppState, DataSource},
     text_area::TextArea,
     theme::{Colors, FONT_MONO, FS_LG, FS_SM, R_LG, SP_2, SP_3, Theme},
@@ -29,6 +30,7 @@ const ENGINES: [(&str, &str, &str); 2] = [
     ("claude", "Claude", "claude"),
     ("codex", "Codex", "codex login"),
 ];
+const CUSTOM_MODEL: &str = "\0custom";
 const MODEL_FIELDS: [&str; 2] = ["model", "fallback_model"];
 const DEFAULT_LIMIT: i64 = 15;
 const MAX_LIMIT: i64 = 50;
@@ -168,6 +170,30 @@ fn default_model_label(engine: &str, info: Option<&EngineInfo>) -> String {
     }
 }
 
+fn model_options(engine: &str, info: Option<&EngineInfo>, saved: &str) -> Vec<SelectOption> {
+    let mut options = vec![SelectOption {
+        value: String::new(),
+        label: default_model_label(engine, info),
+    }];
+    if let Some(info) = info {
+        options.extend(info.models.iter().map(|model| SelectOption {
+            value: model.clone(),
+            label: model.clone(),
+        }));
+    }
+    if !saved.is_empty() && !options.iter().any(|option| option.value == saved) {
+        options.push(SelectOption {
+            value: saved.to_owned(),
+            label: format!("{saved} (목록에 없음)"),
+        });
+    }
+    options.push(SelectOption {
+        value: CUSTOM_MODEL.to_owned(),
+        label: "직접 입력…".to_owned(),
+    });
+    options
+}
+
 fn unknown_model(model: &str, info: Option<&EngineInfo>) -> bool {
     !model.is_empty()
         && info.is_some_and(|info| {
@@ -218,6 +244,8 @@ pub(super) struct EnginesView {
     state: Entity<AppState>,
     settings: EngineSettings,
     model_inputs: [[Entity<TextArea>; 2]; CARD_TITLES.len()],
+    model_selects: [[Entity<Select>; 2]; CARD_TITLES.len()],
+    custom_models: [[bool; 2]; CARD_TITLES.len()],
     engine_info: BTreeMap<String, EngineInfo>,
     open: bool,
     needs_load: bool,
@@ -246,14 +274,28 @@ impl EnginesView {
         });
         let model_inputs =
             std::array::from_fn(|_| std::array::from_fn(|_| cx.new(|cx| TextArea::new("", cx))));
-        let model_observers = model_inputs
+        let mut model_observers: Vec<_> = model_inputs
             .iter()
             .flatten()
             .map(|input| cx.observe(input, |_, _, cx| cx.notify()))
             .collect();
+        let model_selects = std::array::from_fn(|index| {
+            std::array::from_fn(|field| {
+                let select = cx.new(|cx| Select::new(Vec::new(), "", cx));
+                model_observers.push(cx.subscribe(
+                    &select,
+                    move |this, _, event: &SelectChanged, cx| {
+                        this.choose_model(index, field, &event.0, cx);
+                    },
+                ));
+                select
+            })
+        });
         Self {
             state,
             model_inputs,
+            model_selects,
+            custom_models: Default::default(),
             engine_info: BTreeMap::new(),
             settings: EngineSettings::default(),
             open: false,
@@ -578,81 +620,96 @@ impl EnginesView {
         let label = if fallback { "폴백 모델" } else { "모델" };
         let input = &self.model_inputs[index][field];
         let saved = &self.settings.models[index][field];
+        let custom = self.custom_models[index][field];
+        let select = &self.model_selects[index][field];
+        select.update(cx, |select, cx| {
+            select.set_options(model_options(engine, info, saved), cx);
+            select.set_selected(if custom { CUSTOM_MODEL } else { saved }, cx);
+            if select.set_disabled(disabled) {
+                cx.notify();
+            }
+        });
+
         let raw = input.read(cx).text();
         let draft = raw.trim();
         let multiline = raw.contains(['\r', '\n']);
-        let current = if saved.is_empty() {
-            default_model_label(engine, info)
-        } else {
-            saved.clone()
-        };
-        let warning = if multiline {
+        let warning = if custom && multiline {
             Some("한 줄로 적어 주세요.")
-        } else if unknown_model(draft, info) {
+        } else if unknown_model(if custom { draft } else { saved }, info) {
             Some("목록에 없는 이름이에요. 그래도 저장은 돼요. 틀리면 실행할 때 실패해요.")
         } else {
             None
         };
+        let blocked = disabled || multiline || draft == saved;
 
         div()
             .id(key)
+            .role(Role::Group)
+            .aria_label(format!("{title} {label}"))
             .flex()
             .flex_col()
             .gap(SP_2)
-            .child(detail(ui, format!("{label} · {current}")))
-            .child(
-                div()
-                    .id("input")
-                    .role(Role::Group)
-                    .aria_label(format!("{title} {label}"))
-                    .w_full()
-                    .h(px(44.0))
-                    .child(input.clone()),
-            )
+            .child(detail(ui, label))
+            .child(select.clone())
+            .when(custom, |el| {
+                el.child(
+                    div()
+                        .id("input")
+                        .role(Role::Group)
+                        .aria_label(format!("{title} {label} 직접 입력"))
+                        .w_full()
+                        .h(px(44.0))
+                        .child(input.clone()),
+                )
+            })
             .children(warning.map(|message| detail(ui, message).text_color(ui.wait)))
-            .children(
-                info.filter(|info| !info.models.is_empty())
-                    .map(|info| detail(ui, format!("고를 수 있어요: {}", info.models.join(", ")))),
-            )
-            .child(div().flex().flex_wrap().gap(SP_2).children(
-                [("저장", false), ("CLI 기본으로", true)].map(|(action, reset)| {
-                    let blocked = disabled
-                        || if reset {
-                            saved.is_empty() && raw.is_empty()
-                        } else {
-                            multiline || draft == saved
-                        };
-                    button(action, action, ButtonKind::Secondary, blocked, ui)
-                        .aria_label(format!("{title} {label} {action}"))
-                        .when(!blocked, |el| {
-                            el.on_click(cx.listener(move |this, _, _, cx| {
-                                this.save_model(index, field, reset, cx);
-                            }))
-                        })
-                }),
-            ))
+            .when(custom, |el| {
+                el.child(
+                    div().flex().child(
+                        button("save", "저장", ButtonKind::Secondary, blocked, ui)
+                            .aria_label(format!("{title} {label} 저장"))
+                            .when(!blocked, |el| {
+                                el.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.save_model(index, field, cx);
+                                }))
+                            }),
+                    ),
+                )
+            })
     }
 
-    fn save_model(&mut self, index: usize, field: usize, reset: bool, cx: &mut Context<Self>) {
-        let input = &self.model_inputs[index][field];
-        let raw = input.read(cx).text();
-        if !reset && raw.contains(['\r', '\n']) {
+    fn choose_model(&mut self, index: usize, field: usize, value: &str, cx: &mut Context<Self>) {
+        if self.busy || !self.loaded || self.disabled_reason(cx).is_some() {
+            cx.notify();
             return;
         }
-        let value = if reset {
-            String::new()
+        let custom = value == CUSTOM_MODEL;
+        self.custom_models[index][field] = custom;
+        if custom {
+            let saved = &self.settings.models[index][field];
+            self.model_inputs[index][field].update(cx, |input, cx| input.set_text(saved, cx));
         } else {
-            raw.trim().to_owned()
-        };
-        let submitted = raw.to_owned();
+            self.persist_model(index, field, value.to_owned(), cx);
+        }
+        cx.notify();
+    }
+
+    fn save_model(&mut self, index: usize, field: usize, cx: &mut Context<Self>) {
+        let raw = self.model_inputs[index][field].read(cx).text();
+        if !raw.contains(['\r', '\n']) {
+            self.persist_model(index, field, raw.trim().to_owned(), cx);
+        }
+    }
+
+    fn persist_model(&mut self, index: usize, field: usize, value: String, cx: &mut Context<Self>) {
+        if self.settings.models[index][field] == value {
+            return;
+        }
         let key = MODEL_FIELDS[field];
         self.save(
             stage_changes(index, &[(key, &value)]),
-            move |this, cx| {
-                let input = &this.model_inputs[index][field];
-                if input.read(cx).text() == submitted {
-                    input.update(cx, |input, cx| input.set_text(&value, cx));
-                }
+            move |this, _| {
+                this.custom_models[index][field] = false;
                 this.settings.models[index][field] = value;
             },
             cx,
@@ -897,7 +954,7 @@ impl Render for EnginesView {
             .child(
                 card(ui)
                     .child(heading("단계별 엔진"))
-                    .child(detail(ui, "모델 설정을 비워 두면 CLI 기본 모델을 사용해요."))
+                    .child(detail(ui, "CLI 기본을 고르면 해당 CLI의 기본 모델을 사용해요."))
                     .children((0..CARD_TITLES.len()).map(|index| self.stage_choices(index, disabled, ui, cx))),
             )
             .child(
@@ -1026,6 +1083,49 @@ mod tests {
         );
         assert_eq!(default_model_label("codex", None), "CLI 기본 (모름)");
         assert_eq!(default_model_label("", None), "폴백 없음");
+    }
+
+    #[test]
+    fn model_options_put_default_first_and_custom_last() {
+        let mut info = EngineInfo {
+            installed: true,
+            default_model: Some("sonnet".into()),
+            default_source: None,
+            models: vec!["sonnet".into(), "opus".into()],
+            model_prefixes: Vec::new(),
+        };
+        for (source, expected) in [
+            (Some("observed"), "CLI 기본 (sonnet)"),
+            (Some("catalog"), "CLI 기본 (추정: sonnet)"),
+            (None, "CLI 기본 (아직 몰라요 — 한 번 돌리면 알려 드려요)"),
+        ] {
+            info.default_source = source.map(str::to_owned);
+            let options = model_options("claude", Some(&info), "pinned");
+            assert_eq!(
+                options
+                    .iter()
+                    .map(|option| option.value.as_str())
+                    .collect::<Vec<_>>(),
+                ["", "sonnet", "opus", "pinned", CUSTOM_MODEL]
+            );
+            assert_eq!(
+                options
+                    .iter()
+                    .map(|option| option.label.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    expected,
+                    "sonnet",
+                    "opus",
+                    "pinned (목록에 없음)",
+                    "직접 입력…"
+                ]
+            );
+        }
+        assert_eq!(model_options("claude", Some(&info), "sonnet").len(), 4);
+        let options = model_options("claude", None, "");
+        assert_eq!(options.len(), 2);
+        assert_eq!(options[0].label, "CLI 기본 (모름)");
     }
 
     #[test]
