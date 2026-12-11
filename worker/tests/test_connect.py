@@ -1,6 +1,9 @@
 import base64
 import hashlib
 import json
+import os
+import signal
+import stat
 from contextlib import contextmanager
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -133,9 +136,23 @@ def login():
         yield flow
 
 
-def test_connect_flow(login, monkeypatch):
+def test_connect_flow(login, monkeypatch, home):
     monkeypatch.setattr(connect.socket, "gethostname", lambda: "Listening Mac.local")
-    assert login.connect() == {"connected": True, "device_id": DEVICE_ID}
+    pid_file = home / connect.PID_FILE
+    stale_homes = []
+    monkeypatch.setattr(connect, "cancel_stale", stale_homes.append)
+
+    def browser(url):
+        assert stale_homes == [home]
+        assert pid_file.read_text() == str(os.getpid())
+        assert stat.S_IMODE(pid_file.stat().st_mode) == 0o600
+        return login.open_browser(url)
+
+    assert login.connect(home=home, open_browser=browser) == {
+        "connected": True,
+        "device_id": DEVICE_ID,
+    }
+    assert not pid_file.exists()
     form = login.requests[0][1]
     state = login.auth_query["state"]
     redirect_uri = login.auth_query["redirect_uri"]
@@ -200,9 +217,40 @@ def test_login_cancelled(login):
 @pytest.mark.parametrize(
     "opened, code", [(True, "login_timeout"), (False, "browser_unavailable")]
 )
-def test_missing_callback(login, opened, code):
+def test_missing_callback(login, home, opened, code):
+    pid_file = home / connect.PID_FILE
+
+    def browser(_url):
+        assert pid_file.read_text() == str(os.getpid())
+        return opened
+
     with pytest.raises(connect.PhoneError, match=f"^{code}$"):
-        login.connect(open_browser=lambda _: opened, timeout_s=0.02)
+        login.connect(home=home, open_browser=browser, timeout_s=0.02)
+    assert not pid_file.exists()
+    assert login.requests == []
+
+
+def test_sigterm_during_callback_wait(login, home):
+    pid_file = home / connect.PID_FILE
+    previous_term = signal.getsignal(signal.SIGTERM)
+    previous_alarm = signal.signal(
+        signal.SIGALRM, lambda *_: signal.raise_signal(signal.SIGTERM)
+    )
+
+    def browser(_url):
+        assert pid_file.exists()
+        signal.setitimer(signal.ITIMER_REAL, 0.02)
+        return True
+
+    try:
+        with pytest.raises(connect.PhoneError, match="^login_cancelled$"):
+            login.connect(home=home, open_browser=browser)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_alarm)
+
+    assert signal.getsignal(signal.SIGTERM) == previous_term
+    assert not pid_file.exists()
     assert login.requests == []
 
 

@@ -1,11 +1,13 @@
 import json
+import os
+import signal
 from subprocess import CompletedProcess
 
 import pytest
 import test_connect
 from test_connect import DEVICE_ID, DEVICE_SECRET, ID_TOKEN, PRIVATE
 
-from papercast import cli, config, lock, paths, sync
+from papercast import cli, config, connect, lock, paths, sync
 
 login = test_connect.login
 
@@ -59,6 +61,77 @@ def test_phone_connect_missing_config(invoke):
         "code": "error",
         "message": "missing_api_base_url",
     }
+
+
+@pytest.mark.parametrize("value", [None, "invalid", "-1", "0", str(os.getpid())])
+def test_phone_cancel_without_target(home, invoke, monkeypatch, value):
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("No process should be probed")
+
+    pid_file = home / connect.PID_FILE
+    if value is not None:
+        home.mkdir()
+        pid_file.write_text(value)
+    monkeypatch.setattr(connect.os, "kill", unexpected)
+    monkeypatch.setattr(connect.subprocess, "run", unexpected)
+    assert invoke("phone", "cancel") == {"cancelled": False}
+    assert pid_file.exists() == (value == str(os.getpid()))
+
+
+@pytest.mark.parametrize("process", ["missing", "unrelated", "exits", "stuck"])
+def test_phone_cancel(home, invoke, monkeypatch, process):
+    pid = 12345 if os.getpid() != 12345 else 12346
+    home.mkdir()
+    pid_file = home / connect.PID_FILE
+    pid_file.write_text(str(pid))
+    signals = []
+    elapsed = 0.0
+
+    def run(argv, **kwargs):
+        assert process != "missing"
+        assert argv == ["ps", "-p", str(pid), "-o", "command="]
+        assert kwargs == {
+            "check": False,
+            "capture_output": True,
+            "text": True,
+            "timeout": 5,
+        }
+        command = (
+            "/usr/bin/echo papercast-cli phone connect"
+            if process == "unrelated"
+            else "/tool/bin/python3 /tool/bin/papercast-cli --json "
+            "--home /Library/Application Support/Papercast phone connect"
+        )
+        return CompletedProcess(argv, 0, stdout=command)
+
+    def kill(target, signum):
+        assert target == pid
+        signals.append(signum)
+        if process == "missing" or process == "exits" and elapsed > 0:
+            raise ProcessLookupError
+
+    def sleep(delay):
+        nonlocal elapsed
+        assert 0 < delay <= 0.05
+        elapsed += delay
+
+    monkeypatch.setattr(connect.subprocess, "run", run)
+    monkeypatch.setattr(connect.os, "kill", kill)
+    monkeypatch.setattr(connect, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(connect, "sleep", sleep)
+    if process == "stuck":
+        assert (
+            invoke("phone", "cancel", exit_code=1)["error"]["message"]
+            == "cancel_failed"
+        )
+        assert pid_file.read_text() == str(pid)
+        assert elapsed == 3
+    else:
+        assert invoke("phone", "cancel") == {"cancelled": process == "exits"}
+        assert not pid_file.exists()
+    assert [signum for signum in signals if signum] == (
+        [signal.SIGTERM] if process in {"exits", "stuck"} else []
+    )
 
 
 @pytest.mark.parametrize("source", [None, "keychain", "env"])

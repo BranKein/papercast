@@ -3,16 +3,20 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
+import signal
 import socket
 import subprocess
+import threading
 import webbrowser
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Event, Thread
-from time import monotonic
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlencode
 from urllib.request import Request, build_opener
@@ -22,6 +26,13 @@ from papercast.config import Config
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+PID_FILE = "phone-connect.pid"
+CONNECT_COMMAND = re.compile(
+    r"^(?:(?:\S*/)?[Pp]ython(?:\d+(?:\.\d+)?)?\s+)?"
+    r"(?:(?:\S*/)?papercast(?:-cli)?|-m\s+papercast\.cli)\s+"
+    r"(?:(?:--json|--home(?:=|\s+)\S.*?)\s+)*"
+    r"phone\s+(?:(?:--json|--home(?:=|\s+)\S.*?)\s+)*connect(?:\s|$)"
+)
 
 
 class PhoneError(Exception):
@@ -31,8 +42,92 @@ class PhoneError(Exception):
         super().__init__(self.code)
 
 
+def _remove_pid_file(path: Path, original: os.stat_result) -> None:
+    # Another connect may have claimed the path while cancellation was waiting.
+    with suppress(FileNotFoundError):
+        if os.path.samestat(path.stat(), original):
+            path.unlink()
+
+
+def cancel_stale(home: Path) -> bool:
+    path = home / PID_FILE
+    try:
+        try:
+            with path.open(encoding="ascii") as stream:
+                original = os.fstat(stream.fileno())
+                value = stream.read().strip()
+                pid = int(value) if value.isdecimal() else 0
+        except FileNotFoundError:
+            return False
+        except ValueError:
+            pid = 0
+
+        if pid == os.getpid():
+            return False
+
+        if pid > 0:
+            try:
+                with suppress(PermissionError):
+                    os.kill(pid, 0)
+                result = subprocess.run(
+                    ["ps", "-p", str(pid), "-o", "command="],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if result.returncode == 0 and CONNECT_COMMAND.match(
+                    result.stdout.lstrip()
+                ):
+                    os.kill(pid, signal.SIGTERM)
+                    deadline = monotonic() + 3
+                    while True:
+                        try:
+                            os.kill(pid, 0)
+                        except ProcessLookupError:
+                            _remove_pid_file(path, original)
+                            return True
+                        remaining = deadline - monotonic()
+                        if remaining <= 0:
+                            raise PhoneError("cancel_failed")
+                        sleep(min(0.05, remaining))
+            except (ProcessLookupError, OverflowError):
+                pass
+
+        _remove_pid_file(path, original)
+        return False
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        raise PhoneError("cancel_failed") from None
+
+
+@contextmanager
+def _track_connection(home: Path | None):
+    if home is None:
+        yield
+        return
+
+    cancel_stale(home)
+    path = home / PID_FILE
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=home) as temporary:
+            candidate = Path(temporary) / PID_FILE
+            fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as stream:
+                stream.write(str(os.getpid()))
+            original = candidate.stat()
+            try:
+                # Publish a complete PID without replacing another connect's file.
+                path.hardlink_to(candidate)
+                yield
+            finally:
+                _remove_pid_file(path, original)
+    except OSError:
+        raise PhoneError("cancel_failed") from None
+
+
 def _receive_code(auth_url, client_id, challenge, state, open_browser, timeout_s, now):
-    received = Event()
+    received = threading.Event()
     code = error = None
 
     class Handler(BaseHTTPRequestHandler):
@@ -103,7 +198,7 @@ def _receive_code(auth_url, client_id, challenge, state, open_browser, timeout_s
             quote_via=quote,
         )
         deadline = now() + timeout_s
-        thread = Thread(
+        thread = threading.Thread(
             target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
         )
         thread.start()
@@ -165,12 +260,49 @@ def connect(
     settings: Config,
     *,
     name: str | None = None,
+    home: Path | None = None,
     open_browser=webbrowser.open,
     timeout_s: float = 300,
     google_auth_url: str = GOOGLE_AUTH_URL,
     google_token_url: str = GOOGLE_TOKEN_URL,
     run_keychain=subprocess.run,
     now=monotonic,
+) -> dict:
+    def cancel_login(_signum, _frame):
+        # Let cleanup finish even if another caller requests cancellation.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise PhoneError("login_cancelled")
+
+    main_thread = threading.current_thread() is threading.main_thread()
+    previous = signal.getsignal(signal.SIGTERM) if main_thread else None
+    try:
+        if main_thread:
+            signal.signal(signal.SIGTERM, cancel_login)
+        with _track_connection(home):
+            return _connect(
+                settings,
+                name,
+                open_browser,
+                timeout_s,
+                google_auth_url,
+                google_token_url,
+                run_keychain,
+                now,
+            )
+    finally:
+        if main_thread:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def _connect(
+    settings: Config,
+    name,
+    open_browser,
+    timeout_s,
+    google_auth_url,
+    google_token_url,
+    run_keychain,
+    now,
 ) -> dict:
     base_url = settings.sync.api_base_url
     client_id = settings.sync.google_desktop_client_id
@@ -211,7 +343,9 @@ def connect(
             google=True,
         )
         id_token = _required_string(token, "id_token")
-    except PhoneError:
+    except PhoneError as error:
+        if error.code == "login_cancelled":
+            raise
         raise PhoneError("google_exchange_failed") from None
 
     session = _post(
@@ -239,6 +373,9 @@ def connect(
         sync.save_credentials(credentials, run=run_keychain)
     except OSError:
         raise PhoneError("keychain_write_failed") from None
-    with suppress(PhoneError):
+    try:
         _post(opener, f"{base_url}/auth/logout", {}, expected=204, access=access)
+    except PhoneError as error:
+        if error.code == "login_cancelled":
+            raise
     return {"connected": True, "device_id": credentials.device_id}
