@@ -237,12 +237,12 @@ final class PlayerController extends Notifier<PlayerState>
 
   Future<void> _loadSubtitles(EpisodeDetail detail) async {
     var lines = const <SubtitleLine>[];
-    if (detail.hasScript && detail.hasTimings) {
+    if (detail.hasTimings) {
       try {
-        final (script, timings) = await (
-          _readArtifact(_api.getScriptUrl(id)),
-          _readArtifact(_api.getTimingsUrl(id)),
-        ).wait;
+        final timings = await _readArtifact(_api.getTimingsUrl(id));
+        final script = !timingsHaveText(timings) && detail.hasScript
+            ? await _readArtifact(_api.getScriptUrl(id))
+            : null;
         lines = parseSubtitles(script, timings);
       } catch (_) {
         // Missing or unreadable subtitles must not interrupt playback.
