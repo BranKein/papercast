@@ -1,24 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:papercast/core/api/models.dart';
-import 'package:papercast/features/auth/application/session_controller.dart';
 import 'package:papercast/features/episodes/application/episodes_controller.dart';
 
 import 'support/episode_api.dart';
-
-Future<SessionState> waitForSession(ProviderContainer container) {
-  final ready = Completer<SessionState>();
-  final subscription = container.listen<SessionState>(
-    sessionControllerProvider,
-    (SessionState? _, SessionState next) {
-      if (next.status != SessionStatus.unknown) ready.complete(next);
-    },
-  );
-  return ready.future.whenComplete(subscription.close);
-}
 
 void main() {
   test('first page uses the contract limit and keeps API order', () async {

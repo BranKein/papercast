@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:papercast/core/api/api_client.dart';
 import 'package:papercast/core/api/fake_api.dart';
@@ -58,3 +60,14 @@ ListeningProgress testProgress(ListeningState state, {int day = 10}) =>
       updatedAt: DateTime.utc(2026, 12, day),
       deviceId: 'test',
     );
+
+Future<SessionState> waitForSession(ProviderContainer container) {
+  final ready = Completer<SessionState>();
+  final subscription = container.listen<SessionState>(
+    sessionControllerProvider,
+    (SessionState? _, SessionState next) {
+      if (next.status != SessionStatus.unknown) ready.complete(next);
+    },
+  );
+  return ready.future.whenComplete(subscription.close);
+}
