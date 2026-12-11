@@ -39,7 +39,20 @@ struct StageEngines {
 
 impl StageEngines {
     fn allows(self, fallback: bool, candidate: &str) -> bool {
-        candidate.is_empty() || candidate != if fallback { self.engine } else { self.fallback }
+        !fallback || candidate.is_empty() || candidate != self.engine
+    }
+}
+
+fn choose_engine(current: StageEngines, candidate: &'static str) -> StageEngines {
+    let fallback = if current.fallback == candidate && !candidate.is_empty() {
+        let [(first, _, _), (second, _, _)] = ENGINES;
+        if candidate == first { second } else { first }
+    } else {
+        current.fallback
+    };
+    StageEngines {
+        engine: candidate,
+        fallback,
     }
 }
 
@@ -356,8 +369,7 @@ impl EnginesView {
 
     fn save(
         &mut self,
-        key: String,
-        value: String,
+        changes: Vec<(String, String)>,
         apply: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -366,12 +378,15 @@ impl EnginesView {
         }
         self.busy = true;
         self.error = None;
+        let multiple_changes = changes.len() > 1;
         let view = cx.weak_entity();
         self.state.update(cx, |state, cx| {
             state.with_cli(
                 cx,
                 move |cli| {
-                    cli.config_set(&key, &value)?;
+                    for (key, value) in changes {
+                        cli.config_set(&key, &value)?;
+                    }
                     // Changing the writer can also change inherited script stage settings.
                     Ok(EngineSettings::load(cli))
                 },
@@ -395,6 +410,11 @@ impl EnginesView {
                                     ));
                                 }
                                 Err(error) => {
+                                    if multiple_changes {
+                                        this.loaded = false;
+                                        this.needs_load = true;
+                                        this.load_if_needed(cx);
+                                    }
                                     this.error = Some(format!("저장하지 못했어요. {error}"))
                                 }
                             }
@@ -466,22 +486,31 @@ impl EnginesView {
                                     !blocked && !selected,
                                     |el| {
                                         el.on_click(cx.listener(move |this, _, _, cx| {
-                                            if !this.settings.stages[index]
-                                                .allows(fallback, candidate)
-                                            {
+                                            let current = this.settings.stages[index];
+                                            if !current.allows(fallback, candidate) {
                                                 return;
                                             }
-                                            this.save(
+                                            let next = if fallback {
+                                                StageEngines {
+                                                    fallback: candidate,
+                                                    ..current
+                                                }
+                                            } else {
+                                                choose_engine(current, candidate)
+                                            };
+                                            let mut changes = vec![(
                                                 format!("engines.{stage}.{field}"),
                                                 candidate.to_owned(),
-                                                move |this, _| {
-                                                    let setting = &mut this.settings.stages[index];
-                                                    if fallback {
-                                                        setting.fallback = candidate;
-                                                    } else {
-                                                        setting.engine = candidate;
-                                                    }
-                                                },
+                                            )];
+                                            if !fallback && next.fallback != current.fallback {
+                                                changes.push((
+                                                    format!("engines.{stage}.fallback"),
+                                                    next.fallback.to_owned(),
+                                                ));
+                                            }
+                                            this.save(
+                                                changes,
+                                                move |this, _| this.settings.stages[index] = next,
                                                 cx,
                                             );
                                         }))
@@ -588,8 +617,7 @@ impl EnginesView {
         let (stage, _) = STAGES[index];
         let key = MODEL_FIELDS[field];
         self.save(
-            format!("engines.{stage}.{key}"),
-            value.clone(),
+            vec![(format!("engines.{stage}.{key}"), value.clone())],
             move |this, cx| {
                 let input = &this.model_inputs[index][field];
                 if input.read(cx).text() == submitted {
@@ -631,8 +659,7 @@ impl EnginesView {
                         .when(!blocked, |el| {
                             el.on_click(cx.listener(move |this, _, _, cx| {
                                 this.save(
-                                    limit_key(engine),
-                                    next.to_string(),
+                                    vec![(limit_key(engine), next.to_string())],
                                     move |this, _| this.settings.limits[index] = next,
                                     cx,
                                 );
@@ -966,12 +993,38 @@ mod tests {
     }
 
     #[test]
-    fn cannot_choose_the_same_engine_for_both_roles() {
+    fn only_fallback_choices_exclude_the_primary_engine() {
         let setting = EngineSettings::default().stages[0];
-        assert!(!setting.allows(false, "codex"));
+        assert!(setting.allows(false, "claude"));
+        assert!(setting.allows(false, "codex"));
         assert!(!setting.allows(true, "claude"));
         assert!(setting.allows(true, "codex"));
         assert!(setting.allows(true, ""));
+    }
+
+    #[test]
+    fn choosing_a_primary_engine_swaps_a_matching_fallback() {
+        let script = EngineSettings::default().stages[1];
+        let review = EngineSettings::default().stages[0];
+        assert_eq!(choose_engine(script, "claude"), review);
+        assert_eq!(choose_engine(review, "codex"), script);
+    }
+
+    #[test]
+    fn choosing_a_primary_engine_keeps_other_fallbacks() {
+        let script = EngineSettings::default().stages[1];
+        assert_eq!(choose_engine(script, "codex"), script);
+        let without_fallback = StageEngines {
+            fallback: "",
+            ..script
+        };
+        assert_eq!(
+            choose_engine(without_fallback, "claude"),
+            StageEngines {
+                engine: "claude",
+                fallback: ""
+            }
+        );
     }
 
     #[test]
