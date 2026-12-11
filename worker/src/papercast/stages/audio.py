@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from papercast.script_check import NAMES
+
 SR = 24_000
 GAP_MS, CHAPTER_MS = 350, 800
 PCM16_MONO = (1, 2, SR)
@@ -343,12 +345,37 @@ def _open_cached_line(path: Path) -> Iterator[wave.Wave_read]:
         raise ValueError(f"{path}: expected 24 kHz mono PCM16") from exc
 
 
+def with_script_text(timings: dict, lines: list[dict]) -> dict:
+    """Attach the same speaker names and display text used by script.md."""
+    if not isinstance(timings["lines"], list) or not isinstance(lines, list):
+        raise TypeError("Timing and script lines must be arrays")
+    enriched = []
+    for timing, line in zip(timings["lines"], lines, strict=True):
+        if not isinstance(line["text"], str):
+            raise TypeError("Script text must be a string")
+        if (
+            not all(
+                type(timing[key]) in (int, float) and math.isfinite(timing[key])
+                for key in ("start_s", "end_s")
+            )
+            or not 0 <= timing["start_s"] <= timing["end_s"]
+        ):
+            raise ValueError("Invalid line timing")
+        enriched.append(
+            {**timing, "speaker": NAMES[line["speaker"]], "text": line["text"]}
+        )
+    return {**timings, "lines": enriched}
+
+
 def _timings(
-    line_frames: list[tuple[int, int]], frames_total: int, speed: float = 1.0
+    line_frames: list[tuple[int, int]],
+    frames_total: int,
+    lines: list[dict],
+    speed: float = 1.0,
 ) -> dict:
     # Use the PCM timeline and ignore AAC encoder priming delay.
     frames_per_second = SR * speed
-    return {
+    timings = {
         "version": 1,
         "duration_s": round(frames_total / frames_per_second, 3),
         "lines": [
@@ -359,6 +386,8 @@ def _timings(
             for start, end in line_frames
         ],
     }
+
+    return with_script_text(timings, lines)
 
 
 def timings_from_cache(script: dict, cache_dir: Path) -> dict:
@@ -377,7 +406,7 @@ def timings_from_cache(script: dict, cache_dir: Path) -> dict:
         start = frames_total + _pause_frames(lines, i, starts)
         frames_total = start + frames
         line_frames.append((start, frames_total))
-    return _timings(line_frames, frames_total)
+    return _timings(line_frames, frames_total, lines)
 
 
 def write_timings(path: Path, timings: dict) -> None:
@@ -482,6 +511,6 @@ def render(
         m4a.replace(out_m4a)
         write_timings(
             out_m4a.with_name("timings.json"),
-            _timings(line_frames, frames_total, speed),
+            _timings(line_frames, frames_total, lines, speed),
         )
     return AudioResult(frames_total / (SR * speed), len(lines), lines_new)

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from papercast import events, paths, runner
+from papercast import events, paths, runner, script_check
 from papercast.stages import audio
 from papercast.stages.audio import (
     BUNDLED_VOICES,
@@ -37,7 +37,7 @@ def audio_paths(tmp_path):
 def make_script(*texts):
     return {
         "lines": [
-            {"speaker": "AB"[i % 2], "tts_text": text, "style": "warm"}
+            {"speaker": "AB"[i % 2], "text": text, "tts_text": text, "style": "warm"}
             for i, text in enumerate(texts)
         ],
         "chapters": [{"start_line": 0}],
@@ -91,6 +91,10 @@ def test_fake_writes_timings_and_reuses_cached_lines(audio_paths):
     script = make_script("가", "나다", "라마바", "사")
     script["chapters"].append({"start_line": 2})
     script["lines"][2]["pause_after_ms"] = 625
+    script["title"] = "Test"
+    for chapter in script["chapters"]:
+        chapter["title"] = "Chapter"
+    script["lines"][0]["text"] = "GPT-4 **원문**"
     timings = audio_paths["out_m4a"].with_name("timings.json")
 
     first = render(script, backend="fake", convert=write_marker, **audio_paths)
@@ -104,6 +108,12 @@ def test_fake_writes_timings_and_reuses_cached_lines(audio_paths):
             {"start_s": 1.895, "end_s": 1.915},
         ],
     }
+    for timing, line in zip(expected["lines"], script["lines"], strict=True):
+        timing.update(speaker=script_check.NAMES[line["speaker"]], text=line["text"])
+        assert f"**{timing['speaker']}**: {timing['text']}" in script_check.to_md(
+            script
+        )
+        assert list(timing) == ["start_s", "end_s", "speaker", "text"]
     assert json.loads(timings.read_text(encoding="utf-8")) == expected
     assert timings_from_cache(script, audio_paths["cache_dir"]) == expected
     timings.unlink()
@@ -136,9 +146,10 @@ def test_fake_applies_speed_after_reusing_cached_lines(audio_paths, speed):
     for line, original_line in zip(
         timings["lines"], original_timings["lines"], strict=True
     ):
-        assert line == pytest.approx(
-            {key: value / speed for key, value in original_line.items()}, abs=0.00051
-        )
+        for key in ("start_s", "end_s"):
+            assert line[key] == pytest.approx(original_line[key] / speed, abs=0.00051)
+        for key in ("speaker", "text"):
+            assert line[key] == original_line[key]
     assert timings_from_cache(script, audio_paths["cache_dir"]) == original_timings
 
 

@@ -592,6 +592,8 @@ class TtsSample:
                 ],
                 "chapters": [{"start_line": 0}],
             }
+            for line in script["lines"]:
+                line["text"] = line["tts_text"]
             output = root / "tmp" / "tts-sample.m4a"
             output.parent.mkdir(parents=True, exist_ok=True)
             with (
