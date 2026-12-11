@@ -8,6 +8,7 @@ mod profile;
 mod route;
 mod run;
 mod sample;
+pub mod select;
 mod settings;
 mod state;
 mod text_area;

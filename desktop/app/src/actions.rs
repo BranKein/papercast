@@ -33,6 +33,7 @@ pub fn go_to(route: Route) -> Box<dyn gpui::Action> {
 
 pub fn bind_keys(cx: &mut App) {
     crate::text_area::bind_keys(cx);
+    crate::select::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("cmd-k", FocusSearch, Some("Shell")),
         KeyBinding::new("cmd-n", NewPaper, Some("Shell")),
