@@ -320,6 +320,16 @@ pub struct TtsSample {
     pub speed: f64,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct PhoneStatus {
+    pub api_base_url_set: bool,
+    pub client_id_set: bool,
+    pub client_secret_set: bool,
+    pub connected: bool,
+    pub source: Option<String>,
+    pub device_id: Option<String>,
+}
+
 pub trait Cli {
     fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>>;
     fn status(&mut self) -> Result<Status>;
@@ -340,6 +350,9 @@ pub trait Cli {
     /// One key gives `{key: value}`; `None` gives every flattened setting.
     fn config_get(&mut self, key: Option<&str>) -> Result<BTreeMap<String, Value>>;
     fn config_set(&mut self, key: &str, value: &str) -> Result<()>;
+    fn phone_status(&mut self) -> Result<PhoneStatus>;
+    fn phone_connect(&mut self) -> Result<()>;
+    fn phone_disconnect(&mut self) -> Result<()>;
     fn prompt_list(&mut self) -> Result<Vec<PromptInfo>>;
     fn prompt_get(&mut self, kind: &str) -> Result<PromptDetail>;
     fn prompt_set(&mut self, kind: &str, text: &str) -> Result<()>;
@@ -428,6 +441,20 @@ struct OneItem {
 }
 
 impl Cli for ProcessCli {
+    fn phone_status(&mut self) -> Result<PhoneStatus> {
+        self.request(&["phone".into(), "status".into()])
+    }
+
+    fn phone_connect(&mut self) -> Result<()> {
+        self.request::<Value>(&["phone".into(), "connect".into()])
+            .map(drop)
+    }
+
+    fn phone_disconnect(&mut self) -> Result<()> {
+        self.request::<Value>(&["phone".into(), "disconnect".into()])
+            .map(drop)
+    }
+
     fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>> {
         let mut args = vec!["list".into()];
         if let Some(status) = &options.status {
@@ -653,6 +680,9 @@ pub enum Call {
     Stop,
     ConfigGet(Option<String>),
     ConfigSet(String, String),
+    PhoneStatus,
+    PhoneConnect,
+    PhoneDisconnect,
     PromptList,
     PromptGet(String),
     PromptSet(String, String),
@@ -668,6 +698,8 @@ pub struct FakeCli {
     pub calls: Vec<Call>,
     pub config: BTreeMap<String, Value>,
     pub prompts: BTreeMap<String, String>,
+    pub phone: PhoneStatus,
+    pub phone_connect_error: Option<&'static str>,
 }
 
 const PROMPT_KINDS: [&str; 5] = [
@@ -766,6 +798,41 @@ fn fake_error(exit_code: i32, code: &str, message: &str) -> Error {
 }
 
 impl Cli for FakeCli {
+    fn phone_status(&mut self) -> Result<PhoneStatus> {
+        self.calls.push(Call::PhoneStatus);
+        Ok(self.phone.clone())
+    }
+
+    fn phone_connect(&mut self) -> Result<()> {
+        self.calls.push(Call::PhoneConnect);
+        for (configured, code) in [
+            (self.phone.api_base_url_set, "missing_api_base_url"),
+            (self.phone.client_id_set, "missing_client_id"),
+            (self.phone.client_secret_set, "missing_client_secret"),
+        ] {
+            if !configured {
+                return Err(fake_error(1, "error", code));
+            }
+        }
+        if let Some(code) = self.phone_connect_error {
+            return Err(fake_error(1, "error", code));
+        }
+        self.phone.connected = true;
+        self.phone.source = Some("keychain".into());
+        self.phone.device_id = Some("fake-device-id".into());
+        Ok(())
+    }
+
+    fn phone_disconnect(&mut self) -> Result<()> {
+        self.calls.push(Call::PhoneDisconnect);
+        if self.phone.source.as_deref() != Some("env") {
+            self.phone.connected = false;
+            self.phone.source = None;
+            self.phone.device_id = None;
+        }
+        Ok(())
+    }
+
     fn list(&mut self, options: &ListOptions) -> Result<Vec<Item>> {
         self.calls.push(Call::List(options.clone()));
         let mut items: Vec<_> = self
@@ -1404,6 +1471,42 @@ if [ -f fail ]; then exit 1; fi
 
         fixture.cli.tts_sample(None, None).unwrap();
         assert_eq!(fixture.args(), ["--json", "tts-sample"]);
+    }
+
+    #[test]
+    fn phone_commands_pass_home_and_parse_status() {
+        let mut fixture = PromptFixture::new();
+        let home = fixture.directory.join("data home");
+        fixture.cli.home = Some(home.clone());
+        fixture.response(json!({
+            "api_base_url_set": true,
+            "client_id_set": false,
+            "client_secret_set": true,
+            "connected": true,
+            "source": "env",
+            "device_id": "12345678-abcd"
+        }));
+        assert_eq!(
+            fixture.cli.phone_status().unwrap(),
+            PhoneStatus {
+                api_base_url_set: true,
+                client_secret_set: true,
+                connected: true,
+                source: Some("env".into()),
+                device_id: Some("12345678-abcd".into()),
+                ..PhoneStatus::default()
+            }
+        );
+        let args = |action| ["--json", "--home", home.to_str().unwrap(), "phone", action];
+        assert_eq!(fixture.args(), args("status"));
+
+        fixture.response(json!({"connected": true, "device_id": "12345678-abcd"}));
+        fixture.cli.phone_connect().unwrap();
+        assert_eq!(fixture.args(), args("connect"));
+
+        fixture.response(json!({"disconnected": true, "server_device_kept": true}));
+        fixture.cli.phone_disconnect().unwrap();
+        assert_eq!(fixture.args(), args("disconnect"));
     }
 
     #[test]

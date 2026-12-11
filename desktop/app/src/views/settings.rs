@@ -1,4 +1,5 @@
 mod account;
+mod phone;
 mod security;
 
 use std::time::Duration;
@@ -102,7 +103,8 @@ fn pick_data_home(state: Entity<AppState>, cx: &mut App) {
 /// Settings screen: appearance and sample device/account information.
 pub struct SettingsView {
     state: Entity<AppState>,
-    pub(super) engines: Entity<super::engines::EnginesView>,
+    engines: Entity<super::engines::EnginesView>,
+    phone: phone::PhoneCard,
     welcome: Option<Entity<Welcome>>,
     sample_pending: bool,
     sample_player: Option<(TtsSample, Player)>,
@@ -113,7 +115,10 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
-        let observer = cx.observe(&state, |_, _, cx| cx.notify());
+        let observer = cx.observe(&state, |this, _, cx| {
+            this.update_phone_cli(cx);
+            cx.notify();
+        });
         let episode = cx.global::<Handle>().0.clone();
         let episode_observer = cx.observe(&episode, |this, episode, cx| {
             if episode.read(cx).snapshot().playing
@@ -125,6 +130,7 @@ impl SettingsView {
         Self {
             engines: cx.new(|cx| super::engines::EnginesView::new(state.clone(), cx)),
             state,
+            phone: phone::PhoneCard::default(),
             welcome: None,
             sample_pending: false,
             sample_player: None,
@@ -132,6 +138,11 @@ impl SettingsView {
             _observer: observer,
             _episode_observer: episode_observer,
         }
+    }
+
+    pub(super) fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.engines.update(cx, |view, cx| view.set_open(open, cx));
+        self.set_phone_open(open, cx);
     }
 
     fn apply(&self, settings: Settings, cx: &mut Context<Self>) {
@@ -750,6 +761,7 @@ impl Render for SettingsView {
                         .text_color(ui.fail_text)
                         .child(format!("저장하지 못했어요: {message}"))
                 }))
+                .child(self.phone_card(ui, cx))
                 .child(security::render(ui, &SampleSource))
                 .child(account::render(ui, &SampleSource)),
         )
@@ -794,6 +806,7 @@ mod tests {
             OPEN_DATA_HOME_ID.into(),
             PICK_DATA_HOME_ID.into(),
             RESET_DATA_HOME_ID.into(),
+            phone::ACTION_ID.into(),
             account::LOGOUT_ID.into(),
             account::STORAGE_ID.into(),
         ];
