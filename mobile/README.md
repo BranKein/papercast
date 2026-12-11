@@ -26,7 +26,7 @@ flutter build ios --simulator --debug --no-codesign
 ## 사용자가 해야 할 목록
 
 - iPhone에 설치할 때 Xcode에서 `ios/Runner.xcworkspace`를 열고 Runner의 서명 팀을 선택해요.
-- Runner의 기본 번들 ID `com.papercast.papercast`를 확인해요. 변경하면 Google OAuth에도 동일한 번들 ID를 등록해요.
+- Runner의 번들 ID는 `me.yeonhyuk.papercast`예요(서명 팀은 프로젝트에 설정됨). Google iOS OAuth 클라이언트도 같은 번들 ID로 만들어요.
 - Google에서 해당 번들 ID의 iOS OAuth 클라이언트를 만들어요. 백엔드의 Google 허용 대상에 같은 클라이언트 ID를 등록하고, 로그인할 계정을 초대해요.
 - `ios/Flutter/Secrets.xcconfig`를 만들고 아래 두 값을 Google에서 발급받은 값으로 채워요. Git은 이 파일을 무시해요.
 
