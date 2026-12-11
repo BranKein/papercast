@@ -13,6 +13,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/models.dart';
 import '../../../shared/providers/api_providers.dart';
 import '../data/audio_engine.dart';
+import 'audio_url_cache.dart';
 import 'progress_reporter.dart';
 import 'subtitles.dart';
 
@@ -123,6 +124,7 @@ final class PlayerController extends Notifier<PlayerState>
   late final Future<SharedPreferences> _preferences;
   late final AudioEngine Function(AudioCommands) _createEngine;
   late final PlayerTimings _timings;
+  late final AudioUrlCache _urlCache;
   final _subscriptions = <StreamSubscription<Object?>>[];
   AudioEngine? _engine;
   AudioDownload? _source;
@@ -160,6 +162,7 @@ final class PlayerController extends Notifier<PlayerState>
     _preferences = ref.read(playerPreferencesProvider);
     _createEngine = ref.read(audioEngineFactoryProvider);
     _timings = ref.read(playerTimingsProvider);
+    _urlCache = ref.read(audioUrlCacheProvider);
 
     final lifecycle = AppLifecycleListener(onStateChange: _lifecycleChanged);
     ref.onDispose(() {
@@ -220,7 +223,7 @@ final class PlayerController extends Notifier<PlayerState>
         engine.errorStream.listen((error) => unawaited(_sourceFailed(error))),
       ]);
       unawaited(_loadSubtitles(detail));
-      await _loadSource(start);
+      await _loadSource(start, useCache: true);
     } catch (_) {
       _show(_latest.copyWith(loading: false, failed: true));
     }
@@ -263,7 +266,7 @@ final class PlayerController extends Notifier<PlayerState>
     return utf8.decode(response.bodyBytes);
   }
 
-  Future<void> _loadSource(Duration start) async {
+  Future<void> _loadSource(Duration start, {bool useCache = false}) async {
     if (_disposed || _resolvingSource) return;
     final engine = _engine!;
     final episode = _latest.episode!;
@@ -281,8 +284,22 @@ final class PlayerController extends Notifier<PlayerState>
     );
     try {
       await engine.pause();
-      Future<AudioDownload> requestUrl() =>
-          _timed('audio url', _api.getAudioUrl(id));
+      // Only the first load may use a prefetched URL; refreshes ask afresh.
+      var cacheable = useCache;
+      Future<AudioDownload> requestUrl() async {
+        if (cacheable) {
+          cacheable = false;
+          final cached = await _urlCache
+              .lookup(id)
+              .timeout(_timings.timeout, onTimeout: () => null);
+          if (cached != null) {
+            _log('audio url from prefetch');
+            return cached;
+          }
+        }
+        return _timed('audio url', _api.getAudioUrl(id));
+      }
+
       Future<Duration?> prepare(AudioDownload source) {
         _show(_latest.copyWith(stage: LoadStage.preparing));
         return _timed('setUrl', engine.load(episode, source.url, start: start));
