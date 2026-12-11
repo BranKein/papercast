@@ -1,0 +1,9 @@
+lambda_zip_path                  = "./papercast-backend.zip"
+bucket_name                      = "<globally-unique-artifact-bucket-name>"
+device_pepper_ssm_parameter_name = "<secure-string-parameter-name>"
+google_client_ids                = ["<google-oauth-client-id>"]
+
+# pending_upload_user_ids = ["<papercast-user-id>"]
+# cors_allowed_origins    = ["https://app.example.invalid"]
+# domain_name             = "api.example.invalid"
+# certificate_arn         = "<regional-acm-certificate-arn>"
