@@ -45,6 +45,7 @@ class EngineResult:
     model: str
     elapsed_s: float
     stderr_tail: str = ""
+    model_used: str = ""
 
 
 class Engine(Protocol):
@@ -61,8 +62,9 @@ class CliResult:
     exit_code: int | None = None
     error: str | None = None
     stderr_tail: str = ""
+    stderr_head: str = ""
 
-    def for_engine(self, engine: str, model: str) -> EngineResult:
+    def for_engine(self, engine: str, model: str, model_used: str = "") -> EngineResult:
         return EngineResult(
             self.kind == "ok",
             self.text,
@@ -73,6 +75,7 @@ class CliResult:
             model,
             self.elapsed_s,
             self.stderr_tail,
+            model_used,
         )
 
 
@@ -94,6 +97,7 @@ class _Cancelled(Exception):
 
 
 _TAIL_CHARS = 2000
+LIMIT_PHRASES = ("usage limit", "rate limit", "limit reached")
 _SECRET = re.compile(r"(?i)\b(?:bearer\s+\S+|(?:sk|ghp|xox[a-z])[-_][\w-]{16,})")
 
 
@@ -171,7 +175,10 @@ def run_cli(
 
     def result(kind, *, text="", exit_code=None, error=None):
         tail = "" if kind == "ok" else _stderr_tail(stderr, stdin_text)
-        return CliResult(kind, monotonic() - started, text, exit_code, error, tail)
+        head = stderr[:4096].decode("utf-8", errors="replace")
+        return CliResult(
+            kind, monotonic() - started, text, exit_code, error, tail, head
+        )
 
     if max_output_bytes < 0:
         return result("error", error="Output limit must be non-negative.")
@@ -239,12 +246,13 @@ def run_cli(
     if exit_code == 0:
         return result("ok", text=text, exit_code=exit_code)
     # shortcut: phrase list is a guess, refine after real runs
-    phrases = ("usage limit", "rate limit", "limit reached")
     normalized_streams = (
         text.lower(),
         stderr.decode("utf-8", errors="replace").lower(),
     )
-    if any(phrase in stream for stream in normalized_streams for phrase in phrases):
+    if any(
+        phrase in stream for stream in normalized_streams for phrase in LIMIT_PHRASES
+    ):
         return result(
             "limit_reached", exit_code=exit_code, error="CLI usage limit reached."
         )

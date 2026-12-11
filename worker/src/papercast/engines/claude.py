@@ -1,8 +1,17 @@
+import json
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from .base import CliResult, EngineRequest, EngineResult, run_cli, scrubbed_env
+from .base import (
+    LIMIT_PHRASES,
+    CliResult,
+    EngineRequest,
+    EngineResult,
+    run_cli,
+    scrubbed_env,
+)
 
 
 class ClaudeEngine:
@@ -37,7 +46,7 @@ class ClaudeEngine:
                     "none",
                     "--no-session-persistence",
                     "--output-format",
-                    "text",
+                    "json",
                 ]
                 if request.model:
                     argv.extend(["--model", request.model])
@@ -55,4 +64,50 @@ class ClaudeEngine:
                 monotonic() - started,
                 error="Could not prepare Claude's MCP config.",
             )
-        return result.for_engine(self.name, request.model)
+        if result.kind != "ok":
+            return result.for_engine(self.name, request.model)
+
+        try:
+            output = json.loads(result.text)
+        except (ValueError, RecursionError):
+            output = None
+        answer = output.get("result") if isinstance(output, dict) else None
+        if not isinstance(answer, str):
+            return replace(
+                result, kind="error", text="", error="Claude output was not valid JSON."
+            ).for_engine(self.name, request.model)
+
+        usage = output.get("modelUsage")
+        model_used = ""
+        if isinstance(usage, dict):
+            model_used = max(
+                usage, key=lambda model: _output_tokens(usage[model]), default=""
+            )
+
+        if output.get("is_error") is True:
+            if any(phrase in answer.lower() for phrase in LIMIT_PHRASES):
+                result = replace(
+                    result,
+                    kind="limit_reached",
+                    text="",
+                    error="CLI usage limit reached.",
+                )
+            else:
+                result = replace(
+                    result, kind="error", text="", error="Claude reported an error."
+                )
+        elif len(answer.encode("utf-8", errors="replace")) > request.max_output_bytes:
+            result = replace(
+                result,
+                kind="output_too_large",
+                text="",
+                error="Claude's answer exceeded its byte limit.",
+            )
+        else:
+            result = replace(result, text=answer)
+        return result.for_engine(self.name, request.model, model_used)
+
+
+def _output_tokens(usage: object) -> int:
+    tokens = usage.get("outputTokens") if isinstance(usage, dict) else None
+    return tokens if isinstance(tokens, int) else 0

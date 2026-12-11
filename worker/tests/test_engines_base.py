@@ -168,3 +168,14 @@ def test_stderr_tail_survives_timeouts_and_is_empty_on_success(tmp_path):
     assert (slow.kind, slow.stderr_tail) == ("timeout", "boom")
     ok = run_python(tmp_path, "import sys; print('warn', file=sys.stderr)")
     assert (ok.kind, ok.stderr_tail) == ("ok", "")
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_stderr_head_keeps_first_4096_bytes(tmp_path, exit_code):
+    result = run_python(
+        tmp_path,
+        f"import sys; sys.stderr.write('head' + 'é' * 2046 + 'tail'); sys.exit({exit_code})",
+        limit=8192,
+    )
+    assert result.stderr_head == "head" + "é" * 2046
+    assert not hasattr(result.for_engine("test", ""), "stderr_head")
