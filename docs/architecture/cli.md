@@ -398,6 +398,9 @@ palette = "ink"        # ink | metro | celadon
 mode = "system"        # light | dark | system
 auto_run = "false"     # true | false (앱이 켜져 있는 동안 주기 실행)
 subtitle_style = "list"  # list | chat
+
+[sync]
+api_base_url = ""  # https://… 비우면 업로드 안 함
 ```
 
 - 위 키는 `config get/set`으로 읽고 쓸 수 있어요.
@@ -408,6 +411,7 @@ subtitle_style = "list"  # list | chat
 | `audio.speed` | `1.0` | 0.8~1.5배 |
 
 - `ui`는 데스크톱 앱 설정이에요(외관, 주기 실행 켜짐, 대본 보기). 워커는 쓰지 않고 앱이 `config get/set`으로 읽고 써요.
+- `sync.api_base_url`은 에피소드를 올릴 백엔드 주소예요. HTTPS를 쓰고, 로컬 테스트에서는 `http://127.0.0.1`과 `http://localhost`도 쓸 수 있어요.
 - 한도 기본값은 사용자 규칙 "남은 사용량 15% 아래면 멈춤"(5시간·주간 어느 창이든)에 맞춰요([engines](engines.md) 2절의 20/10은 제안값이었음).
 - 설정 파일이 없어도 위 기본값으로 돌아요. 알 수 없는 키는 경고만.
 
