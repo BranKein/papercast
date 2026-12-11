@@ -67,7 +67,10 @@ GoRouter buildRouter({
     GoRoute(
       path: AppRoutes.player,
       name: AppRoutes.player,
-      builder: (_, _) => const PlayerScreen(),
+      builder: (_, state) {
+        final id = state.pathParameters['id']!;
+        return PlayerScreen(key: ValueKey(id), id: id);
+      },
     ),
   ],
 );

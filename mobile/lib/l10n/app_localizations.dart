@@ -160,6 +160,84 @@ abstract class AppLocalizations {
   /// **'재생'**
   String get playerTitle;
 
+  /// No description provided for @playerBack.
+  ///
+  /// In ko, this message translates to:
+  /// **'듣기로'**
+  String get playerBack;
+
+  /// No description provided for @playerLoading.
+  ///
+  /// In ko, this message translates to:
+  /// **'오디오를 불러오는 중이에요'**
+  String get playerLoading;
+
+  /// No description provided for @playerError.
+  ///
+  /// In ko, this message translates to:
+  /// **'오디오를 재생하지 못했어요'**
+  String get playerError;
+
+  /// No description provided for @playerPlay.
+  ///
+  /// In ko, this message translates to:
+  /// **'재생 시작'**
+  String get playerPlay;
+
+  /// No description provided for @playerPause.
+  ///
+  /// In ko, this message translates to:
+  /// **'일시 정지'**
+  String get playerPause;
+
+  /// No description provided for @playerSkipBack.
+  ///
+  /// In ko, this message translates to:
+  /// **'15초 되감기'**
+  String get playerSkipBack;
+
+  /// No description provided for @playerSkipForward.
+  ///
+  /// In ko, this message translates to:
+  /// **'15초 빨리 감기'**
+  String get playerSkipForward;
+
+  /// No description provided for @playerSkipSeconds.
+  ///
+  /// In ko, this message translates to:
+  /// **'15'**
+  String get playerSkipSeconds;
+
+  /// No description provided for @playerPosition.
+  ///
+  /// In ko, this message translates to:
+  /// **'재생 위치'**
+  String get playerPosition;
+
+  /// No description provided for @playerSpeed.
+  ///
+  /// In ko, this message translates to:
+  /// **'재생 속도'**
+  String get playerSpeed;
+
+  /// No description provided for @playerSpeedValue.
+  ///
+  /// In ko, this message translates to:
+  /// **'{speed}배속'**
+  String playerSpeedValue(String speed);
+
+  /// No description provided for @playerSubtitles.
+  ///
+  /// In ko, this message translates to:
+  /// **'자막'**
+  String get playerSubtitles;
+
+  /// No description provided for @playerSubtitlesUnavailable.
+  ///
+  /// In ko, this message translates to:
+  /// **'이 에피소드에는 자막이 없어요'**
+  String get playerSubtitlesUnavailable;
+
   /// No description provided for @episodesLoading.
   ///
   /// In ko, this message translates to:

@@ -43,6 +43,47 @@ class AppLocalizationsKo extends AppLocalizations {
   String get playerTitle => '재생';
 
   @override
+  String get playerBack => '듣기로';
+
+  @override
+  String get playerLoading => '오디오를 불러오는 중이에요';
+
+  @override
+  String get playerError => '오디오를 재생하지 못했어요';
+
+  @override
+  String get playerPlay => '재생 시작';
+
+  @override
+  String get playerPause => '일시 정지';
+
+  @override
+  String get playerSkipBack => '15초 되감기';
+
+  @override
+  String get playerSkipForward => '15초 빨리 감기';
+
+  @override
+  String get playerSkipSeconds => '15';
+
+  @override
+  String get playerPosition => '재생 위치';
+
+  @override
+  String get playerSpeed => '재생 속도';
+
+  @override
+  String playerSpeedValue(String speed) {
+    return '$speed배속';
+  }
+
+  @override
+  String get playerSubtitles => '자막';
+
+  @override
+  String get playerSubtitlesUnavailable => '이 에피소드에는 자막이 없어요';
+
+  @override
   String get episodesLoading => '에피소드를 불러오는 중이에요';
 
   @override

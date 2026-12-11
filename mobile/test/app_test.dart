@@ -14,8 +14,12 @@ import 'package:papercast/core/auth/token_store.dart';
 import 'package:papercast/core/config.dart';
 import 'package:papercast/features/auth/application/session_controller.dart';
 import 'package:papercast/features/auth/data/google_sign_in_service.dart';
+import 'package:papercast/features/player/application/player_controller.dart';
 import 'package:papercast/shared/providers/api_providers.dart';
 import 'package:papercast/shared/providers/core_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_audio_engine.dart';
 
 class _PendingGoogle implements GoogleIdTokenSource {
   final response = Completer<String?>();
@@ -34,6 +38,7 @@ void main() {
 
   setUp(() {
     store = MemoryTokenStore();
+    SharedPreferences.setMockInitialValues({});
   });
 
   Future<ProviderContainer> launch(
@@ -44,6 +49,7 @@ void main() {
     final container = ProviderContainer.test(
       overrides: [
         tokenStoreProvider.overrideWithValue(store),
+        audioEngineFactoryProvider.overrideWithValue((_) => FakeAudioEngine()),
         googleIdTokenSourceProvider.overrideWithValue(google),
         apiProvider.overrideWith(api ?? (_) => FakeApi(tokenStore: store)),
       ],
@@ -135,7 +141,7 @@ void main() {
   ) async {
     final container = await launch(tester);
     final router = container.read(routerProvider);
-    for (final path in ['/episodes', '/settings', '/player/episode-123']) {
+    for (final path in ['/episodes', '/settings', '/player/mock-02']) {
       router.go(path);
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, '/sign-in');
@@ -150,7 +156,7 @@ void main() {
     final container = await launch(tester);
     final router = container.read(routerProvider);
     expect(find.text('듣기'), findsOneWidget);
-    router.go('/player/episode-123');
+    router.go('/player/mock-02');
     await tester.pumpAndSettle();
     expect(find.text('재생'), findsOneWidget);
 
@@ -164,13 +170,13 @@ void main() {
   ) async {
     await store.write(_saved);
     final dispatcher = tester.binding.platformDispatcher;
-    dispatcher.defaultRouteNameTestValue = '/player/episode-123?test=1';
+    dispatcher.defaultRouteNameTestValue = '/player/mock-02?test=1';
     addTearDown(dispatcher.clearDefaultRouteNameTestValue);
     final container = await launch(tester);
     final router = container.read(routerProvider);
     expect(
       router.routeInformationProvider.value.uri.toString(),
-      '/player/episode-123?test=1',
+      '/player/mock-02?test=1',
     );
     expect(find.text('재생'), findsOneWidget);
   });

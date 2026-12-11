@@ -11,6 +11,24 @@
   "signInError": "로그인하지 못했어요. 다시 시도해 주세요",
   "episodesTitle": "듣기",
   "playerTitle": "재생",
+  "playerBack": "듣기로",
+  "playerLoading": "오디오를 불러오는 중이에요",
+  "playerError": "오디오를 재생하지 못했어요",
+  "playerPlay": "재생 시작",
+  "playerPause": "일시 정지",
+  "playerSkipBack": "15초 되감기",
+  "playerSkipForward": "15초 빨리 감기",
+  "playerSkipSeconds": "15",
+  "playerPosition": "재생 위치",
+  "playerSpeed": "재생 속도",
+  "playerSpeedValue": "{speed}배속",
+  "@playerSpeedValue": {
+    "placeholders": {
+      "speed": { "type": "String" }
+    }
+  },
+  "playerSubtitles": "자막",
+  "playerSubtitlesUnavailable": "이 에피소드에는 자막이 없어요",
   "episodesLoading": "에피소드를 불러오는 중이에요",
   "episodesEmptyTitle": "아직 들을 에피소드가 없어요",
   "episodesEmptyDescription": "Mac에서 만든 에피소드가 여기에 나타나요",
