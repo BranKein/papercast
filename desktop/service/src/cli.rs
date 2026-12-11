@@ -106,6 +106,15 @@ pub struct Listening {
     pub updated_at: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct SyncState {
+    pub state: String,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub uploaded_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Progress {
     Position {
@@ -138,6 +147,8 @@ pub struct Item {
     pub files: BTreeMap<String, Option<PathBuf>>,
     #[serde(default)]
     pub listening: Option<Listening>,
+    #[serde(default)]
+    pub sync: Option<SyncState>,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
 }
@@ -849,6 +860,7 @@ impl Cli for FakeCli {
                     note: options.note.clone(),
                     files: BTreeMap::new(),
                     listening: None,
+                    sync: None,
                     created_at: None,
                     updated_at: None,
                 });
@@ -932,6 +944,7 @@ impl Cli for FakeCli {
             ]
             .into(),
             listening: None,
+            sync: None,
             created_at: None,
             updated_at: None,
         };
@@ -1423,6 +1436,45 @@ if [ -f fail ]; then exit 1; fi
         assert_eq!(edited.title.as_deref(), Some("A New Title"));
         assert_eq!(edited.authors, ["Ada Kim", "Bo Lee"]);
         assert_eq!(edited.venue, None);
+    }
+
+    #[test]
+    fn item_sync_accepts_current_and_legacy_json() {
+        let mut fake = FakeCli::default();
+        fake.add(&["episode".into()], &AddOptions::default())
+            .unwrap();
+        let mut item = serde_json::to_value(&fake.items[0]).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Item>(item.clone()).unwrap().sync,
+            None
+        );
+        item.as_object_mut().unwrap().remove("sync");
+        assert_eq!(
+            serde_json::from_value::<Item>(item.clone()).unwrap().sync,
+            None
+        );
+        item["sync"] = json!({
+            "state": "uploaded",
+            "error": null,
+            "uploaded_at": "2026-12-11T00:00:00Z"
+        });
+        assert_eq!(
+            serde_json::from_value::<Item>(item.clone()).unwrap().sync,
+            Some(SyncState {
+                state: "uploaded".into(),
+                error: None,
+                uploaded_at: Some("2026-12-11T00:00:00Z".into()),
+            })
+        );
+        item["sync"] = json!({"state": "pending"});
+        assert_eq!(
+            serde_json::from_value::<Item>(item).unwrap().sync,
+            Some(SyncState {
+                state: "pending".into(),
+                error: None,
+                uploaded_at: None,
+            })
+        );
     }
 
     #[test]

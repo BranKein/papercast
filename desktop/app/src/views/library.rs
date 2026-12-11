@@ -806,6 +806,15 @@ fn listening_label(item: &Item) -> Option<String> {
     }
 }
 
+fn sync_label(item: &Item) -> Option<String> {
+    match item.sync.as_ref()?.state.as_str() {
+        "uploaded" => Some("폰에 올림".into()),
+        "pending" => Some("폰에 올리기 대기".into()),
+        "failed" => Some("폰에 올리지 못함 · 다음 실행에 다시 시도해요".into()),
+        _ => None,
+    }
+}
+
 fn is_imported(item: &Item) -> bool {
     item.stages.values().any(|stage| stage.imported)
 }
@@ -1052,6 +1061,28 @@ mod tests {
         assert_eq!(source_text(&item), "출처 · 가져옴 (오디오)");
         assert_eq!(stage_dots(&item)[2].1, StageStatus::ImportedSkipped);
         assert!(!can_continue_import(&item));
+    }
+
+    #[test]
+    fn sync_labels_follow_state() {
+        let mut item = crate::sample::sample_cli().items.remove(0);
+        assert_eq!(sync_label(&item), None);
+        for (state, expected) in [
+            ("uploaded", Some("폰에 올림")),
+            ("pending", Some("폰에 올리기 대기")),
+            (
+                "failed",
+                Some("폰에 올리지 못함 · 다음 실행에 다시 시도해요"),
+            ),
+            ("unknown", None),
+        ] {
+            item.sync = Some(papercast_service::cli::SyncState {
+                state: state.into(),
+                error: Some("upload_error".into()),
+                uploaded_at: None,
+            });
+            assert_eq!(sync_label(&item).as_deref(), expected);
+        }
     }
 
     #[test]

@@ -97,6 +97,7 @@
   "note": null,
   "files": {"pdf": "library/arxiv-2611.01234/paper.pdf", "review": null, "script": null, "audio": null, "timings": null},
   "listening": null,
+  "sync": null,
   "created_at": "2026-12-06T08:55:00Z",
   "updated_at": "2026-12-06T09:00:02Z"
 }
@@ -109,6 +110,8 @@
 - 단계 이름은 `fetch`, `review`, `script`, `audio`예요. 앞으로 실행할 단계는 목표 밖이어도 `pending`으로 둬요.
 - 가져온 단계와 가져오기로 건너뛴 단계에는 `state: "done"`과 `imported: true`가 붙어요. 실행을 생략했고 결과 파일도 없는 단계에는 `skipped: true`가 함께 붙어요. `state`의 값으로 쓰는 `skipped`는 예약 상태예요.
 - `listening`은 재생 기록이 없으면 `null`이에요. 기록이 있으면 `state`(`in_progress` 또는 `finished`), `position_s`(초), `duration_s`(초 또는 `null`), `updated_at`(UTC 시각)이 들어가요. 가져온 오디오에도 같은 형식을 써요.
+
+- `sync`는 업로드 기록이 없거나 깨졌으면 `null`이에요. 기록이 있으면 `state`(`uploaded`·`pending`·`failed`), `error`(짧은 코드 또는 `null`), `uploaded_at`(UTC 시각 또는 `null`)만 들어가요. 해시와 파일별 내부 기록은 노출하지 않아요.
 
 #### 대본 줄별 재생 시각
 
@@ -252,6 +255,7 @@ papercast-cli run  --item <id> [--until fetch|review|script|audio] [--trigger NA
 
 - 같은 실행 엔진을 써요. `tick`은 큐 순서대로 최대 `items_per_tick`(기본 1)편을 고르고, `run`은 지정한 항목 하나를 골라요. 둘 다 저장된 목표 단계까지 이어서 실행해요. `run --until`을 지정하면 그 단계까지 실행하고, 저장된 목표는 그대로 유지해요.
 - 시작할 때 `papercast.lock`을 비차단으로 잡고, 이미 있으면 바로 종료 코드 4(`busy`).
+- 실행이 끝나면 설정과 계정 자격이 있는 경우 전체 큐의 완료 오디오를 업로드해요(4.14절). 업로드 오류는 실행 결과·종료 코드를 바꾸지 않아요. 업로드를 시도한 `--json` 결과에는 `data.sync`가 추가돼요.
 - 실행할 항목을 고르기 전에 완료된 오디오의 누락된 줄별 재생 시각을 복구해요(4.11절).
 - 순서(항목마다): **이미 `done`인 단계는 건너뛰고**(ADR 0011) `fetch → review → script → audio` 중 남은 것을 진행. 단계마다 시작 전에 엔진 선택·사용량 확인([engines](engines.md) 4~5절):
   1. 주 엔진 사용 가능(설치됨 + 남은 양 ≥ 기준) → 사용
@@ -362,6 +366,18 @@ papercast-cli import --title T [--audio F] [--review F] [--pdf F]
 - 제목은 양끝 공백을 정리하고, 저자·연도·학회는 `edit`과 같은 규칙을 써요. 정리한 제목의 UTF-8 바이트와 `audio`, `review`, `pdf` 순서의 입력 파일 바이트로 ID를 만들어요.
 - JSON 출력의 `data`는 `{"item": Item, "created": true, "warnings": []}`예요. 같은 ID가 있으면 기존 항목을 돌려주며 `created`는 `false`예요.
 
+### 4.14 `sync`
+
+```
+papercast-cli sync [id …] [--json]
+```
+
+- 지정한 항목만 업로드하고, ID를 생략하면 전체 큐를 확인해요. 오디오가 아직 완료되지 않았거나 변경이 없는 항목은 건너뛰어요.
+- `sync.api_base_url`과 연결된 Mac의 계정 자격이 필요해요. 없으면 종료 코드 1(`error`), 없는 ID는 3(`not_found`), 다른 실행이 잠금을 잡고 있으면 4(`busy`)예요.
+- JSON 출력의 `data`는 `{"uploaded": ["id"], "skipped": [], "failed": [{"id": "…", "error": "…"}], "offline": false, "stopped": null}` 형태예요.
+- 오프라인은 조용히 종료 코드 0과 `offline: true`를 돌려줘요. 일부 항목이 실패하면 6(`partial`), 서버·인증 오류로 업로드가 중단되면 1(`error`)과 `Upload stopped: <code>`를 돌려줘요. 중단 결과에도 `data`가 포함돼요.
+- 업로드 상태는 항목의 `sync` 필드로 확인해요. 다음 `sync` 또는 `tick`·`run`에서 다시 시도할 수 있어요.
+
 ## 5. 6시간 스케줄 (GUI 없을 때)
 
 - LaunchAgent `com.papercast.tick`(제안): 자주(예: **30분마다** + 로그인 때) `papercast-cli tick --if-due --trigger launchd --events jsonl`을 불러요. 로그는 `<home>/logs/launchd.log`.
@@ -398,6 +414,9 @@ palette = "ink"        # ink | metro | celadon
 mode = "system"        # light | dark | system
 auto_run = "false"     # true | false (앱이 켜져 있는 동안 주기 실행)
 subtitle_style = "list"  # list | chat
+
+[sync]
+api_base_url = ""  # https://… 비우면 업로드 안 함
 ```
 
 - 위 키는 `config get/set`으로 읽고 쓸 수 있어요.
@@ -408,6 +427,7 @@ subtitle_style = "list"  # list | chat
 | `audio.speed` | `1.0` | 0.8~1.5배 |
 
 - `ui`는 데스크톱 앱 설정이에요(외관, 주기 실행 켜짐, 대본 보기). 워커는 쓰지 않고 앱이 `config get/set`으로 읽고 써요.
+- `sync.api_base_url`은 에피소드를 올릴 백엔드 주소예요. HTTPS를 쓰고, 로컬 테스트에서는 `http://127.0.0.1`과 `http://localhost`도 쓸 수 있어요.
 - 한도 기본값은 사용자 규칙 "남은 사용량 15% 아래면 멈춤"(5시간·주간 어느 창이든)에 맞춰요([engines](engines.md) 2절의 20/10은 제안값이었음).
 - 설정 파일이 없어도 위 기본값으로 돌아요. 알 수 없는 키는 경고만.
 
