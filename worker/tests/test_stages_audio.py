@@ -60,8 +60,8 @@ def test_fake_writes_pcm_and_calls_converter(audio_paths):
                 2,
                 24_000,
             )
-            assert audio.getnframes() == 24_000 * 0.45
-            assert audio.readframes(audio.getnframes()) == bytes(21_600)
+            assert audio.getnframes() == 13_584
+            assert audio.readframes(audio.getnframes()) == bytes(27_168)
         m4a.write_bytes(b"converted")
 
     result = render(
@@ -72,7 +72,7 @@ def test_fake_writes_pcm_and_calls_converter(audio_paths):
         **audio_paths,
     )
 
-    assert result == AudioResult(0.45, 2, 2)
+    assert result == AudioResult(0.566, 2, 2)
     assert progress == [(1, 2), (2, 2)]
     assert calls == ["episode.m4a"]
     assert audio_paths["out_m4a"].read_bytes() == b"converted"
@@ -100,12 +100,12 @@ def test_fake_writes_timings_and_reuses_cached_lines(audio_paths):
     first = render(script, backend="fake", convert=write_marker, **audio_paths)
     expected = {
         "version": 1,
-        "duration_s": 1.915,
+        "duration_s": 2.423,
         "lines": [
             {"start_s": 0.0, "end_s": 0.02},
-            {"start_s": 0.37, "end_s": 0.41},
-            {"start_s": 1.21, "end_s": 1.27},
-            {"start_s": 1.895, "end_s": 1.915},
+            {"start_s": 0.478, "end_s": 0.518},
+            {"start_s": 1.718, "end_s": 1.778},
+            {"start_s": 2.403, "end_s": 2.423},
         ],
     }
     for timing, line in zip(expected["lines"], script["lines"], strict=True):
@@ -118,8 +118,8 @@ def test_fake_writes_timings_and_reuses_cached_lines(audio_paths):
     assert timings_from_cache(script, audio_paths["cache_dir"]) == expected
     timings.unlink()
     second = render(script, backend="fake", convert=write_marker, **audio_paths)
-    assert first == AudioResult(1.915, 4, 4)
-    assert second == AudioResult(1.915, 4, 0)
+    assert first == AudioResult(2.423, 4, 4)
+    assert second == AudioResult(2.423, 4, 0)
     assert json.loads(timings.read_text(encoding="utf-8")) == expected
 
 
@@ -195,15 +195,15 @@ def test_fake_resumes_after_progress_callback_stops_render(audio_paths):
     assert not audio_paths["out_m4a"].exists()
     assert render(
         script, backend="fake", convert=write_marker, **audio_paths
-    ) == AudioResult(0.45, 2, 1)
+    ) == AudioResult(0.566, 2, 1)
 
 
 @pytest.mark.parametrize(
     ("chapter_start", "pause", "expected_frames"),
     [
-        (False, 200, 9_360),
+        (False, 200, 11_952),
         (False, 600, 15_360),
-        (True, 600, 20_160),
+        (True, 600, 29_760),
         (True, 1200, 29_760),
     ],
 )
@@ -250,9 +250,7 @@ def test_supertonic_reports_missing_extra(home, monkeypatch):
     directory.mkdir(parents=True)
     (directory / "script.json").write_text(json.dumps(script), encoding="utf-8")
 
-    with pytest.raises(
-        RuntimeError, match="install the supertonic extra"
-    ) as exc:
+    with pytest.raises(RuntimeError, match="install the supertonic extra") as exc:
         audio._supertonic()
     assert isinstance(exc.value.__cause__, ImportError)
     assert exc.value.__cause__.name == "supertonic"

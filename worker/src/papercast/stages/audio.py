@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 import shutil
 import subprocess
 import wave
@@ -15,7 +16,8 @@ from tempfile import TemporaryDirectory
 from papercast.script_check import NAMES
 
 SR = 24_000
-GAP_MS, CHAPTER_MS = 350, 800
+GAP_MS, CHAPTER_MS, MAX_GAP_MS = 450, 1200, 1100
+SENTENCE_GAP_MS, MAX_SENTENCE_GAP_MS = 400, 1000
 PCM16_MONO = (1, 2, SR)
 QWEN = "mlx-community/Qwen3-TTS-12Hz-1.7B-{}-bf16"
 BASE_SETTINGS = {"lang_code": "Korean"}
@@ -98,6 +100,17 @@ def _collect(results):
     return np.concatenate(
         [np.array(result.audio, dtype=np.float32) for result in results]
     )
+
+
+def _sentences(text: str) -> list[str]:
+    """Split at sentence ends; pieces under 6 chars stay with the next one."""
+    out = []
+    for piece in re.split(r"(?<=[.?!…])\s+", text.strip()):
+        if out and len(out[-1]) < 6:
+            out[-1] += " " + piece
+        else:
+            out.append(piece)
+    return out or [text]
 
 
 def _trim_silence(samples):
@@ -208,15 +221,27 @@ def _qwen3(voices_dir: Path):
                 )
             ref_audio, ref_text = references[speaker]
         # shortcut: Base cloning ignores line style, add it when the model supports style with references.
-        samples = _collect(
-            base.generate(
-                text=line["tts_text"],
-                ref_audio=ref_audio,
-                ref_text=ref_text,
-                **BASE_SETTINGS,
+        # Each sentence is synthesized alone so a pause can sit between sentences of one line.
+        parts = []
+        previous = ""
+        for sentence in _sentences(line["tts_text"]):
+            if parts:
+                gap_ms = min(MAX_SENTENCE_GAP_MS, SENTENCE_GAP_MS + 10 * len(previous))
+                parts.append(np.zeros(SR * gap_ms // 1000, dtype=np.float32))
+            previous = sentence
+            parts.append(
+                _trim_silence(
+                    _collect(
+                        base.generate(
+                            text=sentence,
+                            ref_audio=ref_audio,
+                            ref_text=ref_text,
+                            **BASE_SETTINGS,
+                        )
+                    )
+                )
             )
-        )
-        return _trim_silence(samples), SR
+        return np.concatenate(parts), SR
 
     def write_line(
         path: Path, line: dict, anchor: tuple[Path, str] | None = None
@@ -328,7 +353,12 @@ def _convert(wav: Path, m4a: Path) -> None:
 def _pause_frames(lines: list[dict], i: int, starts: set[int]) -> int:
     if i == 0:
         return 0
-    gap = CHAPTER_MS if i in starts else GAP_MS
+    # Listeners need time to digest the previous line: longer lines get longer pauses.
+    gap = (
+        CHAPTER_MS
+        if i in starts
+        else min(MAX_GAP_MS, GAP_MS + 8 * len(lines[i - 1].get("tts_text", "")))
+    )
     pause = max(gap, lines[i - 1].get("pause_after_ms", 0))
     return int(pause * SR / 1000)
 
