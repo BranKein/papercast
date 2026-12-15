@@ -650,3 +650,18 @@ def test_fake_reports_missing_converter(audio_paths, monkeypatch):
     ):
         render(make_script("가"), backend="fake", **audio_paths)
     assert not audio_paths["out_m4a"].exists()
+
+
+def test_sentence_pause_is_inserted_between_sentences_of_one_line(tmp_path):
+    from papercast.stages.audio import _pause_between_sentences
+
+    def one_second(path, line, anchor=None):
+        with audio._pcm_wav(path) as wav:
+            wav.writeframes(bytes(24_000 * 2))
+
+    out = tmp_path / "line.wav"
+    line = {"speaker": "A", "tts_text": "첫째 문장이에요. 둘째 문장이에요."}
+    _pause_between_sentences(one_second)(out, line)
+    with wave.open(str(out), "rb") as wav:
+        # 2 s of speech plus 400 ms + 10 ms per char of "첫째 문장이에요."
+        assert wav.getnframes() == 48_000 + 24_000 * (400 + 10 * 9) // 1000

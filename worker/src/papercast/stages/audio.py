@@ -221,27 +221,15 @@ def _qwen3(voices_dir: Path):
                 )
             ref_audio, ref_text = references[speaker]
         # shortcut: Base cloning ignores line style, add it when the model supports style with references.
-        # Each sentence is synthesized alone so a pause can sit between sentences of one line.
-        parts = []
-        previous = ""
-        for sentence in _sentences(line["tts_text"]):
-            if parts:
-                gap_ms = min(MAX_SENTENCE_GAP_MS, SENTENCE_GAP_MS + 10 * len(previous))
-                parts.append(np.zeros(SR * gap_ms // 1000, dtype=np.float32))
-            previous = sentence
-            parts.append(
-                _trim_silence(
-                    _collect(
-                        base.generate(
-                            text=sentence,
-                            ref_audio=ref_audio,
-                            ref_text=ref_text,
-                            **BASE_SETTINGS,
-                        )
-                    )
-                )
+        samples = _collect(
+            base.generate(
+                text=line["tts_text"],
+                ref_audio=ref_audio,
+                ref_text=ref_text,
+                **BASE_SETTINGS,
             )
-        return np.concatenate(parts), SR
+        )
+        return _trim_silence(samples), SR
 
     def write_line(
         path: Path, line: dict, anchor: tuple[Path, str] | None = None
@@ -326,6 +314,29 @@ def _supertonic():
             wav.writeframes(pcm.tobytes())
 
     return write_line
+
+
+def _pause_between_sentences(write_line):
+    """Wrap a backend so each sentence of a line is spoken alone, with a pause between."""
+
+    def write(path: Path, line: dict, anchor: tuple[Path, str] | None = None) -> None:
+        sentences = _sentences(line["tts_text"])
+        if len(sentences) == 1:
+            return write_line(path, line, anchor)
+        with TemporaryDirectory(dir=path.parent) as temporary, _pcm_wav(path) as out:
+            for k, sentence in enumerate(sentences):
+                part = Path(temporary) / f"{k}.wav"
+                write_line(part, {**line, "tts_text": sentence}, anchor)
+                if k:
+                    gap_ms = min(
+                        MAX_SENTENCE_GAP_MS,
+                        SENTENCE_GAP_MS + 10 * len(sentences[k - 1]),
+                    )
+                    out.writeframesraw(bytes(SR * gap_ms // 1000 * 2))
+                with _open_cached_line(part) as audio:
+                    out.writeframesraw(audio.readframes(audio.getnframes()))
+
+    return write
 
 
 def _convert(wav: Path, m4a: Path) -> None:
@@ -469,8 +480,9 @@ def render(
     normalize = None
     if backend == "qwen3":
         write_line, normalize = _qwen3(voices_dir)
+        write_line = _pause_between_sentences(write_line)
     elif backend == "supertonic":
-        write_line = _supertonic()
+        write_line = _pause_between_sentences(_supertonic())
     elif backend == "fake":
         write_line = _write_fake_line
     else:
