@@ -53,31 +53,42 @@ impl Unit {
     }
 }
 
-type Availability = [(Unit, Option<&'static str>); 3];
+type Availability = (Unit, Option<&'static str>);
 
-fn units_for(item: &Item) -> Availability {
-    std::array::from_fn(|index| {
-        let reason = UNITS[index..]
-            .iter()
-            .zip(&IMPORTED_REASONS[index..])
-            .find_map(|(unit, &reason)| {
-                item.stages
-                    .get(unit.key())
-                    .is_some_and(|stage| stage.imported)
-                    .then_some(reason)
-            });
-        (UNITS[index], reason)
-    })
+fn units_for(item: &Item, new_version: bool) -> Vec<Availability> {
+    UNITS
+        .into_iter()
+        .enumerate()
+        .filter(|(_, unit)| !new_version || *unit != Unit::Audio)
+        .map(|(index, unit)| {
+            let reason = UNITS[index..]
+                .iter()
+                .zip(&IMPORTED_REASONS[index..])
+                .find_map(|(unit, &reason)| {
+                    item.stages
+                        .get(unit.key())
+                        .is_some_and(|stage| stage.imported)
+                        .then_some(reason)
+                });
+            (unit, reason)
+        })
+        .collect()
 }
 
-fn default_unit(units: Availability) -> Option<Unit> {
-    [units[1], units[0], units[2]]
+fn selected_unit(preferred: Option<Unit>, units: &[Availability]) -> Option<Unit> {
+    preferred
         .into_iter()
-        .find_map(|(unit, reason)| reason.is_none().then_some(unit))
+        .chain([Unit::Script, Unit::Review, Unit::Audio])
+        .find(|unit| units.contains(&(*unit, None)))
+}
+
+fn remake_blocked_by_running(item: &Item, new_version: bool) -> bool {
+    !new_version && item.stages.values().any(|stage| stage.state == "running")
 }
 
 fn options_from(
     unit: Unit,
+    new_version: bool,
     review_engine: &str,
     review_model: &str,
     script_engine: &str,
@@ -97,6 +108,7 @@ fn options_from(
         }
     };
     RemakeOptions {
+        as_new: new_version,
         review: if unit == Unit::Review {
             choice(review_engine, review_model)
         } else {
@@ -199,6 +211,7 @@ const CHOICE_FIELDS: [(&str, &str, &str); 2] = [
     ("대본", "remake-script-engine", "remake-script-model"),
 ];
 pub(super) const OPEN_ID: &str = "remake-open";
+pub(super) const OPEN_NEW_ID: &str = "remake-open-new-version";
 const SUBMIT_ID: &str = "remake-submit";
 const CANCEL_ID: &str = "remake-cancel";
 
@@ -219,17 +232,19 @@ pub(super) struct Remaker {
     pub id: String,
     pub error: Option<String>,
     unit: Option<Unit>,
+    new_version: bool,
     choices: [Choice; 2],
     engines: BTreeMap<String, EngineInfo>,
     engine_message: Option<&'static str>,
 }
 
 impl Remaker {
-    pub fn new(item: &Item, cx: &mut Context<Library>) -> Self {
+    pub fn new(item: &Item, new_version: bool, cx: &mut Context<Library>) -> Self {
         Self {
             id: item.id.clone(),
             error: None,
-            unit: default_unit(units_for(item)),
+            unit: selected_unit(None, &units_for(item, new_version)),
+            new_version,
             choices: std::array::from_fn(|index| Choice::new(index, cx)),
             engines: BTreeMap::new(),
             engine_message: Some("엔진 목록을 불러오고 있어요"),
@@ -268,22 +283,17 @@ impl Remaker {
         }
     }
 
-    fn unit_for(&self, units: Availability) -> Option<Unit> {
-        self.unit
-            .filter(|unit| units.contains(&(*unit, None)))
-            .or_else(|| default_unit(units))
-    }
-
     pub fn request(&self, item: &Item, cx: &App) -> Option<(Unit, RemakeOptions)> {
-        if is_running(item) {
+        if remake_blocked_by_running(item, self.new_version) {
             return None;
         }
-        let unit = self.unit_for(units_for(item))?;
+        let unit = selected_unit(self.unit, &units_for(item, self.new_version))?;
         let [review, script] = &self.choices;
         Some((
             unit,
             options_from(
                 unit,
+                self.new_version,
                 review.engine.read(cx).selected(),
                 review.model.read(cx).selected(),
                 script.engine.read(cx).selected(),
@@ -299,23 +309,27 @@ impl Remaker {
     }
 
     pub fn form(&self, item: &Item, busy: bool, c: &Colors, cx: &Context<Library>) -> Div {
-        let units = units_for(item);
-        let active = self.unit_for(units);
-        let running = is_running(item);
+        let units = units_for(item, self.new_version);
+        let active = selected_unit(self.unit, &units);
+        let running = remake_blocked_by_running(item, self.new_version);
         div()
             .flex()
             .flex_col()
             .gap(SP_3)
             .w_full()
             .max_w(px(520.0))
-            .child("고른 단계부터 이 에피소드를 같은 자리에서 다시 만들어요. 예전 결과는 새 결과로 덮어써요.")
+            .child(if self.new_version {
+                "원본은 그대로 두고, 같은 논문을 새 에피소드로 한 번 더 만들어요. 엔진·모델을 바꿔 두 결과를 나란히 들어 볼 수 있어요."
+            } else {
+                "고른 단계부터 이 에피소드를 같은 자리에서 다시 만들어요. 예전 결과는 새 결과로 덮어써요."
+            })
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(SP_1)
                     .child(super::section_heading("단계 고르기"))
-                    .child(div().flex().flex_wrap().gap(SP_2).children(units.map(
+                    .child(div().flex().flex_wrap().gap(SP_2).children(units.iter().copied().map(
                         |(unit, reason)| {
                             let selected = active == Some(unit);
                             let disabled = busy || reason.is_some();
@@ -337,7 +351,7 @@ impl Remaker {
                             })
                         },
                     )))
-                    .children(units.into_iter().enumerate().filter_map(|(index, (_, reason))| {
+                    .children(units.iter().copied().enumerate().filter_map(|(index, (_, reason))| {
                         // One explanation per imported stage, even when it blocks several units.
                         reason.filter(|reason| {
                             !units[..index].iter().any(|(_, prior)| prior.as_ref() == Some(reason))
@@ -362,7 +376,11 @@ impl Remaker {
                 )
             })
             .child(detail(
-                "다음 실행(자동 실행 또는 '지금 실행')에서 만들어요. 폰에 이미 올라간 에피소드는 새 파일이 다시 올라가요.",
+                if self.new_version {
+                    "새 에피소드는 큐 맨 뒤에 들어가고 다음 실행에서 만들어요."
+                } else {
+                    "다음 실행(자동 실행 또는 '지금 실행')에서 만들어요. 폰에 이미 올라간 에피소드는 새 파일이 다시 올라가요."
+                },
                 c,
             ))
             .children(self.error.as_ref().map(|error| {
@@ -375,7 +393,13 @@ impl Remaker {
                     .child(
                         button(
                             SUBMIT_ID,
-                            if busy { "요청하는 중" } else { "다시 만들기" },
+                            if busy {
+                                "요청하는 중"
+                            } else if self.new_version {
+                                "새로 만들기"
+                            } else {
+                                "다시 만들기"
+                            },
                             ButtonKind::Primary,
                             busy || running || active.is_none(),
                             c,
@@ -395,10 +419,6 @@ impl Remaker {
     }
 }
 
-fn is_running(item: &Item) -> bool {
-    item.stages.values().any(|stage| stage.state == "running")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,7 +428,7 @@ mod tests {
     fn imported_stages_block_their_entire_regeneration_range() {
         let mut item = crate::sample::sample_cli().items.remove(0);
         item.stages.clear();
-        assert_eq!(units_for(&item), UNITS.map(|unit| (unit, None)));
+        assert_eq!(units_for(&item, false), UNITS.map(|unit| (unit, None)));
 
         for (index, unit) in UNITS.into_iter().enumerate() {
             item.stages.clear();
@@ -419,11 +439,11 @@ mod tests {
                     ..Stage::default()
                 },
             );
-            assert_eq!(units_for(&item), UNITS.map(|unit| (unit, None)));
+            assert_eq!(units_for(&item, false), UNITS.map(|unit| (unit, None)));
             item.stages.get_mut(unit.key()).unwrap().imported = true;
             assert_eq!(
-                units_for(&item),
-                std::array::from_fn(|start| {
+                units_for(&item, false),
+                std::array::from_fn::<_, 3, _>(|start| {
                     (
                         UNITS[start],
                         (start <= index).then_some(IMPORTED_REASONS[index]),
@@ -442,37 +462,70 @@ mod tests {
             ([false, false, true], Some(Unit::Audio)),
             ([false, false, false], None),
         ] {
-            let units = std::array::from_fn(|i| (UNITS[i], (!available[i]).then_some("blocked")));
-            assert_eq!(default_unit(units), expected);
+            let units = std::array::from_fn::<_, 3, _>(|i| {
+                (UNITS[i], (!available[i]).then_some("blocked"))
+            });
+            assert_eq!(selected_unit(None, &units), expected);
         }
     }
 
     #[test]
     fn maps_choices_and_omits_overrides_for_hidden_stages() {
-        let options = options_from(Unit::Review, "claude", CURRENT, "codex", CLI_DEFAULT);
+        let options = options_from(Unit::Review, false, "claude", CURRENT, "codex", CLI_DEFAULT);
         assert_eq!(options.review.engine.as_deref(), Some("claude"));
         assert_eq!(options.review.model, None);
         assert_eq!(options.script.engine.as_deref(), Some("codex"));
         assert_eq!(options.script.model.as_deref(), Some(""));
 
-        let options = options_from(Unit::Script, "claude", "opus", "codex", "gpt-6.2-sol");
+        let options = options_from(
+            Unit::Script,
+            false,
+            "claude",
+            "opus",
+            "codex",
+            "gpt-6.2-sol",
+        );
         assert_eq!(options.review, RemakeChoice::default());
         assert_eq!(options.script.engine.as_deref(), Some("codex"));
         assert_eq!(options.script.model.as_deref(), Some("gpt-6.2-sol"));
 
         assert_eq!(
-            options_from(Unit::Audio, "claude", "opus", "codex", CLI_DEFAULT),
+            options_from(Unit::Audio, false, "claude", "opus", "codex", CLI_DEFAULT),
             RemakeOptions::default(),
         );
         assert_eq!(
-            options_from(Unit::Review, CURRENT, CURRENT, CURRENT, CLI_DEFAULT),
+            options_from(Unit::Review, false, CURRENT, CURRENT, CURRENT, CLI_DEFAULT),
             RemakeOptions::default(),
         );
     }
 
     #[test]
+    fn new_version_offers_review_and_script_even_while_source_runs() {
+        let mut item = crate::sample::sample_cli().items.remove(0);
+        item.stages.clear();
+        item.stages.insert(
+            "script".into(),
+            Stage {
+                state: "running".into(),
+                ..Stage::default()
+            },
+        );
+        let units = units_for(&item, true);
+        assert_eq!(units, [(Unit::Review, None), (Unit::Script, None)]);
+        assert_eq!(selected_unit(None, &units), Some(Unit::Script));
+        assert!(remake_blocked_by_running(&item, false));
+        assert!(!remake_blocked_by_running(&item, true));
+        assert!(options_from(Unit::Script, true, CURRENT, CURRENT, CURRENT, CURRENT).as_new);
+        assert!(!options_from(Unit::Script, false, CURRENT, CURRENT, CURRENT, CURRENT).as_new);
+        assert_eq!(selected_unit(Some(Unit::Audio), &units), Some(Unit::Script));
+
+        item.stages.get_mut("script").unwrap().imported = true;
+        assert_eq!(selected_unit(None, &units_for(&item, true)), None);
+    }
+
+    #[test]
     fn simultaneous_controls_have_unique_element_ids() {
-        let ids = [OPEN_ID, SUBMIT_ID, CANCEL_ID]
+        let ids = [OPEN_ID, OPEN_NEW_ID, SUBMIT_ID, CANCEL_ID]
             .into_iter()
             .chain(UNITS.map(Unit::button_id))
             .chain(

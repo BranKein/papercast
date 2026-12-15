@@ -1,11 +1,11 @@
-//! D2 추천: strategy filter chips and a list of expandable cards, on fixed sample data.
+//! D2 추천: origin filter chips and a list of expandable cards, on fixed sample data.
 //! Writes (queue, dismiss) are shown disabled until a real source exists.
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
     StatefulInteractiveElement, Styled, Window, div, prelude::*,
 };
 
-use super::samples::{Recommendation, RecommendationSource, Strategy};
+use super::samples::{Origin, Recommendation, RecommendationSource};
 use crate::{
     theme::{
         Colors, FONT_SERIF, FONT_UI, FS_2XL, FS_MD, FS_SM, FS_XS, R_SM, SP_1, SP_2, SP_3, SP_5,
@@ -16,7 +16,7 @@ use crate::{
 
 pub struct Recommendations {
     items: Vec<Recommendation>,
-    filter: Option<Strategy>,
+    filter: Option<Origin>,
     open: Option<String>,
 }
 
@@ -31,7 +31,7 @@ impl Recommendations {
 
     fn chips(&self, c: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let entries = std::iter::once((None, "전체"))
-            .chain(Strategy::ALL.map(|s| (Some(s), s.label())))
+            .chain(Origin::ALL.map(|s| (Some(s), s.label())))
             .enumerate();
         div()
             .flex()
@@ -79,7 +79,7 @@ impl Recommendations {
                     .aria_label(format!(
                         "{}, {}, {}",
                         rec.title,
-                        rec.strategy.label(),
+                        rec.origin.label(),
                         if open { "펼쳐짐" } else { "접힘" }
                     ))
                     .aria_expanded(open)
@@ -115,7 +115,7 @@ impl Recommendations {
                                     .rounded(R_SM)
                                     .bg(c.rail)
                                     .text_size(FS_XS)
-                                    .child(rec.strategy.label()),
+                                    .child(rec.origin.label()),
                             ),
                     )
                     .child(div().text_size(FS_SM).text_color(c.text_2).child(meta))
@@ -201,11 +201,11 @@ fn detail(label: &str, text: &str, c: &Colors) -> impl IntoElement {
         .child(div().child(text.to_owned()))
 }
 
-/// Cards matching the strategy filter, in source order; `None` keeps everything.
-fn filtered(items: &[Recommendation], filter: Option<Strategy>) -> Vec<&Recommendation> {
+/// Cards matching the origin filter, in source order; `None` keeps everything.
+fn filtered(items: &[Recommendation], filter: Option<Origin>) -> Vec<&Recommendation> {
     items
         .iter()
-        .filter(|rec| filter.is_none_or(|s| rec.strategy == s))
+        .filter(|rec| filter.is_none_or(|s| rec.origin == s))
         .collect()
 }
 
@@ -321,11 +321,11 @@ mod tests {
     }
 
     #[test]
-    fn strategy_filter_keeps_only_that_strategy() {
+    fn origin_filter_keeps_only_that_origin() {
         let all = items();
-        let shown = filtered(&all, Some(Strategy::Similar));
+        let shown = filtered(&all, Some(Origin::Keyword));
         assert!(!shown.is_empty());
-        assert!(shown.iter().all(|r| r.strategy == Strategy::Similar));
+        assert!(shown.iter().all(|r| r.origin == Origin::Keyword));
     }
 
     #[test]
@@ -336,9 +336,9 @@ mod tests {
     }
 
     #[test]
-    fn sample_has_a_strategy_with_no_cards_for_the_empty_filter_state() {
+    fn sample_has_an_origin_with_no_cards_for_the_empty_filter_state() {
         let all = items();
-        assert!(filtered(&all, Some(Strategy::Explore)).is_empty());
+        assert!(filtered(&all, Some(Origin::Venue)).is_empty());
     }
 
     #[test]
