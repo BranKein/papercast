@@ -13,7 +13,7 @@
 | Profile | `PROFILE` | 이메일, 이름, 가입 시각, 상태(active/suspended), **`tier`**(free/plus/pro), `tier_source`(manual, 나중에 subscription), `tier_expires_at`(지금 비움), **`role`**(user/admin), 저장 용량 사용량(바이트) |
 | Settings | `SETTINGS` | 키워드, arXiv 카테고리, 주기, 하루 오디오 편수(등급 한도 안), 기본 오디오 방식, 조용한 시간, 워치독, ntfy 토픽, 프롬프트 지정 버전(`prompt_pins`), **`engines`·`engine_limits`**([engines](engines.md)), **`default_target`**, `items_per_tick` |
 | Item (큐 항목) | `ITEM#<id>` | paper key, **`target`**(review/script/audio), **`stages`**(단계별 상태·시도·오류·결과 S3 키), tier, position(실수형), 추가한 곳, 메모, `prompt_overrides`, 만든 시각 |
-| Recommendation | `REC#<id>` | paper key, 전략(S1~S5), 점수, 추천 이유, 숨김 |
+| Recommendation | `REC#<id>` | paper key, 출처(`citation`·`keyword`·`venue`, 화면에 보이는 3가지), 전략 신호(S1~S5), 점수, 추천 이유, 숨김 |
 | Episode | `EP#<id>` | item id, 오디오 방식·엔진·목소리, 길이, S3 키(오디오·대본·리뷰), 재생 위치, 평점, `made_with` |
 | Job | `JOB#<id>` | item id, **stage**, 상태, `trigger`(schedule/manual), 시도, 오류, `claimed_by`(device id), `claimed_at`, `updated_at`, `expected_by`, 고정된 프롬프트 버전·엔진 설정 |
 | Device | `DEVICE#<id>` | 이름, 종류(worker/iphone), 비밀 해시, 상태(active/revoked), 등록 시각, 마지막 연결, 일꾼 버전, 앱 푸시 토큰(나중) |

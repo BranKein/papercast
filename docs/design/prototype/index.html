@@ -406,11 +406,9 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d7-copy h2 { scroll-margin-top: 16px; }
 .d7 blockquote { margin-inline: 0; padding: 10px 14px; background: var(--rail); }
 .d7 blockquote p { margin: 0; }
-.d7-controls, .d7-related li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.d7-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .d7 button svg { width: 16px; height: 16px; }
 .d7 [aria-pressed="true"] { background: var(--selection); font-weight: 700; }
-.d7-related { list-style: none; padding: 0; }
-.d7-related li { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 8px 0; }
 .d7 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
 .d7-state { padding-block: 12px; }
 /* ==== SCREEN: D6 ==== */
@@ -1202,22 +1200,22 @@ SCREENS.D1 = {
 };
 
 // ==== SCREEN: D2 ====
-const recommendationFilters = ['전체', '내 연구', '인용 따라가기', '비슷한 논문', '새 논문', '탐험'];
+const recommendationFilters = ['전체', '인용·참고문헌', '분야·키워드', '학회 새 논문'];
 const recommendationNotes = [
-  [1, '비동기 센서 융합 연구와 연결돼요', '성긴 릴레이 그래프에서 센서가 서로 다른 시각에 보낸 관측값을 합치는 방법을 살펴봐요.'],
-  [2, '다국어 검색 논문의 인용을 따라 찾았어요', '반사실적 각주를 붙인 문서로 검색 점수가 근거 변화에 반응하는지 측정해요.'],
-  [3, '압축 메모리 논문처럼 계산량을 줄여요', '반복되는 접두사를 재사용해 정해진 계산 예산 안에서 출력을 생성해요.'],
-  [5, '그래프 분석을 해안선 관측에 적용한 사례예요', '잡음이 섞인 해안선 관측으로 조수 경계를 추정하고 관측 오차의 영향을 비교해요.'],
-  [1, '그래프의 국소 갱신 연구와 연결돼요', '간선이 바뀔 때 그래프 색을 국소적으로 수정하고 인증서로 결과를 확인해요.'],
-  [3, '다국어 노트 논문과 비교 방식이 비슷해요', '대화 기록을 압축할 때 보존된 정보가 시간이 지나며 어떻게 달라지는지 측정해요.'],
-  [5, '센서 융합에 열 정보를 활용하는 사례예요', '조도가 낮은 장면을 재구성할 때 열 관측을 사전 정보로 사용하는 방법을 비교해요.'],
-  [4, '근거를 이용한 라벨 교정 분야의 올해 논문이에요', '근거를 순서대로 배열해 신뢰도가 낮은 라벨을 고치는 절차를 평가해요.'],
-  [2, '각주 검색 논문의 인용을 따라 찾았어요', '인용을 반복해서 찾는 과정에서 추가 검색을 멈출 조건을 비교해요.'],
-  [4, '스트림 요약 자료구조 분야의 올해 논문이에요', '오래 이어지는 데이터 스트림의 빈도를 작은 요약 자료구조로 추정해요.'],
-  [5, '비동기 정렬을 오디오에 적용한 사례예요', '패킷이 빠진 오디오 스트림을 대략적으로 정렬하는 방법을 평가해요.'],
-  [3, '각주 논문과 검색 평가 방식이 비슷해요', '언어가 다른 연구 노트를 공통 기준점으로 연결해 검색 결과의 순위를 매겨요.'],
-  [1, '늦게 도착하는 관측을 분석하는 연구와 연결돼요', '정답 피드백이 늦게 도착할 때 라벨 분포가 달라지는 시점을 탐지해요.'],
-  [2, '센서 융합 논문의 인용을 따라 찾았어요', '서로 다른 시계를 쓰는 노드에서 시각 오차의 상한을 고려해 표본을 모아요.']
+  [2, '팔로우한 키워드 「센서 융합」으로 찾았어요', '성긴 릴레이 그래프에서 센서가 서로 다른 시각에 보낸 관측값을 합치는 방법을 살펴봐요.'],
+  [1, '다국어 검색 논문의 인용을 따라 찾았어요', '반사실적 각주를 붙인 문서로 검색 점수가 근거 변화에 반응하는지 측정해요.'],
+  [2, '팔로우한 분야 cs.LG에서 이번 주 올라왔어요', '반복되는 접두사를 재사용해 정해진 계산 예산 안에서 출력을 생성해요.'],
+  [2, '팔로우한 키워드 「해안선 관측」으로 찾았어요', '잡음이 섞인 해안선 관측으로 조수 경계를 추정하고 관측 오차의 영향을 비교해요.'],
+  [2, '팔로우한 키워드 「그래프 갱신」으로 찾았어요', '간선이 바뀔 때 그래프 색을 국소적으로 수정하고 인증서로 결과를 확인해요.'],
+  [2, '팔로우한 분야 cs.CL에서 이번 주 올라왔어요', '대화 기록을 압축할 때 보존된 정보가 시간이 지나며 어떻게 달라지는지 측정해요.'],
+  [2, '팔로우한 키워드 「센서 융합」으로 찾았어요', '조도가 낮은 장면을 재구성할 때 열 관측을 사전 정보로 사용하는 방법을 비교해요.'],
+  [2, '근거를 이용한 라벨 교정 분야의 올해 논문이에요', '근거를 순서대로 배열해 신뢰도가 낮은 라벨을 고치는 절차를 평가해요.'],
+  [1, '각주 검색 논문의 인용을 따라 찾았어요', '인용을 반복해서 찾는 과정에서 추가 검색을 멈출 조건을 비교해요.'],
+  [2, '스트림 요약 자료구조 분야의 올해 논문이에요', '오래 이어지는 데이터 스트림의 빈도를 작은 요약 자료구조로 추정해요.'],
+  [2, '팔로우한 키워드 「오디오 정렬」로 찾았어요', '패킷이 빠진 오디오 스트림을 대략적으로 정렬하는 방법을 평가해요.'],
+  [2, '팔로우한 키워드 「검색 평가」로 찾았어요', '언어가 다른 연구 노트를 공통 기준점으로 연결해 검색 결과의 순위를 매겨요.'],
+  [2, '팔로우한 키워드 「지연 관측」으로 찾았어요', '정답 피드백이 늦게 도착할 때 라벨 분포가 달라지는 시점을 탐지해요.'],
+  [1, '센서 융합 논문의 인용을 따라 찾았어요', '서로 다른 시계를 쓰는 노드에서 시각 오차의 상한을 고려해 표본을 모아요.']
 ];
 const recommendations = DATA.papers.map((paper, index) => {
   const [strategy, reason, abstract] = recommendationNotes[index];
@@ -1295,7 +1293,7 @@ SCREENS.D2 = {
     }
     lastRecommendationState = ctx.state.id;
     if (enteringEmptyFilter) {
-      recommendationFilter = 5;
+      recommendationFilter = 3;
       recommendationSearch = '';
       emptyFilterDemo = true;
     }
@@ -1795,18 +1793,12 @@ SCREENS.D7 = {
             ${state === 'review-failed' ? action('다시 시도', 'data-d7-retry') : ''}${timeline}
           </div></section>` : `
         <nav aria-label="리뷰 목차"><h2>목차</h2><ol>${reviewSections.map(([title], index) =>
-          `<li><a href="#review-part-${index}" data-d7-outline>${title}</a></li>`).join('')}
-          <li><a href="#review-related" data-d7-outline>더 읽을거리</a></li></ol></nav>
+          `<li><a href="#review-part-${index}" data-d7-outline>${title}</a></li>`).join('')}</ol></nav>
         <div class="d7-copy">
           <p class="muted">예시 리뷰 · ${DATA.papers[8].title}</p>
           ${reviewSections.map(([title, body], index) =>
             `<section><h2 id="review-part-${index}" tabindex="-1">${title}</h2>${body}</section>`).join('')}
         </div>
-        <section><h2 id="review-related" tabindex="-1">더 읽을거리</h2>
-          <ul class="d7-related">${[DATA.papers[10], DATA.papers[13]].map(related => `<li>
-            <span>${related.title}</span>${action(queuedRecommendations.has(related.id) ? '큐에 넣음' : '+큐',
-              `data-d7-queue="${related.id}"`, locked || queuedRecommendations.has(related.id))}</li>`).join('')}</ul>
-        </section>
         <section><h2>만든 정보</h2><dl>
           <dt>프롬프트</dt><dd>리뷰 지침 v${row?.version ?? 7}</dd>
           <dt>엔진</dt><dd>${row?.engine ?? 'Codex'}</dd>
@@ -1838,19 +1830,11 @@ SCREENS.D7 = {
         heading.scrollIntoView({ block: 'start' });
         return;
       }
-      const { d7Queue, d7Rating, d7Goal } = target.dataset;
+      const { d7Rating, d7Goal } = target.dataset;
       if (target.hasAttribute('data-d7-retry')) {
         app.state = 'reviewing';
         app.sub = id;
         writeHash();
-      }
-      if (d7Queue) {
-        queuedRecommendations.set(d7Queue, 'audio');
-        target.textContent = '큐에 넣음';
-        target.disabled = true;
-        const message = document.createElement('div');
-        message.innerHTML = toast('큐에 넣었어요 · 다음 실행 19:00 예상');
-        target.closest('li').append(message);
       }
       if (d7Rating) {
         reviewRatings.set(id, reviewRatings.get(id) === d7Rating ? '' : d7Rating);
