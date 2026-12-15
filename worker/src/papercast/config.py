@@ -57,7 +57,6 @@ def _default_engines() -> dict[str, EngineConfig]:
     return {
         "review": EngineConfig("claude", "codex"),
         "script_writer": writer,
-        "script_expander": writer,
         "script_editor": writer,
     }
 
@@ -123,7 +122,7 @@ def load(path: Path) -> tuple[Config, list[str]]:
     config = _read_settings(Config(), values, warnings)
     engines = config.engines
     # Read the writer first so script stages inherit its configured engine and model.
-    for stage in ("script_writer", "review", "script_expander", "script_editor"):
+    for stage in ("script_writer", "review", "script_editor"):
         defaults = (
             engines["script_writer"] if stage.startswith("script_") else engines[stage]
         )

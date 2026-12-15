@@ -21,7 +21,7 @@ const STACK_W: f32 = 800.0;
 const KIND_WIDTH: gpui::Pixels = px(200.0);
 const EDITOR_HEIGHT: gpui::Pixels = px(360.0);
 
-const KINDS: [(&str, &str, &str); 5] = [
+const KINDS: [(&str, &str, &str); 4] = [
     ("review", "리뷰 본문 지시문", "리뷰에서 다룰 내용을 정해요."),
     (
         "review_rules",
@@ -29,11 +29,6 @@ const KINDS: [(&str, &str, &str); 5] = [
         "리뷰의 출력 형식과 규칙을 정해요.",
     ),
     ("script_writer", "대본 쓰기", "팟캐스트 대본의 초안을 써요."),
-    (
-        "script_expander",
-        "대본 늘리기",
-        "짧은 대본에 설명과 예시를 보태요.",
-    ),
     (
         "script_editor",
         "대본 다듬기",

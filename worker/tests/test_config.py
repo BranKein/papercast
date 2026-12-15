@@ -8,7 +8,7 @@ def test_defaults_when_config_is_missing(home):
     assert config.items_per_tick == 1
     assert config.tick_interval_hours == 6
     assert config.engines["review"] == EngineConfig("claude", "codex")
-    for stage in ("script_writer", "script_expander", "script_editor"):
+    for stage in ("script_writer", "script_editor"):
         assert config.engines[stage] == EngineConfig("codex", "claude")
     assert config.engine_limits.claude_min_remaining_pct == 15
     assert config.engine_limits.codex_min_remaining_pct == 15
@@ -29,8 +29,8 @@ def test_config_overrides_and_warns_about_unknown_keys(home):
         engine = "fake"
         model = "test"
         fallback_model = "opus"
-        [engines.script_expander]
-        model = "expander"
+        [engines.script_editor]
+        model = "editor"
         extra = 1
         [engines.other]
         engine = "fake"
@@ -49,15 +49,14 @@ def test_config_overrides_and_warns_about_unknown_keys(home):
     assert config.engines["script_writer"] == EngineConfig(
         "fake", "claude", "test", "opus"
     )
-    assert config.engines["script_expander"] == EngineConfig(
-        "fake", "claude", "expander", "opus"
+    assert config.engines["script_editor"] == EngineConfig(
+        "fake", "claude", "editor", "opus"
     )
-    assert config.engines["script_editor"] == config.engines["script_writer"]
     assert config.engine_limits.codex_min_remaining_pct == 25
     assert config.audio.backend == "fake"
     assert warnings == [
         "Unknown config key: 'unexpected'",
-        "Unknown config key: 'engines.script_expander.extra'",
+        "Unknown config key: 'engines.script_editor.extra'",
         "Unknown config key: 'engines.other'",
     ]
 

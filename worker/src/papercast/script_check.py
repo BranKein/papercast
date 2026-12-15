@@ -46,11 +46,6 @@ def _schema_errors(script: dict) -> list[str]:
     return errors
 
 
-def _a_share(lines: list[dict], total: int) -> float:
-    a_chars = sum(len(line["tts_text"]) for line in lines if line["speaker"] == "A")
-    return a_chars / total if total else 0.0
-
-
 def _critique_counts(lines: list[dict], starts: list[int]) -> tuple[int, int]:
     criticism = [i for i, line in enumerate(lines) if line.get("critique")]
     chapters = {
@@ -74,7 +69,6 @@ def summarize(script: dict) -> dict:
         "minutes": total / 420,
         "longest": max(lengths, default=0),
         "over120": sum(length > 120 for length in lengths),
-        "a_share": _a_share(lines, total),
         "chapters": [chapter["title"] for chapter in chapters],
         "critique_lines": critique_lines,
         "critique_chapters": critique_chapters,
@@ -94,15 +88,12 @@ def check(script: dict, deep: bool = True) -> list[str]:
     tts = [line["tts_text"] for line in lines]
     total = sum(map(len, tts))
     longest = max(tts, key=len, default="")
-    a_share = _a_share(lines, total)
     lo, hi = (MIN_DEEP, float("inf")) if deep else (5000, 7700)
     if not lo <= total <= hi:
         shortfall = f" ({lo - total} short)" if total < lo else ""
         errors.append(f"total {total} chars, want {lo}-{hi}{shortfall}")
     if len(longest) > 180:
         errors.append(f"line over 180 chars: {longest[:40]}…")
-    if not (0.40 <= a_share <= 0.60 if deep else a_share >= 0.30):
-        errors.append(f"A (릴리) has {a_share:.0%} of chars")
 
     starts = [chapter["start_line"] for chapter in chapters]
     titles = [chapter["title"] for chapter in chapters]

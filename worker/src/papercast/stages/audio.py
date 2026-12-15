@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 import shutil
 import subprocess
 import wave
@@ -15,7 +16,8 @@ from tempfile import TemporaryDirectory
 from papercast.script_check import NAMES
 
 SR = 24_000
-GAP_MS, CHAPTER_MS = 350, 800
+GAP_MS, CHAPTER_MS, MAX_GAP_MS = 450, 1200, 1100
+SENTENCE_GAP_MS, MAX_SENTENCE_GAP_MS = 400, 1000
 PCM16_MONO = (1, 2, SR)
 QWEN = "mlx-community/Qwen3-TTS-12Hz-1.7B-{}-bf16"
 BASE_SETTINGS = {"lang_code": "Korean"}
@@ -98,6 +100,17 @@ def _collect(results):
     return np.concatenate(
         [np.array(result.audio, dtype=np.float32) for result in results]
     )
+
+
+def _sentences(text: str) -> list[str]:
+    """Split at sentence ends; pieces under 6 chars stay with the next one."""
+    out = []
+    for piece in re.split(r"(?<=[.?!…])\s+", text.strip()):
+        if out and len(out[-1]) < 6:
+            out[-1] += " " + piece
+        else:
+            out.append(piece)
+    return out or [text]
 
 
 def _trim_silence(samples):
@@ -303,6 +316,29 @@ def _supertonic():
     return write_line
 
 
+def _pause_between_sentences(write_line):
+    """Wrap a backend so each sentence of a line is spoken alone, with a pause between."""
+
+    def write(path: Path, line: dict, anchor: tuple[Path, str] | None = None) -> None:
+        sentences = _sentences(line["tts_text"])
+        if len(sentences) == 1:
+            return write_line(path, line, anchor)
+        with TemporaryDirectory(dir=path.parent) as temporary, _pcm_wav(path) as out:
+            for k, sentence in enumerate(sentences):
+                part = Path(temporary) / f"{k}.wav"
+                write_line(part, {**line, "tts_text": sentence}, anchor)
+                if k:
+                    gap_ms = min(
+                        MAX_SENTENCE_GAP_MS,
+                        SENTENCE_GAP_MS + 20 * len(sentences[k - 1]),
+                    )
+                    out.writeframesraw(bytes(SR * gap_ms // 1000 * 2))
+                with _open_cached_line(part) as audio:
+                    out.writeframesraw(audio.readframes(audio.getnframes()))
+
+    return write
+
+
 def _convert(wav: Path, m4a: Path) -> None:
     if afconvert := shutil.which("afconvert"):
         command = [afconvert, "-f", "m4af", "-d", "aac", "-b", "64000", wav, m4a]
@@ -328,7 +364,12 @@ def _convert(wav: Path, m4a: Path) -> None:
 def _pause_frames(lines: list[dict], i: int, starts: set[int]) -> int:
     if i == 0:
         return 0
-    gap = CHAPTER_MS if i in starts else GAP_MS
+    # Listeners need time to digest the previous line: longer lines get longer pauses.
+    gap = (
+        CHAPTER_MS
+        if i in starts
+        else min(MAX_GAP_MS, GAP_MS + 8 * len(lines[i - 1].get("tts_text", "")))
+    )
     pause = max(gap, lines[i - 1].get("pause_after_ms", 0))
     return int(pause * SR / 1000)
 
@@ -439,8 +480,9 @@ def render(
     normalize = None
     if backend == "qwen3":
         write_line, normalize = _qwen3(voices_dir)
+        write_line = _pause_between_sentences(write_line)
     elif backend == "supertonic":
-        write_line = _supertonic()
+        write_line = _pause_between_sentences(_supertonic())
     elif backend == "fake":
         write_line = _write_fake_line
     else:

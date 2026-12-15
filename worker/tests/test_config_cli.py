@@ -22,7 +22,7 @@ def test_get_defaults_without_creating_home(home, capsys):
         "data": {"config": config.get(paths.config_path(home))},
     }
     values = out["data"]["config"]
-    assert len(values) == 30
+    assert len(values) == 26
     assert values["items_per_tick"] == 1
     assert values["engines.review.engine"] == "claude"
     assert values["engines.review.fallback_model"] == ""
@@ -155,7 +155,6 @@ def test_set_preserves_overrides_and_writer_inheritance(home, capsys):
     assert values["items_per_tick"] == 3
     assert values["engines.script_editor.engine"] == "fake"
     assert values["engines.script_editor.model"] == "editor"
-    assert values["engines.script_expander.engine"] == "fake"
     assert values["engines.review.engine"] == "claude"
     assert values["engines.review.fallback_model"] == ""
 

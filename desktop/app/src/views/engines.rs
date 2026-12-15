@@ -18,12 +18,7 @@ use crate::{
     widgets::{ButtonKind, button},
 };
 
-const STAGES: [&str; 4] = [
-    "review",
-    "script_writer",
-    "script_expander",
-    "script_editor",
-];
+const STAGES: [&str; 3] = ["review", "script_writer", "script_editor"];
 const CARD_TITLES: [&str; 2] = ["리뷰", "대본"];
 const SCRIPT_CARD: usize = 1;
 const ENGINES: [(&str, &str, &str); 2] = [
@@ -62,7 +57,7 @@ fn choose_engine(current: StageEngines, candidate: &'static str) -> StageEngines
 
 #[derive(Debug, PartialEq, Eq)]
 struct EngineSettings {
-    stages: [StageEngines; 4],
+    stages: [StageEngines; STAGES.len()],
     models: [[String; 2]; STAGES.len()],
     limits: [i64; 2],
 }
@@ -79,7 +74,6 @@ impl Default for EngineSettings {
                     engine: script.fallback,
                     fallback: script.engine,
                 },
-                script,
                 script,
                 script,
             ],
@@ -984,7 +978,7 @@ mod tests {
         assert_eq!(config_stages(0), ["review"]);
         assert_eq!(
             config_stages(SCRIPT_CARD),
-            ["script_writer", "script_expander", "script_editor"]
+            ["script_writer", "script_editor"]
         );
     }
 
@@ -997,7 +991,7 @@ mod tests {
         assert!(script_parts_differ(&settings));
         settings.stages[2] = settings.stages[SCRIPT_CARD];
 
-        settings.models[3][0] = "custom-model".to_owned();
+        settings.models[2][0] = "custom-model".to_owned();
         assert!(script_parts_differ(&settings));
     }
 
@@ -1019,11 +1013,11 @@ mod tests {
         let settings = EngineSettings::load(&mut cli).unwrap();
         assert_eq!(
             settings.stages.map(|setting| setting.engine),
-            ["claude", "codex", "codex", "codex"]
+            ["claude", "codex", "codex"]
         );
         assert_eq!(
             settings.stages.map(|setting| setting.fallback),
-            ["codex", "claude", "claude", "claude"]
+            ["codex", "claude", "claude"]
         );
         assert!(settings.models.iter().flatten().all(String::is_empty));
         assert_eq!(settings.limits, [15, 15]);
@@ -1037,8 +1031,6 @@ mod tests {
                 ("engines.review.fallback".into(), "".into()),
                 ("engines.review.model".into(), "gpt-6.2-sol".into()),
                 ("engines.review.fallback_model".into(), "sonnet".into()),
-                ("engines.script_expander.engine".into(), "claude".into()),
-                ("engines.script_expander.fallback".into(), "codex".into()),
                 ("engines.script_editor.engine".into(), "fake".into()),
                 (limit_key("claude"), 80.into()),
                 (limit_key("codex"), (-1).into()),
@@ -1049,11 +1041,11 @@ mod tests {
         let settings = EngineSettings::load(&mut cli).unwrap();
         assert_eq!(
             settings.stages.map(|setting| setting.engine),
-            ["codex", "codex", "claude", "codex"]
+            ["codex", "codex", "codex"]
         );
         assert_eq!(
             settings.stages.map(|setting| setting.fallback),
-            ["", "claude", "codex", "claude"]
+            ["", "claude", "claude"]
         );
         assert_eq!(settings.models[0], ["gpt-6.2-sol", "sonnet"]);
         assert_eq!(settings.models[1], ["", ""]);

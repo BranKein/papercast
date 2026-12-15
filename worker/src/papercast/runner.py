@@ -208,11 +208,7 @@ def _extract_if_needed(item: dict, home: Path) -> fetcher.FetchResult | None:
 def with_override(config: Config, stage: str, override: dict | None) -> Config:
     if not override:
         return config
-    parts = (
-        ("review",)
-        if stage == "review"
-        else ("script_writer", "script_expander", "script_editor")
-    )
+    parts = ("review",) if stage == "review" else ("script_writer", "script_editor")
     engines = config.engines.copy()
     for part in parts:
         settings = engines[part]

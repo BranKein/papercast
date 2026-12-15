@@ -9,10 +9,8 @@ PLACEHOLDERS = {
     "review": _OPTIONAL,
     "review_rules": _OPTIONAL | {"review_guide", "paper_text"},
     "script_writer": _OPTIONAL | {"paper_text", "review"},
-    "script_expander": _OPTIONAL
-    | {"paper_text", "review", "writer_guide", "script_json", "check_report"},
     "script_editor": _OPTIONAL
-    | {"paper_text", "review", "writer_guide", "script_json", "check_report"},
+    | {"paper_text", "review", "script_json", "check_report"},
 }
 
 

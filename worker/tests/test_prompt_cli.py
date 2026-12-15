@@ -6,7 +6,7 @@ import pytest
 from papercast import prompts
 from papercast.cli import main
 
-KINDS = ["review", "review_rules", "script_writer", "script_expander", "script_editor"]
+KINDS = ["review", "review_rules", "script_writer", "script_editor"]
 
 
 def call(capsys, *argv):
