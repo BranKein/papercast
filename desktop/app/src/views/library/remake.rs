@@ -97,6 +97,7 @@ fn options_from(
         }
     };
     RemakeOptions {
+        as_new: false,
         review: if unit == Unit::Review {
             choice(review_engine, review_model)
         } else {

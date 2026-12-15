@@ -321,6 +321,7 @@ pub struct RemakeChoice {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RemakeOptions {
+    pub as_new: bool,
     pub review: RemakeChoice,
     pub script: RemakeChoice,
 }
@@ -634,6 +635,9 @@ impl Cli for ProcessCli {
     }
     fn remake(&mut self, id: &str, from: &str, options: &RemakeOptions) -> Result<Item> {
         let mut args = vec!["remake".into(), id.into(), "--from".into(), from.into()];
+        if options.as_new {
+            args.push("--as-new".into());
+        }
         for (stage, choice) in [("review", &options.review), ("script", &options.script)] {
             if let Some(engine) = &choice.engine {
                 args.push(format!("--{stage}-engine={engine}").into());
@@ -811,6 +815,17 @@ fn fake_prompt(kind: &str) -> Result<PromptDetail> {
         overridden: false,
         placeholders,
     })
+}
+
+/// Split the numeric version suffix assigned by `remake --as-new`.
+pub fn split_version_id(id: &str) -> (&str, Option<u64>) {
+    if let Some((base, digits)) = id.rsplit_once("-v")
+        && digits.bytes().all(|digit| digit.is_ascii_digit())
+        && let Ok(version) = digits.parse()
+    {
+        return (base, Some(version));
+    }
+    (id, None)
 }
 
 const STAGES: [&str; 4] = ["fetch", "review", "script", "audio"];
@@ -1231,11 +1246,44 @@ impl Cli for FakeCli {
         let start = STAGES
             .iter()
             .position(|name| *name == from)
-            .filter(|start| *start > 0)
+            .filter(|start| *start > 0 && (!options.as_new || *start < 3))
             .ok_or_else(|| fake_error(2, "usage", "Invalid remake stage"))?;
-        let item = &mut self.items[index];
-        if item.stages.values().any(|stage| stage.state == "running") {
+        let original = &self.items[index];
+        if !options.as_new
+            && original
+                .stages
+                .values()
+                .any(|stage| stage.state == "running")
+        {
             return Err(fake_error(4, "busy", "Item is running"));
+        }
+        let mut item = original.clone();
+        if options.as_new {
+            let (base, _) = split_version_id(id);
+            item.id = (2..)
+                .map(|version| format!("{base}-v{version}"))
+                .find(|candidate| self.items.iter().all(|item| &item.id != candidate))
+                .expect("an unused version number");
+            item.position = self
+                .items
+                .iter()
+                .filter(|other| other.tier == item.tier)
+                .map(|other| other.position)
+                .fold(0.0, f64::max)
+                + 1.0;
+            item.listening = None;
+            item.sync = None;
+            item.created_at = None;
+            item.updated_at = None;
+            item.files.retain(|key, _| {
+                matches!(key.as_str(), "pdf" | "text") || (from == "script" && key == "review")
+            });
+            if from == "script" {
+                item.target = item.target.max(Target::Script);
+            }
+            for name in &STAGES[..start] {
+                item.stages.entry((*name).into()).or_default().state = "done".into();
+            }
         }
         for name in &STAGES[start..] {
             item.stages.insert(
@@ -1246,8 +1294,13 @@ impl Cli for FakeCli {
                 },
             );
         }
-        Self::refresh(item);
-        Ok(item.clone())
+        Self::refresh(&mut item);
+        if options.as_new {
+            self.items.push(item.clone());
+        } else {
+            self.items[index] = item.clone();
+        }
+        Ok(item)
     }
     fn remove(&mut self, id: &str, delete_files: bool) -> Result<RemoveResult> {
         self.calls.push(Call::Remove(id.into(), delete_files));
@@ -1579,6 +1632,7 @@ if [ -f fail ]; then exit 1; fi
             ["--json", "remake", "paper", "--from", "review"]
         );
         let options = RemakeOptions {
+            as_new: true,
             review: RemakeChoice {
                 engine: Some("codex".into()),
                 model: Some(String::new()),
@@ -1597,6 +1651,7 @@ if [ -f fail ]; then exit 1; fi
                 "paper",
                 "--from",
                 "review",
+                "--as-new",
                 "--review-engine=codex",
                 "--review-model=",
                 "--script-engine=claude",
@@ -1659,6 +1714,43 @@ if [ -f fail ]; then exit 1; fi
             panic!("expected command error")
         };
         assert_eq!(error.exit_code, Some(3));
+    }
+
+    #[test]
+    fn fake_remake_as_new_preserves_source_and_uses_the_next_free_version() {
+        let mut cli = FakeCli::default();
+        cli.add(&["paper".into()], &AddOptions::default()).unwrap();
+        let source = &mut cli.items[0];
+        source.stages.get_mut("review").unwrap().state = "done".into();
+        source.stages.get_mut("review").unwrap().engine = Some("codex".into());
+        source.stages.get_mut("script").unwrap().state = "running".into();
+        let original = source.clone();
+        let options = RemakeOptions {
+            as_new: true,
+            ..RemakeOptions::default()
+        };
+
+        let second = cli.remake("paper", "script", &options).unwrap();
+        assert_eq!(second.id, "paper-v2");
+        assert_eq!(second.stages["fetch"].state, "done");
+        assert_eq!(second.stages["review"], original.stages["review"]);
+        assert_eq!(
+            second.stages["script"],
+            Stage {
+                state: "pending".into(),
+                ..Stage::default()
+            }
+        );
+        assert_eq!(second.stages["audio"], second.stages["script"]);
+        assert!(second.position > original.position);
+        let third = cli.remake("paper-v2", "review", &options).unwrap();
+        assert_eq!(third.id, "paper-v3");
+        assert_eq!(cli.items, [original, second, third]);
+        let Error::Command(error) = cli.remake("paper", "audio", &options).unwrap_err() else {
+            panic!("expected command error")
+        };
+        assert_eq!(error.exit_code, Some(2));
+        assert_eq!(cli.items.len(), 3);
     }
 
     #[test]
