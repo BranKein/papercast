@@ -68,15 +68,13 @@ pub(super) fn made_info(item: &Item) -> Vec<(String, String)> {
         let mut parts: Vec<_> = stage.models.iter().collect();
         parts.sort_by_key(|(key, _)| match key.as_str() {
             "review" | "script_writer" => 0,
-            "script_expander" => 1,
-            "script_editor" => 2,
-            _ => 3,
+            "script_editor" => 1,
+            _ => 2,
         });
         for (index, (key, part)) in parts.into_iter().enumerate() {
             let part_label = match key.as_str() {
                 "review" => (*label).into(),
                 "script_writer" => format!("{label} · 쓰기"),
-                "script_expander" => format!("{label} · 늘리기"),
                 "script_editor" => format!("{label} · 다듬기"),
                 _ => format!("{label} · {key}"),
             };
@@ -472,7 +470,6 @@ mod tests {
                         "engine": "codex", "model": "requested", "model_used": "gpt-6.2-sol",
                         "fallback_used": true
                     },
-                    "script_expander": {"engine": "claude", "model": "sonnet"},
                     "script_editor": {"engine": "codex"}
                 }
             },
@@ -489,7 +486,6 @@ mod tests {
                     "대본 · 쓰기",
                     "codex · gpt-6.2-sol · 실패 2회 뒤 성공 · 2026-12-07 · 폴백"
                 ),
-                ("대본 · 늘리기", "claude · sonnet (요청)"),
                 ("대본 · 다듬기", "codex · 모델 모름(CLI 기본)"),
                 ("오디오", "legacy · actual"),
             ]

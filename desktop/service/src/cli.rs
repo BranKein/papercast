@@ -773,26 +773,14 @@ pub struct FakeCli {
     pub phone_connect_error: Option<&'static str>,
 }
 
-const PROMPT_KINDS: [&str; 5] = [
-    "review",
-    "review_rules",
-    "script_writer",
-    "script_expander",
-    "script_editor",
-];
+const PROMPT_KINDS: [&str; 4] = ["review", "review_rules", "script_writer", "script_editor"];
 
 fn fake_prompt(kind: &str) -> Result<PromptDetail> {
     let extra: &[&str] = match kind {
         "review" => &[],
         "review_rules" => &["review_guide", "paper_text"],
         "script_writer" => &["paper_text", "review"],
-        "script_expander" | "script_editor" => &[
-            "paper_text",
-            "review",
-            "writer_guide",
-            "script_json",
-            "check_report",
-        ],
+        "script_editor" => &["paper_text", "review", "script_json", "check_report"],
         _ => {
             return Err(fake_error(
                 1,
@@ -1480,7 +1468,6 @@ mod tests {
         for (kind, placeholder) in [
             ("review_rules", "review_guide"),
             ("script_writer", "review"),
-            ("script_expander", "script_json"),
             ("script_editor", "check_report"),
         ] {
             cli.prompt_set(kind, &format!("{{{{{placeholder}}}}}"))
