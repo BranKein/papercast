@@ -27,9 +27,9 @@ NotebookLM·Gemini 스파이크는 제외 결정(2026-12-06)으로 취소했어�
 - 개인 RSS 피드
 - vibe-coding-playground 연결: `ideas/papercast.md`(2026-12-05 작성), 저장소·vibe-infra 스택은 사용자가 정한 뒤
 
-### 3.5단계 — 화면 설계 ([design](../design/README.md), [ADR 0013](../adr/0013-ui-design-docs-then-html-prototype.md))
+### 3.5단계 — 화면 설계 (design, [ADR 0013](../adr/0013-ui-design-docs-then-html-prototype.md))
 - [x] (a) 문서: 정보 구조·흐름·화면 목록·화면별 상태 (2026-12-06 초안)
-- [ ] (b) **HTML 프로토타입**: Codex가 클릭되는 HTML 파일 하나로(가짜 데이터, [screens](../design/screens.md)의 모든 화면·상태). 기획팀이 브리프 작성 → 사용자 확인 → 문서 고침
+- [ ] (b) **HTML 프로토타입**: Codex가 클릭되는 HTML 파일 하나로(가짜 데이터, screens의 모든 화면·상태). 기획팀이 브리프 작성 → 사용자 확인 → 문서 고침
 - 백엔드·일꾼과 나란히 진행 가능(서로 안 막음)
 
 ### 4단계 — PC 데스크톱 앱 (2~3주, [desktop-app](../architecture/desktop-app.md), [runner](../architecture/runner.md))

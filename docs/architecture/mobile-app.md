@@ -51,7 +51,7 @@
 | 폴더 구조 | `lib/core`, `lib/features/<기능>`, `lib/shared/{providers,router,shell}` | 같은 구조: `features/{episodes,player,downloads,queue,status,settings}` |
 | 린트 | `flutter_lints` | 그대로 |
 
-실행은 하지 않아요. 진행 상태는 `/status`·`/queue`로 보여 줘요([design/screens](../design/screens.md) 7절).
+실행은 하지 않아요. 진행 상태는 `/status`·`/queue`로 보여 줘요(design/screens 7절).
 
 새로 필요한 것: `just_audio` + `audio_service`(백그라운드 재생·잠금화면), `google_sign_in`(iOS 클라이언트 ID), `flutter_secure_storage`(토큰), HTTP는 `dio` 또는 `http`.
 

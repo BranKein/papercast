@@ -5,7 +5,6 @@
 
 이름은 Paper + Podcast. (다른 후보: `paper-radio`, `ronmun-cast`, `listen-paper`)
 에이전트 지침은 [AGENTS.md](AGENTS.md) (`CLAUDE.md`는 이걸 불러와요).
-세션을 새로 시작할 때는 먼저 [HANDOFF.md](HANDOFF.md)를 읽어요.
 
 ## 한 줄 결론
 
@@ -42,18 +41,17 @@
 | [프롬프트 저장·버전](docs/architecture/prompts.md) | 리뷰·대본 프롬프트를 백엔드에 버전으로, 앱에서 고치기·되돌리기 |
 | [전달과 알림](docs/architecture/delivery.md) | 듣는 곳, ntfy 알림, 피드백 |
 
-### 화면 설계 (`docs/design/`)
+### 화면 설계 (개발 저장소 `design/`로 옮김)
 | 문서 | 내용 |
 |---|---|
-| [설계 방식](docs/design/README.md) | 문서 → HTML 프로토타입 → GPUI, 공통 규칙 |
-| [정보 구조](docs/design/ia.md) | 데스크톱 메인 한 화면의 구역과 이어짐, 메뉴 막대 |
-| [사용자 흐름](docs/design/flows.md) | 온보딩, 논문 넣기, 진행, 듣기, 실패, 목표 단계, 프롬프트, 엔진, 기기 |
-| [화면 목록](docs/design/screens.md) | 화면별 요소와 상태(빈·진행 중·실패·오프라인), iPhone |
+| 설계 방식 | 문서 → HTML 프로토타입 → GPUI, 공통 규칙 |
+| 정보 구조 | 데스크톱 메인 한 화면의 구역과 이어짐, 메뉴 막대 |
+| 사용자 흐름 | 온보딩, 논문 넣기, 진행, 듣기, 실패, 목표 단계, 프롬프트, 엔진, 기기 |
+| 화면 목록 | 화면별 요소와 상태(빈·진행 중·실패·오프라인), iPhone |
 
 ### 조사 (`docs/research/`)
 | 문서 | 내용 |
 |---|---|
-| [NotebookLM 외부 호출](docs/research/notebooklm.md) | **참고용 보관**(쓰지 않기로 함). 공식 API·엔터프라이즈·비공식 라이브러리 비교, 쿼터 |
 | [대본 + TTS](docs/research/audio-script-tts.md) | 대본 + TTS로 팟캐스트 만들기, 대본 프롬프트, TTS 비교 |
 | [논문 탐색·추천](docs/research/paper-discovery.md) | 데이터 소스, 추천 전략 |
 

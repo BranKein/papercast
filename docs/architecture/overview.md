@@ -44,7 +44,7 @@
 
 | 구성요소 | 맡는 일 | 하지 않는 일 | 가진 비밀 | 이야기하는 상대 | 문서 |
 |---|---|---|---|---|---|
-| **데스크톱 앱** (Rust + GPUI) | 화면 전부, 로그인, 기기 등록, **스케줄·실행 주체**(메뉴 막대 상주), Claude·Codex 연결 확인, 일꾼 실행·감독, PDF 끌어 올리기 | LLM 프롬프트 내용 만들기, 파이프라인 단계 로직 | 세션 토큰(키체인), 기기 비밀(키체인) | 백엔드 API, 일꾼(자식 프로세스), 로컬 CLI(연결 확인만) | [desktop-app](desktop-app.md), [runner](runner.md), [design](../design/README.md) |
+| **데스크톱 앱** (Rust + GPUI) | 화면 전부, 로그인, 기기 등록, **스케줄·실행 주체**(메뉴 막대 상주), Claude·Codex 연결 확인, 일꾼 실행·감독, PDF 끌어 올리기 | LLM 프롬프트 내용 만들기, 파이프라인 단계 로직 | 세션 토큰(키체인), 기기 비밀(키체인) | 백엔드 API, 일꾼(자식 프로세스), 로컬 CLI(연결 확인만) | [desktop-app](desktop-app.md), [runner](runner.md), design |
 | **일꾼** (Python) | 작업 가져오기, PDF·텍스트, 리뷰·대본·랭킹(LLM 호출), 오디오, 결과 올리기, 하트비트 | 화면, 스케줄 결정(앱이나 대안 트리거가 부름), 다른 사용자 데이터 | 기기 토큰(키체인에서 읽음) | 백엔드 일꾼 API, S3 서명 URL, 로컬 CLI, 논문 API | [worker-pipeline](worker-pipeline.md), [engines](engines.md) |
 | **로컬 LLM CLI** (`claude`, `codex`) | 리뷰·대본·랭킹 글 쓰기 | 파일 쓰기, 네트워크 도구, 작업 폴더 밖 읽기 | 없음(구독 로그인은 CLI 자체가 관리) | 각 회사 서버 | [security](security.md) 3절 |
 | **백엔드** (AWS 서버리스) | 사용자·기기·토큰, 큐·추천·에피소드·프롬프트·설정 저장, 서명 URL 발급, 워치독, RSS | **LLM 호출**, 오디오 만들기 | 토큰 서명 키(KMS), ntfy 토픽 | 앱, 일꾼, Google 공개키, ntfy | [backend](backend.md), [api](api.md), [data-model](data-model.md) |

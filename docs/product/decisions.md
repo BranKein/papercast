@@ -22,7 +22,7 @@
 | 2026-12-06 | 리뷰·대본·랭킹 등 단계마다 Claude/Codex와 모델을 고르고, 한도면 폴백 | [ADR 0010](../adr/0010-per-stage-engines.md) |
 | 2026-12-06 | 리뷰 프롬프트도 백엔드 프롬프트 관리에 넣고 Codex로도 리뷰 (사용자 지침은 `worker/prompts/review.md`에 직접 붙여 넣음) | [prompts](../architecture/prompts.md) 1.1 |
 | 2026-12-06 | 논문마다 목표 단계(리뷰만 / 리뷰+대본 / 팟캐스트), 오디오만 쿼터·스케줄에 묶음 | [ADR 0011](../adr/0011-per-paper-target-stage.md) |
-| 2026-12-06 | UI 설계는 Figma 없이 문서 → Codex HTML 프로토타입 → GPUI | [ADR 0013](../adr/0013-ui-design-docs-then-html-prototype.md), [design](../design/README.md) |
+| 2026-12-06 | UI 설계는 Figma 없이 문서 → Codex HTML 프로토타입 → GPUI | [ADR 0013](../adr/0013-ui-design-docs-then-html-prototype.md), design |
 | 2026-12-06 | **Rust는 GUI(데스크톱 앱)에만**, 파이프라인·일꾼은 Python | [ADR 0009](../adr/0009-desktop-app-runs-worker.md) |
 | 2026-12-06 | ~~대본은 작가 → (부족하면 채우기) → 편집자 → (부족하면 채우기) → 자동 검사~~ (대체됨: 2026-12-15 행). 채우기(`script_expander`)는 **합쳐서 최대 2번**. 분량은 **최소만**(오디오 20분, Qwen3 실측 약 420자/분 → 약 8,400자 이상), 상한 없음 | [audio-script-tts](../research/audio-script-tts.md) 2절, [prompts](../architecture/prompts.md) |
 | 2026-12-06 | iPhone 앱은 백엔드 오디오를 **스트리밍** 또는 **오프라인 다운로드**, 다운로드만 모아 보는 화면(용량, 개별·일괄 삭제, 다 들은 것 자동 정리). 주소는 짧은 서명 URL, iPhone도 기기로 등록 | [mobile-app](../architecture/mobile-app.md) 1.1, [security](../architecture/security.md) 4.6a |
@@ -51,7 +51,7 @@
 | 2026-12-06 | 남은 사용량이 15% 아래(5시간·주간, Claude·Codex 각각)면 작업을 멈추고 초기화 시각 직후로 `schedule_task` 예약해 이어서 함 | [AGENTS.md](../../AGENTS.md) "사용량 한도" |
 | 2026-12-06 | Codex 모델은 일 난이도로 나눔: 간단한 작업 `gpt-6.1-sol`(추론 low~medium), 복잡·위험한 작업 `gpt-6.2-sol`(medium~high). 단가는 둘 다 입력 $2/출력 $10 | [AGENTS.md](../../AGENTS.md) "Team Harness" |
 | 2026-12-06 | 프로토타입에 디자인 시스템을 입히고 색 세트 후보 3개를 바꿔 볼 수 있게 함(세부 버튼·구성은 사용자가 나중에 피드백) | [PRODUCT.md](../../PRODUCT.md) |
-| 2026-12-06 | 프로토타입에 **디자인 시스템 토큰(글꼴·간격·모서리·그림자)과 색 세트 3개(먹·지하철·청자) × 라이트/다크**를 입힘(구조·흐름은 그대로). 색 세트는 제안이고 사용자가 고르면 확정 | [PRODUCT.md](../../PRODUCT.md) "디자인 방향", [prototype](../design/prototype/index.html) |
+| 2026-12-06 | 프로토타입에 **디자인 시스템 토큰(글꼴·간격·모서리·그림자)과 색 세트 3개(먹·지하철·청자) × 라이트/다크**를 입힘(구조·흐름은 그대로). 색 세트는 제안이고 사용자가 고르면 확정 | [PRODUCT.md](../../PRODUCT.md) "디자인 방향", prototype |
 | 2026-12-06 | **Codex 엔진 읽기 범위**: 읽기 전용 샌드박스 플래그만으로는 작업 폴더 밖(~/.ssh 등)을 읽을 수 있어서, Papercast 전용 Codex 권한 프로필을 만들어 읽기를 작업 폴더(`<home>/jobs/<job_id>`)로 제한. Papercast가 만드는 파일·업로드 PDF는 전부 한 보관 폴더(`<home>` = `~/Library/Application Support/Papercast/`)에 모음 | [security](../architecture/security.md) 3.1, [cli](../architecture/cli.md) 1.1 |
 | 2026-12-06 | **CLI 계약 확정(개발팀 리드)**: `papercast-cli`의 명령·종료 코드·JSON 봉투·`jsonl` 이벤트·항목 ID·단계 상태는 [cli.md](../architecture/cli.md)가 기준. 데이터 폴더는 `PAPERCAST_HOME`/`--home`(기본 `~/Library/Application Support/Papercast/`), 락은 `papercast.lock` 하나. `tick --if-due`로 launchd가 자주 깨워도 6시간 간격 유지. 일꾼은 표준 라이브러리만 쓰고 TTS 무거운 의존성은 extra `tts`에만 | [cli.md](../architecture/cli.md) |
 | 2026-12-06 | Codex 사용량 절약: `gpt-6.1-sol`은 목록에 없어(모델은 `gpt-6.2-sol` 하나뿐) 추론 강도를 high→medium으로 낮춰 위임 | [AGENTS.md](../../AGENTS.md) "Team Harness" |

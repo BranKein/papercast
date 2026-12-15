@@ -17,8 +17,7 @@ AGENTS.md / CLAUDE.md   에이전트 지침 (CLAUDE.md = @AGENTS.md)
 README.md               문서 색인
 docs/product/           PRD, 로드맵·리스크·열린 질문, 결정 기록
 docs/architecture/      전체 구조, 보안, 실행 주체, 엔진, 일꾼, 백엔드, API, 데이터 모델, 데스크톱 앱, iPhone 앱, 프롬프트, 전달
-docs/design/            화면 설계: 정보 구조, 흐름, 화면 목록 (Figma 안 씀 → HTML 프로토타입 → GPUI)
-docs/research/          대본+TTS, 논문 탐색 조사 (NotebookLM 조사는 참고용 보관)
+docs/research/          대본+TTS, 논문 탐색 조사
 docs/ops/               스케줄링, 워치독, 배포
 docs/adr/               결정 하나에 파일 하나 (NNNN-제목.md)
 docs/dev/               개발 도구 추천
@@ -82,7 +81,7 @@ mobile/                 iPhone 앱 — Flutter (iOS만, 듣기 전용 v0 구현 
 
 화면(HTML 프로토타입, 관리 웹, 데스크톱 GPUI, Flutter 앱)을 만들거나 고칠 때는 **Impeccable** 디자인 스킬을 써요. AI풍 디자인(보라 그라데이션, 유리 카드, 판에 박힌 배치, 기본 글꼴)을 피하는 게 목적이에요.
 - 설치 위치: Claude Code는 `.claude/skills/impeccable`, Codex는 `.agents/skills/impeccable`(둘 다 커밋됨). Claude는 `/impeccable …`, Codex는 `$impeccable …`.
-- 디자인 맥락은 `/impeccable init`(Codex는 `$impeccable init`)이 만드는 `PRODUCT.md`에 둬요. 화면 작업 전에 먼저 읽어요. Flutter·iOS 화면은 `PRODUCT.md`의 `## Platform`을 맞춰요.
+- 디자인 맥락은 `/impeccable init`(Codex는 `$impeccable init`)이 만드는 개발 저장소의 `PRODUCT.md`에 둬요. 화면 작업 전에 먼저 읽어요. Flutter·iOS 화면은 `PRODUCT.md`의 `## Platform`을 맞춰요.
 - 편집 후 자동 디자인 검사 훅: Codex는 `.codex/hooks.json`(커밋됨, Codex에서 `/hooks`로 한 번 승인 필요), Claude는 `.claude/settings.local.json`(커밋 안 됨, 이 Mac에만). 훅은 HTML·CSS에만 동작해요.
 - 텔레메트리는 꺼 둠(`~/.impeccable/config.json`). 켜면 새 디자인 때 카탈로그 방향을 받아 와요.
 

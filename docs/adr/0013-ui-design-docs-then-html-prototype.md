@@ -21,4 +21,4 @@ Figma는 쓰지 않아요. (a) `docs/design/`에 정보 구조·사용자 흐름
 
 ## 자세히
 
-[design/README](../design/README.md)
+design/README

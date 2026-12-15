@@ -86,7 +86,7 @@
 
 ## 6. 연결 상태
 
-데스크톱 앱 설정 > 연결에서 엔진마다 보여 줘요([runner](runner.md) 3절, 화면은 [design/screens](../design/screens.md)).
+데스크톱 앱 설정 > 연결에서 엔진마다 보여 줘요([runner](runner.md) 3절, 화면은 design/screens).
 
 | 항목 | 확인 방법 (제안, 구현 때 CLI 버전에서 확인) |
 |---|---|
