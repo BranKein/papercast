@@ -178,6 +178,7 @@ class Status:
                 "installed": installed,
                 "path": path,
                 "remaining": None,
+                "logged_in": None,
                 "min_remaining_pct": getattr(
                     settings.engine_limits, f"{engine}_min_remaining_pct"
                 ),
@@ -186,13 +187,17 @@ class Status:
 
         usage_lines = []
         if args.usage:
-            with ThreadPoolExecutor(max_workers=2) as executor:
+            with ThreadPoolExecutor(max_workers=4) as executor:
                 pending = {
-                    engine: executor.submit(usage.read, engine)
+                    engine: (
+                        executor.submit(usage.read, engine),
+                        executor.submit(usage.logged_in, engine),
+                    )
                     for engine, status in engines.items()
                     if status["installed"]
                 }
-                for engine, result in pending.items():
+                for engine, (result, login) in pending.items():
+                    engines[engine]["logged_in"] = login.result()
                     reading = result.result()
                     if reading is None:
                         usage_lines.append(f"{engine}: usage unknown")

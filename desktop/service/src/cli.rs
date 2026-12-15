@@ -215,6 +215,9 @@ pub struct EngineStatus {
     pub installed: bool,
     pub path: Option<PathBuf>,
     pub remaining: Option<Remaining>,
+    /// Filled only by `status --usage`; `None` when unknown.
+    #[serde(default)]
+    pub logged_in: Option<bool>,
     pub min_remaining_pct: f64,
     pub available: bool,
 }

@@ -141,6 +141,7 @@ pub fn sample_cli() -> FakeCli {
             five_hour_pct: Some(five),
             weekly_pct: Some(weekly),
         }),
+        logged_in: Some(true),
         min_remaining_pct: 15.0,
         available: true,
     };
