@@ -1,6 +1,6 @@
-# NotebookLM 없이 팟캐스트 만들기 (대본 + TTS)
+# 팟캐스트 만들기 (대본 + TTS)
 
-NotebookLM은 비공식 라이브러리에 기대야 하고 언제 막힐지 몰라요. 그래서 **대본 쓰기와 음성 합성을 따로 하는 경로**를 두 번째 오디오 방식으로 둡니다.
+NotebookLM·Gemini는 쓰지 않아요(2026-12-06 사용자 결정, [조사 기록](notebooklm.md)은 참고용). **대본 쓰기와 음성 합성을 따로 하는 경로**가 유일한 오디오 방식이에요.
 
 ```
 paper.pdf + review.md
@@ -11,18 +11,14 @@ script.json  ── 두 진행자의 대사 목록 (화자, 대사, 말투 힌�
    ▼  ② 대본 편집 (같은 모델로 한 번 더: "귀로 듣기 좋게" 다듬기)
 script.final.json
    │
-   ▼  ③ TTS (로컬 Qwen3-TTS / VoiceStudio … 또는 클라우드 Gemini·ElevenLabs)
+   ▼  ③ TTS (로컬 Qwen3-TTS / VoiceStudio …)
 대사별 wav
    │
    ▼  ④ 후처리 (ffmpeg: 이어 붙이기, 사이 쉼, 음량 맞추기, 챕터)
 episode.m4a + script.md (자막·대본)
 ```
 
-코드에서는 `AudioBackend` 인터페이스 하나로 감싸요.
-- `NotebookLMBackend`: [notebooklm](notebooklm.md)의 방식
-- `ScriptTTSBackend(script_writer, tts_engine)`: 이 문서의 방식
-
-논문마다 어느 쪽을 쓸지 설정에서 고르고, NotebookLM이 실패하거나 쿼터가 막히면 자동으로 이 경로로 넘어가게 할 수 있어요.
+코드에서는 `AudioBackend` 인터페이스 하나로 감싸고, 구현은 `ScriptTTSBackend(script_writer, tts_engine)`뿐이에요.
 
 ---
 
@@ -47,9 +43,9 @@ codex exec --skip-git-repo-check \
 ```
 (PDF를 Codex가 직접 못 읽으면 `pdftotext`로 뽑은 텍스트를 같이 넘겨요. 0단계에서 확인할 것)
 
-## 2. NotebookLM 같은 대본을 쓰게 하는 프롬프트 설계
+## 2. 듣기 좋은 대본을 쓰게 하는 프롬프트 설계
 
-NotebookLM이 듣기 좋은 이유를 프롬프트 규칙으로 옮겨요. 기본 형식은 **NotebookLM 심층분석(Deep Dive) 방식**이에요(2026-12-06, POC에서 바꾸는 중).
+듣기 좋은 팟캐스트의 특징을 프롬프트 규칙으로 옮겨요. 기본 형식은 **심층분석(Deep Dive) 방식**이에요(2026-12-06, POC에서 바꾸는 중).
 실제 프롬프트 파일은 POC팀이 `poc/prompts/`에서 만들고 있고, 플랫폼 단계에서는 그 내용이 백엔드의 첫 버전이 돼서 앱에서 고쳐요([prompts](../architecture/prompts.md)). 아래는 뼈대 요약이에요.
 
 **등장인물**
@@ -111,7 +107,7 @@ script_writer ─▶ 분량 < 최소? ─예─▶ script_expander (채우기)
 - 프롬프트 종류: `script_writer`, `script_expander`, `script_editor` ([prompts](../architecture/prompts.md)). 실험은 POC 이슈 pc-jcl.1.
 
 **품질 맞추기**
-- 처음 몇 편은 같은 논문으로 NotebookLM 오디오와 나란히 들어 보고, 거슬린 점을 규칙에 추가해요.
+- 처음 몇 편은 직접 들어 보고, 거슬린 점을 규칙에 추가해요.
 - 좋았던 대본 1~2편을 프롬프트에 **예시(few-shot)** 로 넣으면 말투가 가장 빨리 안정돼요.
 - 참고할 오픈소스: Podcastfy, Open Notebook(podcast-creator)의 대화 프롬프트 구조.
 
@@ -141,7 +137,6 @@ script_writer ─▶ 분량 < 최소? ─예─▶ script_expander (채우기)
 
 | 엔진 | 한국어 | 두 화자 | 한 편(20분, 약 7,000자) 대략 비용 | 비고 |
 |------|:--:|:--:|------|------|
-| **Gemini TTS** (Flash TTS, multi-speaker) | 70~130개 언어(한국어 공식 확인 필요) | ✅ 대본을 화자 표시로 넣으면 한 번에 두 목소리 | **수백 원 수준** (텍스트 입력 + 오디오 토큰 과금, 2027-01부터 오디오 단가 2배라는 보도) | NotebookLM과 같은 계열 목소리, 비용 대비 가장 유력 |
 | **ElevenLabs v3 Text to Dialogue** | ✅ | ✅ | 1,000자당 약 $0.08~0.10 → **약 $0.6~0.7** | 감정 표현 최고 수준, 상위 요금제 필요하다는 말도 있음 |
 | OpenAI gpt-4o-mini-tts | ✅ | 대사별 | 저렴 | 말투 지시 가능 |
 | Edge TTS (비공식, 무료) | ✅ (선희·인준 등) | 대사별 | 0 | 공식 API 아님, 깨질 수 있음 |
@@ -152,9 +147,8 @@ script_writer ─▶ 분량 < 최소? ─예─▶ script_expander (채우기)
 ## 4. 추천 조합
 
 1. **기본**: 리뷰 Claude → 대본 Codex(심층분석 형식 + 편집 패스) → **Qwen3-TTS 로컬**(두 진행자 모두 또렷한 진행자 톤) → ffmpeg
-2. **품질 비교군**: 같은 대본을 **Gemini TTS multi-speaker**로도 한 번 만들어 들어 보기
-3. **최고 품질**: NotebookLM (되는 동안)
-4. 0단계에서 논문 1편으로 세 가지를 나란히 듣고, 기본값을 정해요. 화면에서 에피소드마다 "어떤 방식으로 만들었는지"를 표시하고 평점을 받아 계속 비교해요.
+2. 클라우드 TTS는 제품 선택지가 아니라 조사 기록이에요(제외 결정). 품질을 비교해 보고 싶을 때만 참고해요.
+3. 0단계에서 논문 1편으로 나란히 듣고, 기본값을 정해요. 화면에서 에피소드마다 "어떤 방식으로 만들었는지"를 표시하고 평점을 받아 계속 비교해요.
 
 ## 5. 후처리 (ffmpeg)
 
@@ -169,5 +163,5 @@ script_writer ─▶ 분량 < 최소? ─예─▶ script_expander (채우기)
 - [mlx-audio](https://github.com/Blaizzy/mlx-audio), [qwen3-tts-mlx](https://github.com/suckerfish/qwen3-tts-mlx), [CosyVoice3 MLX](https://huggingface.co/aitytech/CosyVoice3-0.5B-MLX-4bit/blob/main/README.md)
 - [microsoft/VibeVoice](https://github.com/microsoft/VibeVoice)
 - [Best Open-Source TTS 2026 (BentoML)](https://www.bentoml.com/blog/exploring-the-world-of-open-source-text-to-speech-models)
-- [TTS API pricing 2026 (tokencost)](https://tokencost.app/blog/tts-api-pricing-2026), [ElevenLabs vs Gemini TTS](https://ttscompared.com/elevenlabs-vs-gemini-tts/)
+- [TTS API pricing 2026 (tokencost)](https://tokencost.app/blog/tts-api-pricing-2026)
 - [Podcastfy](https://github.com/TypesetIO/podcastfy), [Open Notebook 리뷰](https://dev.to/andrew-ooo/open-notebook-review-self-hosted-notebooklm-alternative-1210)

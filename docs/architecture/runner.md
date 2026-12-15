@@ -12,7 +12,7 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
     ├── 스케줄러: 6시간마다 tick, 사용자의 수동 실행(지금 실행 / 항목 지금 리뷰), 중지
     ├── 감독: 일꾼 자식 프로세스 실행·진행 이벤트 읽기·시간 제한·재시작
     ├── 하트비트: 30분마다 POST /worker/heartbeat (일꾼이 안 돌 때도)
-    ├── 연결 확인: Claude·Codex·NotebookLM 상태 주기 확인
+    ├── 연결 확인: Claude·Codex 상태 주기 확인
     └── 잠자기 처리: 깨어나면 놓친 실행 확인, 실행 중엔 잠들기 막기
               │
               ▼ spawn
@@ -20,7 +20,7 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
         papercast-cli tick | run --item <id> [--until <stage>]  (--events jsonl)
 ```
 
-- **일꾼은 Python 그대로**, 앱이 자식 프로세스로 띄워요. 2026-12-06 사용자 확정: Rust는 GUI에만, 파이프라인·일꾼은 Python([ADR 0001](../adr/0001-python-worker.md) 유지). TTS(Qwen3)·`notebooklm-py`가 Python이라 다시 짤 이유가 없어요.
+- **일꾼은 Python 그대로**, 앱이 자식 프로세스로 띄워요. 2026-12-06 사용자 확정: Rust는 GUI에만, 파이프라인·일꾼은 Python([ADR 0001](../adr/0001-python-worker.md) 유지). TTS(Qwen3)가 Python이라 다시 짤 이유가 없어요.
 - 앱과 일꾼은 **표준 출력 JSON 줄**로 이야기해요: `{"event":"stage","item":"…","stage":"review","state":"running","pct":40}` 등. 앱은 이걸로 진행 상태를 바로 보여 주고, 같은 내용은 일꾼이 백엔드에도 보고해요(iPhone이 봄).
 - 한 번에 일꾼 하나: 파일 잠금 `data/papercast.lock`. 다른 트리거(4절)와도 같은 잠금을 써요.
 
@@ -61,7 +61,7 @@ Papercast.app (Rust + GPUI, 프로세스 하나)
 | 한도 | 사용 한도 넘음 | 폴백 설정으로 가기 |
 
 확인 방법은 [engines](engines.md) 6절. 앱은 비밀을 받지 않아요. 로그인은 각 CLI가 하고, 앱은 결과만 봐요.
-NotebookLM 연결(로그인 쿠키 상태, `auth refresh`)과 TTS 엔진(로컬 모델 내려받음 여부)도 같은 화면에 카드로 둬요.
+TTS 엔진(로컬 모델 내려받음 여부)도 같은 화면에 카드로 둬요.
 
 ## 4. 다른 트리거와의 관계
 

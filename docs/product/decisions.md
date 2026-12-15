@@ -102,3 +102,4 @@
 | 2026-12-15 | **'다른 버전으로 다시 만들기'(D12)는 엔진·모델만 바꿔 새 큐 항목으로**: 원본은 그대로, 같은 논문의 새 에피소드(`-v2`, `-v3`…)로 만들고 상세에 '같은 논문의 다른 에피소드' 목록으로 각 버전의 엔진·모델을 다 보여 줌. 프롬프트 버전 선택은 프롬프트 구조가 정해진 뒤. 일꾼은 `remake --as-new`(리뷰부터/대본부터) | pc-b5m |
 | 2026-12-15 | 대본은 작가 → 편집자(검사 오류 수정 + 구어체 교정) → 자동 검사. 채우기(script_expander)는 없앴고, 화자(A) 분량 비율 검사도 없앴어요(사용자 결정, 오디오 청취 후) | pc-i82 |
 | 2026-12-16 | **wheel 설치본에도 기본 프롬프트가 들어감**: hatch `force-include`로 `worker/prompts/` → `papercast/default_prompts/`. 로더는 패키지 안 폴더가 있으면 그걸, 없으면(소스 체크아웃) `worker/prompts/`를 읽음. 이름을 `prompts`로 하면 모듈 `prompts.py`와 겹쳐서 `default_prompts` | pc-5ro |
+| 2026-12-16 | NotebookLM·Gemini 언급 정리: 문서의 선택지·경로·연결 카드·로그인 만료 알림·notebooklm 지시문(`podcast` 프롬프트)을 지움. 남긴 곳: `docs/research/notebooklm.md`(맨 위에 참고용 보관 표시), `notebooklm-re/`, `decisions.md`·옛 ADR(역사), PRD 1절 As-is(옛 수작업), 제외 사실을 적은 문장 | pc-77v |

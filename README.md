@@ -9,11 +9,11 @@
 
 ## 한 줄 결론
 
-- **Mac은 일꾼(Python)**: 리뷰·대본·랭킹(단계마다 Claude 또는 Codex)·오디오(NotebookLM 또는 TTS)는 각 사용자의 Mac에서만, 구독 사용량만 써요. 논문마다 리뷰만 / 대본까지 / 팟캐스트까지 골라요.
+- **Mac은 일꾼(Python)**: 리뷰·대본·랭킹(단계마다 Claude 또는 Codex)·오디오(대본 + 로컬 TTS)는 각 사용자의 Mac에서만, 구독 사용량만 써요. 논문마다 리뷰만 / 대본까지 / 팟캐스트까지 골라요.
 - **데스크톱 앱이 실행 주체**: 메뉴 막대에 상주하며 6시간마다 일꾼을 돌리고, 로컬 Claude·Codex 연결을 확인해요.
 - **클라우드는 AWS 서버리스**: 큐·추천·에피소드 저장과 API만. LLM은 안 불러요. **2시간마다 일꾼을 감시**하고 늦으면 ntfy로 휴대폰에 알려요.
 - **PC는 Rust + GPUI 데스크톱 앱**(추천 카드 + 오른쪽 큐 사이드바, 끌어 놓기, PDF 끌어 올리기), **휴대폰은 Flutter iPhone 앱**. 웹은 나중.
-- NotebookLM 팟캐스트 생성은 공식 API가 아직 없어 비공식 `notebooklm-py`로, 막히면 대본 + TTS로 넘어가요.
+- NotebookLM·Gemini는 쓰지 않아요(2026-12-06 결정). 오디오는 대본 + 로컬 TTS(Qwen3)뿐이에요.
 
 ## 문서
 
@@ -33,7 +33,7 @@
 | [실행 주체(러너)](docs/architecture/runner.md) | 데스크톱 앱 백그라운드 서비스, 메뉴 막대, Claude·Codex 연결 버튼, 다른 트리거 |
 | [엔진 설정](docs/architecture/engines.md) | 단계별 Claude/Codex·모델, 사용량 확인, 폴백 |
 | [Mac 일꾼 파이프라인](docs/architecture/worker-pipeline.md) | 실행 방식 비교, 모듈, 목표 단계·단계별 상태·6시간 tick과 수동 실행, 스택 |
-| [리뷰와 팟캐스트 생성](docs/architecture/review-and-podcast.md) | Claude 리뷰 프롬프트, NotebookLM 생성 옵션 |
+| [리뷰와 팟캐스트 생성](docs/architecture/review-and-podcast.md) | 리뷰 프롬프트, 대본 + TTS 팟캐스트 |
 | [백엔드](docs/architecture/backend.md) | 듣기 전용 v0 범위, AWS 서버리스, Google 로그인, 비용 |
 | [API](docs/architecture/api.md) | [듣기 전용 v0 OpenAPI 계약](backend/openapi.yaml), 장기 엔드포인트 초안 |
 | [데이터 모델](docs/architecture/data-model.md) | DynamoDB 항목, S3 키, 일꾼 SQLite |
@@ -53,8 +53,8 @@
 ### 조사 (`docs/research/`)
 | 문서 | 내용 |
 |---|---|
-| [NotebookLM 외부 호출](docs/research/notebooklm.md) | 공식 API·엔터프라이즈·비공식 라이브러리 비교, 쿼터 |
-| [대본 + TTS](docs/research/audio-script-tts.md) | NotebookLM 없이 팟캐스트 만들기, 대본 프롬프트, TTS 비교 |
+| [NotebookLM 외부 호출](docs/research/notebooklm.md) | **참고용 보관**(쓰지 않기로 함). 공식 API·엔터프라이즈·비공식 라이브러리 비교, 쿼터 |
+| [대본 + TTS](docs/research/audio-script-tts.md) | 대본 + TTS로 팟캐스트 만들기, 대본 프롬프트, TTS 비교 |
 | [논문 탐색·추천](docs/research/paper-discovery.md) | 데이터 소스, 추천 전략 |
 
 ### 운영 (`docs/ops/`)

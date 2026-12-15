@@ -24,14 +24,14 @@
 |------|------|------------------|
 | LLM은 내 Mac에서만 | 서버에서 Claude를 돌리면 API(SDK) 과금이 따로 듦 | 데스크톱 앱이 로컬 `claude`·`codex` CLI를 실행(단계마다 엔진 선택). 클라우드는 저장·조회·감시만 |
 | Claude는 구독 사용량만 | 비용 | 리뷰 1편당 토큰을 아껴 쓰는 프롬프트, 하루 편수 제한 |
-| NotebookLM 무료 쿼터 | 5시간 단위로 사용량 회복(2026-09 이후 보고) | 6시간 주기 × 1편이 안전한 기본값 |
+| 오디오는 로컬 TTS | NotebookLM·Gemini는 쓰지 않기로 함(2026-12-06) | 대본 + 로컬 TTS(Qwen3)로만 만들기. 한 번에 한 편씩 |
 | Mac이 켜져 있어야 함 | 로컬 실행 | 놓친 실행 자동 보충, "깨어 있게 유지" 설정, 클라우드 워치독이 2시간마다 확인 후 휴대폰 알림 ([watchdog](../ops/watchdog.md)) |
 
 ## 4. 범위
 
 **이번에 만드는 것 (MVP)**
 - 논문 큐(추가/삭제/우선순위 변경) — CLI 우선
-- 파이프라인: 메타데이터 → PDF 다운로드 → Claude 리뷰 → NotebookLM 업로드·생성·다운로드
+- 파이프라인: 메타데이터 → PDF 다운로드 → 리뷰 → 대본 → 로컬 TTS 오디오
 - 6시간 주기 실행, 실패 시 재시도
 - 완료 알림
 
@@ -48,7 +48,7 @@
 - 지금 당장 여러 사람에게 공개하기. 단 2026-12-06부터 **구조는 여러 사용자를 받을 수 있게** 잡아 둬요([overview](../architecture/overview.md) 4절, [security](../architecture/security.md))
 - 클라우드에서 LLM 부르기
 - Android 앱 (지금은 iPhone만)
-- NotebookLM을 대체하는 자체 TTS 팟캐스트 (단, 대체 수단으로 [audio-script-tts](../research/audio-script-tts.md)에서 다룸)
+- NotebookLM·Gemini 사용 (2026-12-06 제외 결정. 오디오는 [대본 + 로컬 TTS](../research/audio-script-tts.md)뿐)
 - 논문 전문 검색 엔진 만들기 (외부 API 활용)
 
 ## 6. 성공 기준

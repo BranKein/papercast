@@ -11,7 +11,6 @@
 | `rank` | 추천 후보 랭킹 ([paper-discovery](../research/paper-discovery.md)) | 설정대로 |
 | `script_writer` | 대본 작가 ([audio-script-tts](../research/audio-script-tts.md)) | 설정대로 |
 | `script_editor` | 대본 편집 패스(구어체 교정 + 검사 FAIL 수정) | 설정대로 |
-| `podcast` | NotebookLM 오디오 생성 지시문 | NotebookLM |
 
 엔진(Claude·Codex)은 프롬프트가 아니라 **설정**에서 단계마다 골라요. 같은 템플릿을 두 엔진이 같이 써요([engines](engines.md) 3절).
 
