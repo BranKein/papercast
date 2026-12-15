@@ -113,7 +113,7 @@
 - 저자(`authors`)를 모르면 `[]`, 연도(`year`)와 학회·저널(`venue`)을 모르면 `null`로 표시해요. 값을 추측해서 채우지 않아요.
 - `target`: `review` | `script` | `audio` ([worker-pipeline](worker-pipeline.md) 3.1). `files`의 경로는 `<home>` 기준 상대 경로, 아직 없으면 `null`.
 - `stages.<단계>.state`: `pending` | `running` | `done` | `waiting_quota` | `needs_pdf`(fetch만) | `failed` | `skipped`. `failed`·`waiting_quota`에는 `error`(짧은 글)·`resets_at`(있으면)이 붙어요.
-- `review`와 `script`의 단계 기록에는 폴백 사용 여부(`fallback_used`)와 부품별 기록(`models`)이 들어가요. 요청 모델이 CLI 기본값이면 `model`을, 응답에서 실제 모델을 확인할 수 없으면 `model_used`를 생략해요. `models` 안의 두 모델 필드는 같은 경우에 `null`이에요. `script`의 최상위 엔진과 모델은 writer 기준이고, 폴백은 어느 부품에서든 사용하면 `true`예요. `models`에는 실행된 `script_writer`, `script_expander`, `script_editor`만 들어가요.
+- `review`와 `script`의 단계 기록에는 폴백 사용 여부(`fallback_used`)와 부품별 기록(`models`)이 들어가요. 요청 모델이 CLI 기본값이면 `model`을, 응답에서 실제 모델을 확인할 수 없으면 `model_used`를 생략해요. `models` 안의 두 모델 필드는 같은 경우에 `null`이에요. `script`의 최상위 엔진과 모델은 writer 기준이고, 폴백은 어느 부품에서든 사용하면 `true`예요. `models`에는 실행된 `script_writer`, `script_editor`만 들어가요.
 - `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `blocked`(`needs_pdf`·`waiting_quota`) | `failed`.
 - 단계 이름은 `fetch`, `review`, `script`, `audio`예요. 앞으로 실행할 단계는 목표 밖이어도 `pending`으로 둬요.
 - 가져온 단계와 가져오기로 건너뛴 단계에는 `state: "done"`과 `imported: true`가 붙어요. 실행을 생략했고 결과 파일도 없는 단계에는 `skipped: true`가 함께 붙어요. `state`의 값으로 쓰는 `skipped`는 예약 상태예요.
@@ -201,7 +201,7 @@ papercast-cli remake <id> --from review|script|audio \
 
 `--review-*`는 `--from review`에서, `--script-*`는 `--from review` 또는 `--from script`에서 쓸 수 있어요. 엔진을 생략하고 모델만 지정할 수 있어요. 모델 이름은 설정과 같은 규칙을 적용해요. 영문자나 숫자로 시작하며 최대 100자예요. 빈 문자열(`""`)은 엔진 CLI 기본 모델을 뜻해요. 테스트용 엔진으로 `fake`도 허용해요.
 
-지정한 값은 `stages.<stage>.override`에 `{"engine": "codex", "model": null}` 형태로 기록해요. `null`은 해당 값을 생략했다는 뜻이에요. 엔진을 바꾸고 모델을 생략하면 새 엔진의 CLI 기본 모델을 써요. 새 엔진이 기존 폴백과 같으면 반대 엔진을 폴백으로 쓰고 폴백 모델은 그 엔진의 CLI 기본값으로 돌려요. 대본 override는 writer·expander·editor에 모두 적용돼요. 단계를 실행하거나 `retry`해도 override는 남아요.
+지정한 값은 `stages.<stage>.override`에 `{"engine": "codex", "model": null}` 형태로 기록해요. `null`은 해당 값을 생략했다는 뜻이에요. 엔진을 바꾸고 모델을 생략하면 새 엔진의 CLI 기본 모델을 써요. 새 엔진이 기존 폴백과 같으면 반대 엔진을 폴백으로 쓰고 폴백 모델은 그 엔진의 CLI 기본값으로 돌려요. 대본 override는 writer·editor에 모두 적용돼요. 단계를 실행하거나 `retry`해도 override는 남아요.
 
 잘못된 옵션이나 가져온 단계(`imported: true`)가 재생성 범위에 있으면 종료 코드 2를 반환해요. 항목이 없으면 종료 코드 3을 반환해요. 제자리에서 다시 만들 때 실행 중인 단계가 있으면 종료 코드 4를 반환해요.
 
@@ -343,8 +343,8 @@ papercast-cli prompt reset <kind> [--json]
 ```
 
 - 모든 하위 명령에서 `--home`·`--json`을 쓸 수 있어요. 아래 출력은 JSON 봉투의 `data`예요.
-- kind는 `review`, `review_rules`, `script_writer`, `script_expander`, `script_editor` 순서로 고정이에요.
-- `list` → `{"prompts":[{"kind":"review","overridden":false}, …]}`. 다섯 종류 모두 돌려줘요.
+- kind는 `review`, `review_rules`, `script_writer`, `script_editor` 순서로 고정이에요.
+- `list` → `{"prompts":[{"kind":"review","overridden":false}, …]}`. 네 종류 모두 돌려줘요.
 - `get` → `{"kind":"…","text":"현재 본문","default_text":"초기값 본문","overridden":false,"placeholders":["허용 이름", …]}`. `placeholders`는 이름순이에요.
 - 수정본은 `<home>/prompts/<kind>.md`, 초기값은 `worker/prompts/<kind>.md`예요. 수정본이 있으면 우선 읽어요.
 - `set`은 UTF-8 파일 또는 표준입력(`-`·`--stdin`·`--file -`) 중 하나에서 읽어요. 검증 후 같은 폴더의 임시 파일을 rename해서 원자적으로 저장하고, 폴더가 없으면 만들어요. 출력은 `{"kind":"…","overridden":true}`예요.
@@ -358,7 +358,7 @@ papercast-cli prompt reset <kind> [--json]
 | `review` | `research_profile`, `paper_meta` |
 | `review_rules` | `review_guide`, `paper_text`, `research_profile`, `paper_meta` |
 | `script_writer` | `paper_text`, `review`, `research_profile`, `paper_meta` |
-| `script_expander`, `script_editor` | `paper_text`, `review`, `writer_guide`, `script_json`, `check_report`, `research_profile`, `paper_meta` |
+| `script_editor` | `paper_text`, `review`, `script_json`, `check_report`, `research_profile`, `paper_meta` |
 
 `research_profile`·`paper_meta`는 모든 kind에서 선택값으로 허용해요. 이 명령은 placeholder 문법·허용 이름을 검증하며, 각 단계의 필수 placeholder 포함 여부는 기존 단계 실행 시 검사해요. `review` 지침 본문은 기존 방식대로 리뷰 규칙에 삽입돼요.
 
@@ -472,7 +472,7 @@ default_target = "review"        # add에서 --target 생략 시
 items_per_tick = 1
 tick_interval_hours = 6
 
-[engines.review]        # 단계: review, script_writer, script_expander, script_editor
+[engines.review]        # 단계: review, script_writer, script_editor
 engine = "claude"       # claude | codex | fake(테스트용)
 model = ""              # 빈 값이면 CLI 기본 모델
 fallback = "codex"
@@ -481,7 +481,7 @@ fallback_model = ""     # 폴백 엔진에 줄 모델, ""이면 그 CLI 기본
 [engines.script_writer]
 engine = "codex"
 fallback = "claude"
-# script_expander, script_editor는 생략하면 script_writer와 같게
+# script_editor는 생략하면 script_writer와 같게
 
 [engine_limits]         # 남은 양 기준(%): 아래로 떨어지면 그 엔진으로 논문을 안 돌림
 claude_min_remaining_pct = 15
