@@ -102,7 +102,7 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 - A는 릴리(여성, `F2.json`), B는 제임스(남성, `M2.json`)를 사용해요. 공식 아카이브에서 두 JSON 파일을 확인했어요. 원본 데모 소스는 404로 이름 매핑을 직접 검증하지 못했고, 두 공개 카탈로그의 표기가 일치해 이 매핑을 사용해요. [공식 음성 파일](https://huggingface.co/supertone-oss-archive/supertonic-3/tree/aafc6e32416a594460b32413efc49d7fe4ce6d46/voice_styles) · [음성 카탈로그 1](https://huggingface.co/q3146dq4/supertonic-3-fp16#voice-catalog) · [음성 카탈로그 2](https://huggingface.co/leok7v/supertonic#the-voices)
 - Supertonic은 각 줄의 `tts_text`만 언어 `ko`, 속도 1.0으로 합성해요. 44.1 kHz 출력은 24 kHz 모노 PCM16으로 바꾸고 앞뒤 무음을 잘라 저장해요. 모델 리비전과 고정 음성 ID는 줄 캐시를 구분하는 데 써요.
 
-쉼은 줄마다 앞 줄의 길이에 따라 길어져요(`_pause_frames`: 앞 줄 `tts_text`가 길수록 줄 뒤 쉼이 늘어나고 상한이 있어요). 한 줄 안의 문장 사이에도 0.4초 이상(`SENTENCE_GAP_MS`, 앞 문장이 길수록 더, 상한 1초) 쉬어요.
+쉼은 줄마다 앞 줄의 길이에 따라 길어져요(`_pause_frames`: 앞 줄 `tts_text`가 길수록 줄 뒤 쉼이 늘어나고 상한이 있어요). 한 줄 안의 문장 사이에도 0.4초 + 앞 문장 글자당 0.02초(`SENTENCE_GAP_MS`, 상한 1초) 쉬어요. 문장 단위 합성은 백엔드(Qwen3·Supertonic) 공통이에요.
 
 줄별 WAV 캐시는 1.0배로 유지해요. 줄을 이어 붙이고 필요한 음량 정규화를 마친 뒤, 1.0배 이외의 `audio.speed`는 전체 WAV에 `ffmpeg atempo`로 한 번 적용해 음높이를 유지해요. `timings.json`의 시작·끝 시각과 전체 길이는 설정한 속도로 나눠 저장해요.
 

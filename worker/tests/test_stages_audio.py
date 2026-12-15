@@ -663,5 +663,5 @@ def test_sentence_pause_is_inserted_between_sentences_of_one_line(tmp_path):
     line = {"speaker": "A", "tts_text": "첫째 문장이에요. 둘째 문장이에요."}
     _pause_between_sentences(one_second)(out, line)
     with wave.open(str(out), "rb") as wav:
-        # 2 s of speech plus 400 ms + 10 ms per char of "첫째 문장이에요."
-        assert wav.getnframes() == 48_000 + 24_000 * (400 + 10 * 9) // 1000
+        # 2 s of speech plus 400 ms + 20 ms per char of "첫째 문장이에요."
+        assert wav.getnframes() == 48_000 + 24_000 * (400 + 20 * 9) // 1000

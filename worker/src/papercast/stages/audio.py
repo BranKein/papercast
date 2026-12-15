@@ -330,7 +330,7 @@ def _pause_between_sentences(write_line):
                 if k:
                     gap_ms = min(
                         MAX_SENTENCE_GAP_MS,
-                        SENTENCE_GAP_MS + 10 * len(sentences[k - 1]),
+                        SENTENCE_GAP_MS + 20 * len(sentences[k - 1]),
                     )
                     out.writeframesraw(bytes(SR * gap_ms // 1000 * 2))
                 with _open_cached_line(part) as audio:
