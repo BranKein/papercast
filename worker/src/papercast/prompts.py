@@ -3,7 +3,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 MAX_PAPER_CHARS = 400_000
-_DEFAULT_DIR = Path(__file__).resolve().parents[2] / "prompts"
+# A wheel carries the defaults inside the package (see pyproject force-include);
+# a source checkout reads worker/prompts directly.
+_PACKAGE_DIR = Path(__file__).resolve().parent / "default_prompts"
+_DEFAULT_DIR = (
+    _PACKAGE_DIR
+    if _PACKAGE_DIR.is_dir()
+    else Path(__file__).resolve().parents[2] / "prompts"
+)
 _OPTIONAL = {"research_profile", "paper_meta"}
 PLACEHOLDERS = {
     "review": _OPTIONAL,
