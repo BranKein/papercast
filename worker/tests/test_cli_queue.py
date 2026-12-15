@@ -2,8 +2,12 @@ import json
 from contextlib import closing
 
 import pytest
+from test_cli_tick import configure
+from test_fetcher import TEXT
+from test_stage_review import VALID
 
-from papercast import db, lock, paths
+from papercast import cli, db, lock, paths, queue
+from papercast.engines.fake import FakeEngine
 
 
 def write_stages(home, item_id, **stages):
@@ -417,3 +421,190 @@ def test_remake_raises_target_and_allows_imported_prerequisite(home, invoke):
     result = invoke("remake", item_id, "--from", "script")["item"]
     assert result["target"] == "script"
     assert result["stages"]["review"] == {"state": "done", "imported": True}
+
+
+@pytest.fixture
+def remake_source(home, invoke):
+    item = invoke(
+        "add", "2611.00001", "--target", "review", "--now", "--note", "Later"
+    )["items"][0]
+    item_id = item["id"]
+    invoke(
+        "edit",
+        item_id,
+        "--title",
+        "Paper",
+        "--authors",
+        "A; B",
+        "--year",
+        "2024",
+        "--venue",
+        "ICML",
+    )
+    invoke("progress", item_id, "--state", "finished", "--position", "10")
+    write_stages(
+        home,
+        item_id,
+        fetch={"state": "done", "attempts": 3},
+        review={"state": "done", "imported": True, "attempts": 2, "override": {}},
+        script={"state": "done"},
+        audio={"state": "running"},
+    )
+    directory = paths.library_dir(home) / item_id
+    directory.mkdir(parents=True)
+    for name in (
+        "paper.pdf",
+        "review.md",
+        "script.json",
+        "script.md",
+        "episode.m4a",
+        "timings.json",
+        "sync.json",
+    ):
+        (directory / name).write_text(name, encoding="utf-8")
+    (directory / "paper.txt").write_text(TEXT, encoding="utf-8")
+    return item_id, directory
+
+
+def test_remake_script_as_new_copies_only_prerequisites(home, invoke, remake_source):
+    item_id, source = remake_source
+    initial = invoke("show", item_id)
+    original_files = {path.name: path.read_bytes() for path in source.iterdir()}
+    other = invoke("add", "2611.00002", "--now")["items"][0]
+
+    result = invoke("remake", item_id, "--from", "script", "--as-new")["item"]
+
+    assert result["id"] == f"{item_id}-v2"
+    assert result["target"] == "script"
+    assert result["position"] == other["position"] + 1
+    for key in ("title", "authors", "year", "venue", "source", "note", "tier"):
+        assert result[key] == initial["item"][key]
+    assert initial["item"]["listening"]["state"] == "finished"
+    assert result["listening"] is None
+    assert result["stages"] == {
+        "fetch": {"state": "done"},
+        "review": {"state": "done", "imported": True},
+        "script": {"state": "pending", "attempts": 0},
+        "audio": {"state": "pending", "attempts": 0},
+    }
+    assert invoke("show", item_id) == initial
+    assert {path.name: path.read_bytes() for path in source.iterdir()} == original_files
+    directory = paths.library_dir(home) / result["id"]
+    assert {path.name: path.read_bytes() for path in directory.iterdir()} == {
+        name: original_files[name] for name in ("paper.pdf", "paper.txt", "review.md")
+    }
+
+
+@pytest.mark.parametrize("use_versioned_source", [False, True])
+def test_remake_review_as_new_increments_version(
+    home, invoke, remake_source, use_versioned_source
+):
+    item_id, source = remake_source
+    write_stages(home, item_id, fetch={"state": "done", "skipped": True})
+    (source / "paper.pdf").unlink()
+
+    args = ("--from", "review", "--as-new", "--review-engine", "codex")
+    first = invoke("remake", item_id, *args)["item"]
+    assert first["id"] == f"{item_id}-v2"
+    assert first["stages"]["fetch"] == {"state": "done", "skipped": True}
+    assert first["stages"]["review"]["override"] == {"engine": "codex", "model": None}
+    assert first["files"]["review"] is None
+    assert first["files"]["pdf"] is None
+    second = invoke("remake", first["id"] if use_versioned_source else item_id, *args)
+    assert second["item"]["id"] == f"{item_id}-v3"
+    (source.parent / f"{item_id}-v4").mkdir()
+    assert invoke("remake", item_id, *args)["item"]["id"] == f"{item_id}-v5"
+
+
+@pytest.mark.parametrize(
+    ("stage", "stages", "options", "message"),
+    [
+        ("review", {}, (), "fetch must be done"),
+        ("script", {"fetch": {"state": "done"}}, (), "review must be done"),
+        (
+            "review",
+            {"fetch": {"state": "done"}, "review": {"state": "done", "imported": True}},
+            (),
+            "imported stage cannot be remade",
+        ),
+        ("audio", {}, (), "must start at review or script"),
+        (
+            "review",
+            {},
+            ("--review-model", "model with spaces"),
+            "Invalid --review-model",
+        ),
+        ("script", {}, ("--review-engine", "codex"), "require remaking review"),
+    ],
+)
+def test_remake_as_new_usage_errors(home, invoke, stage, stages, options, message):
+    item_id = invoke("add", "2611.00001")["items"][0]["id"]
+    write_stages(home, item_id, **stages)
+    response = invoke(
+        "remake", item_id, "--from", stage, "--as-new", *options, exit_code=2
+    )
+    assert message in response["error"]["message"]
+    assert invoke("list")["total"] == 1
+
+
+def test_remake_as_new_missing_item(invoke):
+    invoke("remake", "unknown", "--from", "review", "--as-new", exit_code=3)
+
+
+@pytest.mark.parametrize(
+    ("filename", "message"),
+    [("paper.txt", "paper text missing"), ("review.md", "review missing")],
+)
+def test_remake_as_new_missing_artifact(invoke, remake_source, filename, message):
+    item_id, source = remake_source
+    (source / filename).unlink()
+    result = invoke("remake", item_id, "--from", "script", "--as-new", exit_code=2)
+    assert result["error"]["message"] == message
+    assert invoke("list")["total"] == 1
+
+
+def test_remake_as_new_rolls_back_copy_failure(
+    home, invoke, remake_source, monkeypatch
+):
+    item_id, source = remake_source
+    copyfile = queue.shutil.copyfile
+
+    def fail_on_review(src, dest):
+        if src.name == "review.md":
+            raise OSError("copy failed")
+        return copyfile(src, dest)
+
+    monkeypatch.setattr(queue.shutil, "copyfile", fail_on_review)
+    with (
+        closing(db.connect(paths.db_path(home))) as connection,
+        pytest.raises(OSError, match="copy failed"),
+    ):
+        queue.remake_as_new(connection, home, item_id, "script", {})
+    assert invoke("list")["total"] == 1
+    assert sorted(source.parent.iterdir()) == [source]
+
+
+def test_remake_as_new_run_completes_review(home, invoke, remake_source, monkeypatch):
+    item_id, _ = remake_source
+    write_stages(home, item_id, fetch={"state": "done"}, review={"state": "done"})
+    configure(home)
+    engine = FakeEngine({"review": VALID})
+    monkeypatch.setattr(
+        cli,
+        "_runtime",
+        lambda: {
+            "installed": lambda _: True,
+            "read_usage": lambda _: None,
+            "get_engine": lambda _: engine,
+        },
+    )
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    item = invoke("remake", item_id, "--from", "review", "--as-new")["item"]
+    result = invoke("run", "--item", item["id"])
+    assert result["items"] == [
+        {"item": item["id"], "stages_done": ["review"], "status": "ready"}
+    ]
+    done = invoke("show", item["id"])["item"]
+    assert done["stages"]["review"]["state"] == "done"
+    assert (home / done["files"]["review"]).is_file()

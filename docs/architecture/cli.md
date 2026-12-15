@@ -194,16 +194,20 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 ```sh
 papercast-cli remake <id> --from review|script|audio \
   [--review-engine claude|codex] [--review-model NAME] \
-  [--script-engine claude|codex] [--script-model NAME] [--json]
+  [--script-engine claude|codex] [--script-model NAME] [--as-new] [--json]
 ```
 
-지정한 단계와 이후 모든 단계의 실행 기록을 지우고 `pending`으로 돌려요. 각 단계의 시도 횟수는 0부터 시작해요. 현재 목표가 지정한 단계보다 앞에 있으면 목표를 지정한 단계로 올려요. 큐 순서와 우선순위는 그대로예요. 기존 `review.md`, `script.json`, `episode.m4a`는 새 결과로 덮어쓸 때까지 남아 있어요.
+기본 동작은 지정한 단계와 이후 모든 단계의 실행 기록을 지우고 `pending`으로 돌려요. 각 단계의 시도 횟수는 0부터 시작해요. 현재 목표가 지정한 단계보다 앞에 있으면 목표를 지정한 단계로 올려요. 큐 순서와 우선순위는 그대로예요. 기존 `review.md`, `script.json`, `episode.m4a`는 새 결과로 덮어쓸 때까지 남아 있어요.
 
 `--review-*`는 `--from review`에서, `--script-*`는 `--from review` 또는 `--from script`에서 쓸 수 있어요. 엔진을 생략하고 모델만 지정할 수 있어요. 모델 이름은 설정과 같은 규칙을 적용해요. 영문자나 숫자로 시작하며 최대 100자예요. 빈 문자열(`""`)은 엔진 CLI 기본 모델을 뜻해요. 테스트용 엔진으로 `fake`도 허용해요.
 
 지정한 값은 `stages.<stage>.override`에 `{"engine": "codex", "model": null}` 형태로 기록해요. `null`은 해당 값을 생략했다는 뜻이에요. 엔진을 바꾸고 모델을 생략하면 새 엔진의 CLI 기본 모델을 써요. 새 엔진이 기존 폴백과 같으면 반대 엔진을 폴백으로 쓰고 폴백 모델은 그 엔진의 CLI 기본값으로 돌려요. 대본 override는 writer·expander·editor에 모두 적용돼요. 단계를 실행하거나 `retry`해도 override는 남아요.
 
-잘못된 옵션이나 가져온 단계(`imported: true`)가 재생성 범위에 있으면 종료 코드 2를 반환해요. 항목이 없으면 3, 해당 항목에 실행 중인 단계가 하나라도 있으면 4를 반환해요.
+잘못된 옵션이나 가져온 단계(`imported: true`)가 재생성 범위에 있으면 종료 코드 2를 반환해요. 항목이 없으면 종료 코드 3을 반환해요. 제자리에서 다시 만들 때 실행 중인 단계가 있으면 종료 코드 4를 반환해요.
+
+`--as-new`를 붙이면 같은 논문을 새 큐 항목으로 만들어요. ID는 원본 ID 끝의 `-v숫자`를 뗀 뒤, DB와 라이브러리에서 비어 있는 가장 작은 번호(2부터)를 붙여 정해요. 새 항목은 원본과 같은 우선순위의 맨 뒤에 들어가요. 논문 정보와 메모를 복사하고 재생 기록은 새로 시작해요. JSON 결과의 `{"item": Item}`은 새 항목을 담아요.
+
+`--as-new`는 `--from review`와 `--from script`에서 쓸 수 있어요. 지정한 단계 앞의 모든 단계가 완료되어야 하며, 지정한 단계부터는 시도 횟수 0의 `pending`으로 시작해요. `paper.txt`는 필수이고, `paper.pdf`는 있으면 복사해요. 대본부터 다시 만들 때는 `review.md`도 필요해요. 원본의 이후 단계가 실행 중이어도 새 항목을 만들 수 있어요. 필수 파일이나 완료된 앞 단계가 없으면 종료 코드 2를 반환해요.
 
 #### `edit`
 
