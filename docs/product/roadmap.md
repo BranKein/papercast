@@ -6,8 +6,8 @@
 NotebookLM·Gemini 스파이크는 제외 결정(2026-12-06)으로 취소했어요. 코드를 짜기 전에 손으로 확인합니다.
 - [ ] `claude -p`로 리뷰 1편 생성, 기존 claude.ai 프로젝트 결과와 품질 비교, 사용량 확인
 
-- [ ] 같은 논문으로 **대본(Codex) + Qwen3-TTS 로컬** 오디오 만들어 들어 보기 ([audio-script-tts](../research/audio-script-tts.md))
-- [ ] `codex exec`가 PDF를 직접 읽는지, 아니면 `pdftotext` 텍스트를 넘겨야 하는지 확인
+- [x] 같은 논문으로 **대본(Codex) + Qwen3-TTS 로컬** 오디오 만들어 들어 보기 — POC로 해 봤고 지금은 Qwen3·Supertonic 3 둘 다 제품에 있어요 ([audio-script-tts](../research/audio-script-tts.md))
+- [x] `codex exec`가 PDF를 직접 읽는지 확인 → 일꾼이 PDF에서 뽑은 `paper.txt`를 프롬프트에 넣는 방식으로 정했어요
 
 ### 1단계 — MVP 파이프라인 (1주)
 - 큐(SQLite) + CLI(add/list/move/target/tick/status), **목표 단계, tick에서 남은 단계 이어서, 수동 실행(`--item --until`), 중지**

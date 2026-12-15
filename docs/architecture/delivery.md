@@ -36,8 +36,7 @@ Attention Sinks in Long-Context LMs (2026, NeurIPS)
 - 아침 요약에는 "오늘 추천된 논문" 목록도 포함 ([paper-discovery](../research/paper-discovery.md) 4절)
 - 실패 알림은 따로, 바로: "Codex 연결 끊김 — 설정 > 연결에서 다시 로그인"
 
-## 3. 피드백 받기
+## 3. 피드백
 
-- ntfy 버튼 → 로컬에서 받으려면 Mac이 외부 요청을 받아야 해서 번거로움.
-  대안: ntfy 버튼이 **다른 ntfy 토픽에 메시지를 발행**하게 하고, Mac의 papercast가 그 토픽을 구독(폴링)해서 평점 반영. 서버 없이 가능.
-- 데스크톱·iPhone 앱과 CLI `papercast rate`도 지원
+- **평점(👍👎)은 받지 않아요**(2026-12-15 사용자 결정, [decisions](../product/decisions.md)). 신호는 앱이 이미 아는 **다 들음 기록**, 추천에서 **관심 없음**(숨김), **건너뜀**뿐이에요.
+- 그래서 ntfy 알림에 평점 버튼을 달거나 그 버튼을 받으려고 Mac이 외부 요청을 받거나 토픽을 구독(폴링)할 필요가 없어요. 알림은 보내기만 해요.
