@@ -844,11 +844,12 @@ fn stage_metadata(stage: Option<&Stage>) -> Vec<String> {
     if stage.is_some_and(|stage| stage.imported) {
         return Vec::new();
     }
-    let mut metadata = vec![format!(
-        "시도 {}회",
-        stage.map_or(0, |stage| stage.attempts)
-    )];
+    // The worker counts failed attempts only, so a first-try success has 0.
+    let mut metadata = Vec::new();
     if let Some(stage) = stage {
+        if stage.attempts >= 1 {
+            metadata.push(format!("실패 {}회", stage.attempts));
+        }
         metadata.extend(
             [recorded_text(&stage.engine), recorded_model(stage)]
                 .into_iter()
@@ -1095,8 +1096,8 @@ mod tests {
             started_at: Some("   ".into()),
             ..Stage::default()
         };
-        assert_eq!(stage_metadata(Some(&stage)), ["시도 2회", "claude"]);
-        assert_eq!(stage_metadata(None), ["시도 0회"]);
+        assert_eq!(stage_metadata(Some(&stage)), ["실패 2회", "claude"]);
+        assert!(stage_metadata(None).is_empty());
         let stage = Stage {
             engine: Some(String::new()),
             model: Some("model".into()),
@@ -1105,7 +1106,7 @@ mod tests {
         };
         assert_eq!(
             stage_metadata(Some(&stage)),
-            ["시도 2회", "model", "시작 2026-12-07"]
+            ["실패 2회", "model", "시작 2026-12-07"]
         );
     }
 
@@ -1120,7 +1121,7 @@ mod tests {
         };
         assert_eq!(
             stage_metadata(Some(&stage)),
-            ["시도 0회", "codex", "gpt-6.2-sol", "폴백"]
+            ["codex", "gpt-6.2-sol", "폴백"]
         );
     }
 

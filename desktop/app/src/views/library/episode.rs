@@ -104,8 +104,9 @@ fn part_model_label(part: &StageModel) -> String {
 }
 
 fn append_stage_timing(value: &mut String, stage: &Stage) {
-    if stage.attempts >= 2 {
-        value.push_str(&format!(" · {}번 시도", stage.attempts));
+    // `attempts` counts failures only (worker queue.py), so 1 already means a retry.
+    if stage.attempts >= 1 {
+        value.push_str(&format!(" · 실패 {}회 뒤 성공", stage.attempts));
     }
     if let Some(started_at) = &stage.started_at {
         value.push_str(&format!(" · {}", local_label(started_at)));
@@ -448,7 +449,9 @@ mod tests {
             [("review", "리뷰"), ("script", "대본"), ("audio", "오디오")]
                 .map(|(key, label)| (
                     label.to_owned(),
-                    format!("{key}-engine · {key}-model · 3번 시도 · 2026-12-06T09:12:34+09:00"),
+                    format!(
+                        "{key}-engine · {key}-model · 실패 3회 뒤 성공 · 2026-12-06T09:12:34+09:00"
+                    ),
                 ))
                 .to_vec()
         );
@@ -484,7 +487,7 @@ mod tests {
                 ("리뷰", "claude · claude-opus-5-5"),
                 (
                     "대본 · 쓰기",
-                    "codex · gpt-6.2-sol · 2번 시도 · 2026-12-07 · 폴백"
+                    "codex · gpt-6.2-sol · 실패 2회 뒤 성공 · 2026-12-07 · 폴백"
                 ),
                 ("대본 · 늘리기", "claude · sonnet (요청)"),
                 ("대본 · 다듬기", "codex · 모델 모름(CLI 기본)"),
@@ -524,13 +527,13 @@ mod tests {
     }
 
     #[test]
-    fn shows_attempt_count_only_for_repeated_attempts() {
+    fn shows_failure_count_only_when_there_was_a_failure() {
         let mut item = crate::sample::sample_cli().items.remove(0);
         item.stages.clear();
         for (attempts, expected) in [
             (0, "엔진 기록 없음"),
-            (1, "엔진 기록 없음"),
-            (2, "엔진 기록 없음 · 2번 시도"),
+            (1, "엔진 기록 없음 · 실패 1회 뒤 성공"),
+            (2, "엔진 기록 없음 · 실패 2회 뒤 성공"),
         ] {
             item.stages.insert(
                 "audio".into(),
