@@ -5,7 +5,7 @@ use gpui::{
     prelude::*, relative,
 };
 use papercast_service::{
-    cli::{Item, Stage, Target},
+    cli::{Item, Stage, Target, split_version_id},
     time::local_label,
 };
 
@@ -32,7 +32,7 @@ mod remake;
 mod review;
 mod subtitles;
 use edit::Editor;
-use episode::DetailTab;
+use episode::{DetailTab, made_info};
 use import::Importer;
 use remake::Remaker;
 use review::{Document, Reader};
@@ -61,7 +61,7 @@ pub struct Library {
     editing: Option<Editor>,
     remaking: Option<Remaker>,
     importing: Option<Importer>,
-    // Show the detail immediately, until the CLI refresh includes the imported item.
+    // Show a newly imported or remade item until the CLI refresh includes it.
     imported_item: Option<Item>,
     import_warnings: Vec<String>,
     _state_observer: Subscription,
@@ -196,11 +196,7 @@ impl Library {
                     .hover(|style| style.bg(c.selection))
                     .focus_visible(|style| style.border_1().border_color(c.accent))
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        view.selected = Some(id.clone());
-                        view.editing = None;
-                        view.remaking = None;
-                        view.import_warnings.clear();
-                        cx.notify();
+                        view.select_item(id.clone(), cx);
                     }))
                     .flex()
                     .flex_col()
@@ -229,11 +225,26 @@ impl Library {
             })))
     }
 
+    fn select_item(&mut self, id: String, cx: &mut Context<Self>) {
+        if self
+            .imported_item
+            .as_ref()
+            .is_some_and(|item| item.id != id)
+        {
+            self.imported_item = None;
+        }
+        self.selected = Some(id);
+        self.editing = None;
+        self.remaking = None;
+        self.import_warnings.clear();
+        cx.notify();
+    }
+
     fn detail(&self, item: &Item, c: &Colors, cx: &Context<Self>) -> Div {
         let retry_id = item.id.clone();
         let remove_id = item.id.clone();
         let continue_id = item.id.clone();
-        let remake_id = item.id.clone();
+        let remake_disabled = self.changing || self.editing.is_some() || self.remaking.is_some();
         let state = self.state.read(cx);
 
         div()
@@ -429,17 +440,18 @@ impl Library {
                             )
                         },
                     )
-                    .child(
-                        button(
-                            remake::OPEN_ID,
-                            "다시 만들기",
-                            ButtonKind::Secondary,
-                            self.changing || self.editing.is_some() || self.remaking.is_some(),
-                            c,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.start_remake(&remake_id, cx);
-                        })),
+                    .children(
+                        [
+                            (remake::OPEN_ID, "다시 만들기", false),
+                            (remake::OPEN_NEW_ID, "다른 버전으로 만들기", true),
+                        ]
+                        .map(|(element_id, label, new_version)| {
+                            let id = item.id.clone();
+                            button(element_id, label, ButtonKind::Secondary, remake_disabled, c)
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.start_remake(&id, new_version, cx);
+                                }))
+                        }),
                     )
                     .child(
                         button("remove-item", "빼기", ButtonKind::Danger, self.changing, c)
@@ -454,6 +466,88 @@ impl Library {
                     .filter(|panel| panel.id == item.id)
                     .map(|panel| panel.form(item, self.changing, c, cx)),
             )
+            .children(self.same_paper_block(item, state, c, cx))
+    }
+
+    fn same_paper_block(
+        &self,
+        item: &Item,
+        state: &AppState,
+        c: &Colors,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let episodes = same_paper(&state.items, item);
+        if episodes.len() < 2 {
+            return None;
+        }
+
+        Some(
+            div()
+                .w_full()
+                .child(section_heading("같은 논문의 다른 에피소드"))
+                .children(episodes.into_iter().map(|episode| {
+                    let id = episode.id.clone();
+                    let current = id == item.id;
+                    let label = version_label(&id);
+                    let status = match state.item_display(episode) {
+                        ItemDisplay::Running { .. } => StageStatus::Running,
+                        ItemDisplay::Queued => StageStatus::Todo,
+                        ItemDisplay::Blocked => StageStatus::Blocked,
+                        ItemDisplay::Failed => StageStatus::Failed,
+                        ItemDisplay::Finished => StageStatus::Done,
+                    };
+                    let rows = made_info(episode);
+                    let accessible_label = if current {
+                        format!("{label}, 지금 보는 것, {}", status.label())
+                    } else {
+                        format!("{label}, {}", status.label())
+                    };
+                    div()
+                        .id(gpui::SharedString::from(format!(
+                            "library-paper-episode-{id}"
+                        )))
+                        .role(Role::Button)
+                        .aria_label(accessible_label)
+                        .aria_selected(current)
+                        .tab_index(0)
+                        .cursor_pointer()
+                        .border_t_1()
+                        .border_color(c.line)
+                        .hover(|style| style.bg(c.selection))
+                        .focus_visible(|style| style.border_1().border_color(c.accent))
+                        .on_click(
+                            cx.listener(move |view, _, _, cx| view.select_item(id.clone(), cx)),
+                        )
+                        .flex()
+                        .flex_col()
+                        .gap(SP_1)
+                        .p(SP_2)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(SP_2)
+                                .child(div().font_weight(FontWeight::MEDIUM).child(label))
+                                .when(current, |row| {
+                                    row.child(div().text_color(c.text_2).child("지금 보는 것"))
+                                })
+                                .child(status_chip(status.label(), status, c)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(SP_1)
+                                .text_size(FS_SM)
+                                .text_color(c.text_2)
+                                .when(rows.is_empty(), |block| block.child("엔진 기록 없음"))
+                                .children(rows.into_iter().map(|(label, value)| {
+                                    div().child(format!("{label} · {value}"))
+                                })),
+                        )
+                })),
+        )
     }
 
     fn detail_item<'a>(&'a self, id: &str, cx: &'a gpui::App) -> Option<&'a Item> {
@@ -465,7 +559,7 @@ impl Library {
             .or_else(|| self.imported_item.as_ref().filter(|item| item.id == id))
     }
 
-    fn start_remake(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn start_remake(&mut self, id: &str, new_version: bool, cx: &mut Context<Self>) {
         if self.changing
             || self.editing.is_some()
             || self.importing.is_some()
@@ -476,7 +570,7 @@ impl Library {
         let Some(item) = self.detail_item(id, cx).cloned() else {
             return;
         };
-        let panel = Remaker::new(&item, cx);
+        let panel = Remaker::new(&item, new_version, cx);
         let session = panel.session();
         self.remaking = Some(panel);
         cx.notify();
@@ -518,6 +612,7 @@ impl Library {
         else {
             return;
         };
+        let as_new = options.as_new;
         let panel = self.remaking.as_mut().unwrap();
         panel.error = None;
         panel.set_busy(true, cx);
@@ -543,6 +638,10 @@ impl Library {
                                 .filter(|panel| panel.session() == session)
                             {
                                 match result {
+                                    Ok(item) if as_new => {
+                                        view.select_item(item.id.clone(), cx);
+                                        view.imported_item = Some(item);
+                                    }
                                     Ok(_) => view.remaking = None,
                                     Err(error) => {
                                         panel.error = Some(error.to_string());
@@ -680,7 +779,11 @@ impl Render for Library {
         if selected.is_some() {
             self.imported_item = None;
         }
-        let selected = selected.or(self.imported_item.as_ref());
+        let selected = selected.or_else(|| {
+            self.imported_item
+                .as_ref()
+                .filter(|item| self.selected.as_deref() == Some(item.id.as_str()))
+        });
         if self.importing.is_some()
             || self
                 .remaking
@@ -1017,6 +1120,32 @@ fn target_label(target: Target) -> &'static str {
     }
 }
 
+fn same_paper<'a>(items: &'a [Item], current: &'a Item) -> Vec<&'a Item> {
+    if current.source.kind == "import" {
+        return Vec::new();
+    }
+
+    let mut episodes: Vec<_> = items
+        .iter()
+        .filter(|item| {
+            item.source.kind == current.source.kind
+                && item.source.reference == current.source.reference
+        })
+        .collect();
+    if episodes.iter().all(|item| item.id != current.id) {
+        episodes.push(current);
+    }
+    episodes.sort_by_key(|item| (split_version_id(&item.id).1, item.id.as_str()));
+    episodes
+}
+
+fn version_label(id: &str) -> String {
+    match split_version_id(id).1 {
+        Some(version) => format!("버전 {version}"),
+        None => "원본".into(),
+    }
+}
+
 fn stage_status(state: &str) -> StageStatus {
     match state {
         "running" | "in_progress" => StageStatus::Running,
@@ -1053,6 +1182,50 @@ fn stage_dots(item: &Item) -> [(&'static str, StageStatus); 4] {
 mod tests {
     use super::*;
     use papercast_service::cli::{Cli, FakeCli, ImportFields, Listening};
+
+    #[test]
+    fn same_paper_matches_kind_and_reference_and_sorts_versions_numerically() {
+        let mut original = crate::sample::sample_cli().items.remove(0);
+        original.id = "paper".into();
+        original.source.kind = "arxiv".into();
+        let version = |id: &str| Item {
+            id: id.into(),
+            ..original.clone()
+        };
+        let mut other_kind = version("other-kind");
+        other_kind.source.kind = "doi".into();
+        let mut other_reference = version("other-reference");
+        other_reference.source.reference.push_str("-other");
+        let mut imported = version("import");
+        imported.source.kind = "import".into();
+        let items = [
+            version("paper-v10"),
+            other_kind,
+            version("paper-v2"),
+            other_reference,
+            imported.clone(),
+            original.clone(),
+        ];
+        let current = version("paper-v3");
+
+        assert_eq!(
+            same_paper(&items, &current)
+                .into_iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["paper", "paper-v2", "paper-v3", "paper-v10"],
+        );
+        assert_eq!(same_paper(&items, &items[2]).len(), 3);
+        assert!(same_paper(&items, &imported).is_empty());
+    }
+
+    #[test]
+    fn version_labels_require_a_numeric_suffix() {
+        assert_eq!(version_label("paper"), "원본");
+        assert_eq!(version_label("paper-version"), "원본");
+        assert_eq!(version_label("paper-v2-more"), "원본");
+        assert_eq!(version_label("paper-v10"), "버전 10");
+    }
 
     #[test]
     fn only_a_waiting_item_offers_its_first_unfinished_stage() {
