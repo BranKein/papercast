@@ -704,14 +704,28 @@ impl AppState {
 
     fn apply_usage(&mut self, result: Result<Status>) {
         if let Ok(status) = result {
+            let logins: BTreeMap<_, _> = status
+                .engines
+                .iter()
+                .filter_map(|(name, engine)| Some((name.clone(), engine.logged_in?)))
+                .collect();
             self.usage = status
                 .engines
                 .into_iter()
                 .filter_map(|(name, engine)| engine.remaining.map(|remaining| (name, remaining)))
                 .collect();
             if let Some(status) = &mut self.status {
+                let before = status.engines.clone();
                 for (name, engine) in &mut status.engines {
                     engine.remaining = self.usage.get(name).cloned();
+                    if let Some(login) = logins.get(name) {
+                        engine.logged_in = Some(*login);
+                    }
+                }
+                if self.source == DataSource::Real {
+                    for notice in notify::engine_notices(&before, &status.engines) {
+                        notify::send(&notice);
+                    }
                 }
             }
         }
@@ -724,11 +738,22 @@ impl AppState {
                     if engine.remaining.is_none() {
                         engine.remaining = self.usage.get(name).cloned();
                     }
+                    if engine.logged_in.is_none() {
+                        engine.logged_in = self
+                            .status
+                            .as_ref()
+                            .and_then(|old| old.engines.get(name)?.logged_in);
+                    }
                 }
                 settle(&mut items, &self.run, self.external_run(&status));
                 if self.source == DataSource::Real {
                     for notice in notify::notices(&self.items, &items) {
                         notify::send(&notice);
+                    }
+                    if let Some(old) = &self.status {
+                        for notice in notify::engine_notices(&old.engines, &status.engines) {
+                            notify::send(&notice);
+                        }
                     }
                 }
                 self.items = items;
@@ -1164,6 +1189,24 @@ mod tests {
             state.status.as_ref().unwrap().engines["claude"].remaining,
             expected
         );
+    }
+
+    #[test]
+    fn plain_refresh_keeps_the_last_known_login() {
+        let mut state = state();
+        state.apply_snapshot(snapshot(&mut sample_cli()));
+        let mut usage = sample_cli().status_with_usage().unwrap();
+        usage.engines.get_mut("codex").unwrap().logged_in = Some(false);
+        usage.engines.get_mut("claude").unwrap().logged_in = None;
+        state.apply_usage(Ok(usage));
+        let mut plain = snapshot(&mut sample_cli());
+        for engine in plain.as_mut().unwrap().1.engines.values_mut() {
+            engine.logged_in = None;
+        }
+        state.apply_snapshot(plain);
+        let engines = &state.status.as_ref().unwrap().engines;
+        assert_eq!(engines["codex"].logged_in, Some(false));
+        assert_eq!(engines["claude"].logged_in, Some(true));
     }
 
     #[test]

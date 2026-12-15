@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use papercast_service::cli::{Item, Target};
+use papercast_service::cli::{EngineStatus, Item, Target};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
@@ -38,6 +38,36 @@ pub fn notices(old: &[Item], new: &[Item]) -> Vec<Notice> {
             });
             quota_notified = true;
         }
+    }
+    notices
+}
+
+/// Claude or Codex lost its executable or its login since the previous status.
+pub fn engine_notices(
+    old: &BTreeMap<String, EngineStatus>,
+    new: &BTreeMap<String, EngineStatus>,
+) -> Vec<Notice> {
+    let mut notices = Vec::new();
+    for (name, now) in new {
+        let Some(before) = old.get(name) else {
+            continue;
+        };
+        let label = match name.as_str() {
+            "claude" => "Claude",
+            "codex" => "Codex",
+            other => other,
+        };
+        let body = if before.installed && !now.installed {
+            format!("{label} 실행 파일을 찾을 수 없어요")
+        } else if before.logged_in == Some(true) && now.logged_in == Some(false) {
+            format!("{label} 로그인이 풀렸어요. 터미널에서 다시 로그인해 주세요")
+        } else {
+            continue;
+        };
+        notices.push(Notice {
+            title: "연결 끊김".into(),
+            body,
+        });
     }
     notices
 }
@@ -171,6 +201,53 @@ mod tests {
                 body: "사용량 한도 때문에 잠시 멈췄어요".into(),
             }]
         );
+    }
+
+    fn engine(installed: bool, logged_in: Option<bool>) -> EngineStatus {
+        let mut engine = crate::sample::sample_cli()
+            .status
+            .engines
+            .remove("claude")
+            .unwrap();
+        engine.installed = installed;
+        engine.logged_in = logged_in;
+        engine
+    }
+
+    fn engines(claude: EngineStatus, codex: EngineStatus) -> BTreeMap<String, EngineStatus> {
+        BTreeMap::from([("claude".into(), claude), ("codex".into(), codex)])
+    }
+
+    #[test]
+    fn lost_executable_or_login_notifies_once_per_transition() {
+        let good = engines(engine(true, Some(true)), engine(true, Some(true)));
+        let lost = engines(engine(false, Some(true)), engine(true, Some(false)));
+        assert_eq!(
+            engine_notices(&good, &lost),
+            vec![
+                Notice {
+                    title: "연결 끊김".into(),
+                    body: "Claude 실행 파일을 찾을 수 없어요".into(),
+                },
+                Notice {
+                    title: "연결 끊김".into(),
+                    body: "Codex 로그인이 풀렸어요. 터미널에서 다시 로그인해 주세요".into(),
+                },
+            ]
+        );
+        assert!(engine_notices(&lost, &lost).is_empty());
+    }
+
+    #[test]
+    fn unknown_login_and_recovery_are_silent() {
+        let good = engines(engine(true, Some(true)), engine(true, Some(true)));
+        let unknown = engines(engine(true, None), engine(true, None));
+        let missing = BTreeMap::new();
+        assert!(engine_notices(&good, &unknown).is_empty());
+        assert!(engine_notices(&unknown, &good).is_empty());
+        assert!(engine_notices(&missing, &good).is_empty());
+        let out = engines(engine(true, Some(false)), engine(false, None));
+        assert!(engine_notices(&out, &good).is_empty());
     }
 
     #[test]

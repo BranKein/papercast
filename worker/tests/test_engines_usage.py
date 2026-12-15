@@ -207,3 +207,43 @@ def test_codex_timeout_kills_child(monkeypatch):
     server = AppServer(b"")
     assert read("codex", runner=server) is None
     assert server.killed
+
+
+class Done:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+@pytest.mark.parametrize(
+    ("engine", "done", "expected"),
+    [
+        ("claude", Done(0, '{"loggedIn": true}'), True),
+        ("claude", Done(1, '{"loggedIn": false}'), False),
+        ("claude", Done(0, "not json"), None),
+        ("claude", Done(0, '{"loggedIn": "yes"}'), None),
+        ("codex", Done(0, "Logged in using ChatGPT"), True),
+        ("codex", Done(1, "Not logged in"), False),
+        ("codex", Done(2, "", "crash"), None),
+    ],
+)
+def test_logged_in_reads_the_engine_login_command(engine, done, expected):
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        assert kwargs["timeout"] == 20
+        return done
+
+    assert usage.logged_in(engine, run=run) is expected
+    assert commands == [
+        ["claude", "auth", "status"]
+        if engine == "claude"
+        else ["codex", "login", "status"]
+    ]
+
+
+def test_logged_in_is_unknown_when_the_command_cannot_run():
+    def run(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, 20)
+
+    assert usage.logged_in("codex", run=run) is None

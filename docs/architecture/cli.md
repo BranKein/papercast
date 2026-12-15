@@ -255,8 +255,8 @@ papercast-cli status [--usage] [--json]
     "last_run": {"run_id": "…", "finished_at": "…", "exit_code": 0, "trigger": "launchd"},
     "next_run_due_at": "2026-12-06T15:00:00Z",
     "engines": {
-      "claude": {"installed": true, "path": "/opt/homebrew/bin/claude", "remaining": {"five_hour_pct": 93, "weekly_pct": 75}, "min_remaining_pct": 15, "available": true},
-      "codex":  {"installed": true, "path": "…", "remaining": {"five_hour_pct": 87, "weekly_pct": 84}, "min_remaining_pct": 15, "available": true}
+      "claude": {"installed": true, "path": "/opt/homebrew/bin/claude", "remaining": {"five_hour_pct": 93, "weekly_pct": 75}, "logged_in": true, "min_remaining_pct": 15, "available": true},
+      "codex":  {"installed": true, "path": "…", "remaining": {"five_hour_pct": 87, "weekly_pct": 84}, "logged_in": true, "min_remaining_pct": 15, "available": true}
     },
     "warnings": ["ANTHROPIC_API_KEY is set in the environment"]
   }
@@ -266,6 +266,7 @@ papercast-cli status [--usage] [--json]
 - `running`은 잠금이 잡혀 있을 때만 객체, 아니면 `null`이에요.
 - 기본 `status`는 실행 파일 경로만 확인해요. 엔진을 호출하지 않으며, `remaining`은 `null`이고 `available`은 설치 여부와 같아요.
 - `--usage`를 붙이면 설치된 엔진의 사용량을 병렬로 조회해요. 인증 상태 확인이나 엔진 프로세스 실행이 필요해 응답이 늦어질 수 있어요. 위 예시는 `--usage` 출력이에요. `remaining.*`은 남은 양(100 − 사용률)이고, 읽지 못한 창은 `null`이에요. 사용량을 읽지 못한 엔진의 `remaining` 전체는 `null`이에요. 일반 텍스트 출력에는 엔진별 남은 양을 한 줄씩 표시해요.
+- `logged_in`은 `--usage`를 붙였을 때만 채워요(엔진 자신의 로그인 명령 `claude auth status`·`codex login status`를 실행하므로 느려질 수 있어요). 값은 `true`·`false`, 설치 안 됐거나 명령이 실패해 알 수 없으면 `null`이고, 기본 `status`에서는 늘 `null`이에요. 데스크톱 앱은 `true`에서 `false`로 바뀔 때 '로그인 풀림' 알림을 보내요.
 - `--usage`에서 `available`은 설치되어 있고, 엔진이 한도 도달을 보고하지 않았으며, 확인한 모든 창이 `[engine_limits]`의 해당 엔진 기준 이상일 때 `true`예요. 설치된 엔진의 사용량을 읽지 못해도 `available`은 `true`예요(4.7의 "사용량 모름").
 
 ### 4.6 `stop`

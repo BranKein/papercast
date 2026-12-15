@@ -52,6 +52,7 @@ def test_status_on_fresh_home(home, tmp_path, monkeypatch, capsys):
                     "installed": False,
                     "path": None,
                     "remaining": None,
+                    "logged_in": None,
                     "min_remaining_pct": 15,
                     "available": False,
                 },
@@ -59,6 +60,7 @@ def test_status_on_fresh_home(home, tmp_path, monkeypatch, capsys):
                     "installed": True,
                     "path": str(executable),
                     "remaining": None,
+                    "logged_in": None,
                     "min_remaining_pct": 15,
                     "available": True,
                 },
@@ -106,6 +108,7 @@ def test_status_with_usage(
         return usage.Usage(windows, limit_reached)
 
     monkeypatch.setattr(usage, "read", fake_read)
+    monkeypatch.setattr(usage, "logged_in", lambda engine: engine == "claude")
     assert main(["status", "--usage", "--json"]) == 0
     out, err = capsys.readouterr()
     assert err == ""
@@ -114,6 +117,7 @@ def test_status_with_usage(
             "installed": True,
             "path": "/bin/claude",
             "remaining": claude_remaining,
+            "logged_in": True,
             "min_remaining_pct": 15,
             "available": available,
         },
@@ -121,6 +125,7 @@ def test_status_with_usage(
             "installed": True,
             "path": "/bin/codex",
             "remaining": {"five_hour_pct": None, "weekly_pct": 84},
+            "logged_in": False,
             "min_remaining_pct": 15,
             "available": True,
         },
@@ -140,12 +145,14 @@ def test_status_usage_skips_uninstalled_engine(
         )
 
     monkeypatch.setattr(usage, "read", fake_read)
+    monkeypatch.setattr(usage, "logged_in", lambda engine: True)
     assert main(["status", "--usage", "--json"]) == 0
     out, _ = capsys.readouterr()
     assert json.loads(out)["data"]["engines"]["codex"] == {
         "installed": False,
         "path": None,
         "remaining": None,
+        "logged_in": None,
         "min_remaining_pct": 15,
         "available": False,
     }

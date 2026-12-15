@@ -69,6 +69,35 @@ def read(engine: str, *, runner=None, fetch=_fetch_json) -> Usage | None:
     return None
 
 
+def logged_in(engine: str, *, run=subprocess.run) -> bool | None:
+    """Ask the engine's own login command; None when it cannot tell."""
+    command = (
+        ["claude", "auth", "status"]
+        if engine == "claude"
+        else ["codex", "login", "status"]
+    )
+    try:
+        done = run(
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=_TIMEOUT,
+            env=scrubbed_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if engine == "claude":
+        try:
+            value = json.loads(done.stdout)["loggedIn"]
+        except (ValueError, KeyError, TypeError):
+            return None
+        return value if isinstance(value, bool) else None
+    if done.returncode == 0:
+        return True
+    return False if "not logged in" in (done.stdout + done.stderr).lower() else None
+
+
 def _remaining(used):
     if type(used) not in (int, float) or not isfinite(used):
         raise ValueError("Invalid usage percentage")
