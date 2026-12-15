@@ -7,7 +7,6 @@
 | 자산 | 어디에 | 새면 |
 |---|---|---|
 | Claude·Codex 구독 로그인 | 각 CLI가 관리 (Mac) | 남이 내 사용량을 씀 |
-| NotebookLM 쿠키 (Google 계정) | Mac, `notebooklm-py` 저장 파일 | 그 Google 계정 접근 |
 | 사용자 세션 토큰 (access·refresh) | 데스크톱 키체인, iPhone 보안 저장소 | 내 데이터 읽기·쓰기 |
 | 기기 비밀 (일꾼) | Mac 키체인 | 일꾼인 척 작업 가져가기·가짜 결과 올리기 |
 | 클라우드 TTS API 키 (선택) | Mac 키체인 | 요금 |
@@ -66,7 +65,6 @@
 - 추천 후보로 얻은 arXiv ID·DOI는 외부 API로 다시 확인해 **추천 목록에만** 넣어요. 큐에 자동으로 넣지 않아요. (리뷰의 "더 읽을거리"는 2026-12-06에 없앴어요.)
 - 화면에서 마크다운은 HTML·스크립트 없이 그려요. 링크는 http(s)만, 누르면 확인.
 - PDF 처리: 크기(예: 50MB)·쪽수(예: 80쪽) 한도, 유지보수되는 라이브러리(`pdftotext` 등)를 일꾼 프로세스에서만.
-- NotebookLM에도 같은 PDF가 들어가요. 영향은 오디오 내용에 그쳐요.
 
 ### 3.4 비밀 값 보관
 
@@ -75,7 +73,6 @@
 | 세션 refresh 토큰 | macOS 키체인 (`keyring` 크레이트) | 데스크톱 앱 | 파일·로그에 쓰기 |
 | 기기 비밀 | 키체인 항목 `papercast.device` | 데스크톱 앱, 일꾼(Python `keyring`) | LLM 자식 프로세스 환경에 넣기 |
 | 클라우드 TTS 키 | 키체인 | 일꾼 | 백엔드에 올리기 |
-| NotebookLM 쿠키 | 라이브러리 저장 파일, 권한 600, 작업 폴더 밖 | 일꾼 | 작업 폴더에 복사 |
 | iPhone 세션 | `flutter_secure_storage` (Keychain) | iPhone 앱 | — |
 | 서버 서명 키 | KMS 비대칭 키 | authorizer·토큰 발급 Lambda | 내보내기 |
 | ntfy 토픽 | 사용자 설정(DynamoDB), 화면엔 가림 | 워치독 | 알림 본문에 비밀 넣기 |

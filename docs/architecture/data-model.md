@@ -17,7 +17,7 @@
 | Episode | `EP#<id>` | item id, 오디오 방식·엔진·목소리, 길이, S3 키(오디오·대본·리뷰), 재생 위치, `made_with` |
 | Job | `JOB#<id>` | item id, **stage**, 상태, `trigger`(schedule/manual), 시도, 오류, `claimed_by`(device id), `claimed_at`, `updated_at`, `expected_by`, 고정된 프롬프트 버전·엔진 설정 |
 | Device | `DEVICE#<id>` | 이름, 종류(worker/iphone), 비밀 해시, 상태(active/revoked), 등록 시각, 마지막 연결, 일꾼 버전, 앱 푸시 토큰(나중) |
-| Heartbeat | `HEARTBEAT#<device_id>` | `last_seen_at`, 마지막 실행 결과, 다음 실행 예정, `trigger`, 쿼터 상태(NotebookLM·엔진별 사용률), 연결 상태 |
+| Heartbeat | `HEARTBEAT#<device_id>` | `last_seen_at`, 마지막 실행 결과, 다음 실행 예정, `trigger`, 쿼터 상태(엔진별 사용률), 연결 상태 |
 | Session | `SESSION#<family_id>` | refresh 토큰 현재 해시, 회전 횟수, 만든 시각, 마지막 사용, 기기 이름, 끊긴 시각 |
 | Prompt (버전) | `PROMPT#<kind>#V#<0007>` | 본문, `sha256`, 메모, 만든 곳, 만든 시각, 이전 버전 |
 | Prompt (현재) | `PROMPT#<kind>#ACTIVE` | 현재 버전 번호, 바꾼 시각 |

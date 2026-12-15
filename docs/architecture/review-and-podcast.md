@@ -44,33 +44,11 @@ codex exec --sandbox read-only -C <작업 폴더> -m <설정의 모델> \
 - 엔진·모델: 설정 > 엔진에서 단계마다 선택(품질이면 Opus, 사용량이면 Sonnet, 또는 Codex). 한 달쯤 같은 논문으로 비교해 보고 결정
 - 완료 확인: 필수 섹션 헤더가 다 있는지 검사, 없으면 같은 엔진 1회 → 폴백 엔진 1회 ([engines](engines.md) 5절)
 
-## 2. NotebookLM 팟캐스트
+## 2. 팟캐스트 (대본 + 로컬 TTS)
 
-### 노트북 구성
-- 노트북 이름: `[papercast] <짧은 제목> (<arXiv ID>)`
-- 소스 2개: `paper.pdf`, `review.md` (지금 쓰는 방식 그대로)
-- 업로드 후 각 소스 상태가 준비 완료가 될 때까지 대기
-
-### 생성 옵션 (기본값)
-| 항목 | 기본 | 비고 |
-|------|------|------|
-| 언어 | 한국어 (`ko`) | |
-| 형식 | deep-dive | 비판이 많은 논문은 `critique`나 `debate`로 바꿔 보기 (리뷰의 비판 섹션 길이로 자동 선택하는 것도 가능) |
-| 길이 | 기본(중간) | 20~25분 목표 (대본+TTS 경로와 같은 심층분석 형식, [audio-script-tts](../research/audio-script-tts.md)) |
-| 지시문 | `podcast` 프롬프트 (기본값 `prompts/podcast.md`, 원본은 백엔드) | 아래 예시 |
-
-```text
-청취자는 이 분야 대학원생 연구자다. 한국어로 진행해 줘.
-1) 논문이 푸는 문제와 핵심 아이디어를 쉽게 설명하고,
-2) 두 번째 소스(리뷰)의 비평(`>` 인용)과 한계를 따로 몰지 말고 본론 곳곳에서 깊게 다뤄 줘.
-3) 수식은 말로 풀어서, 실험 결과는 핵심 숫자만.
-4) 마지막은 저자들이 언급한 한계로 마무리해 줘.
-```
-
-### 생성 후
-- 오디오 다운로드 → `library/<key>/episode.m4a` (MP3/M4A 여부는 라이브러리 확인 필요)
-- 노트북 처리: 무료 계정은 노트북 100개 한도 → `keep_notebooks_days = 30` 지나면 삭제 (삭제는 notebooklm-py로; 공식 API는 아직 삭제 미지원)
-- 노트북을 남겨 두면 **NotebookLM 앱에서 바로 듣고 질문도 할 수 있음** ([delivery](delivery.md))
+NotebookLM·Gemini는 쓰지 않아요(2026-12-06 사용자 결정). 오디오는 **대본 작가 → 대본 편집자 → 자동 검사 → 로컬 TTS(Qwen3) → ffmpeg** 한 경로뿐이에요.
+- 대본 지시문(`script_writer`, `script_editor`)은 [prompts](prompts.md), 방식과 TTS 선택은 [audio-script-tts](../research/audio-script-tts.md).
+- 결과: `library/<key>/episode.m4a`와 `script.md`. 길이 목표는 20~25분(심층분석 형식).
 
 ## 3. 품질 점검 (자동)
 - 오디오 길이가 3분 미만이면 실패로 보고 1회 재생성

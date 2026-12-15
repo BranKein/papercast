@@ -3,7 +3,7 @@
 지금은 사용자 1명(나)이 쓰지만, **다른 사람에게 나눠 줘도 되는 구조**로 잡아 둬요(2026-12-06 요청). 이 문서 하나로 구성요소·경계·데이터 흐름·신뢰 경계를 봐요. 보안 자세히는 [security](security.md).
 
 가장 중요한 원칙 두 가지:
-- **무거운 일(Claude·Codex·NotebookLM·TTS)은 각 사용자의 Mac에서, 그 사용자의 구독으로만** 해요. 클라우드는 저장·조회·감시만 하고 **LLM을 부르지 않아요.**
+- **무거운 일(Claude·Codex·TTS)은 각 사용자의 Mac에서, 그 사용자의 구독으로만** 해요. 클라우드는 저장·조회·감시만 하고 **LLM을 부르지 않아요.**
 - **클라우드는 여러 사용자가 같이 쓰지만 데이터는 사용자별로 완전히 나뉘어요.** 모든 데이터는 토큰에서 나온 `user_id` 아래에만 있어요.
 
 ## 1. 구성요소 다이어그램
@@ -20,7 +20,7 @@
 │  ┌───────▼─ papercast worker (Python) ─────────────────────┐   ┌ 신뢰 경계 ②: LLM 실행 ──┐  │
 │  │ fetch → review → script → audio → upload                │──▶│ claude -p / codex exec   │  │
 │  │ 작업 폴더 jobs/<id>/ 만 LLM에게 보여 줌                 │   │ 작업 폴더만, 읽기 전용,  │  │
-│  │ NotebookLM(notebooklm-py) · TTS(Qwen3 등)                │   │ 네트워크 도구 없음       │  │
+│  │ 로컬 TTS(Qwen3 등)                                      │   │ 네트워크 도구 없음       │  │
 │  └───────┬─────────────────────────────────────────────────┘   └──────────────────────────┘  │
 │          │ research/ (연구 노트) 는 Mac 밖으로 안 나감                                       │
 └──────────┼───────────────────────────────────────────────────────────────────────────────────┘
@@ -37,7 +37,7 @@
 │ iPhone 앱 (Flutter) │   │ 팟캐스트 앱 (RSS 구독) │        │ Google 로그인     │
 └─────────────────────┘   └───────────────────────┘        └──────────────────┘
 
-밖의 서비스 (사용자 Mac에서 직접): Claude·Codex 구독, NotebookLM(사용자 Google 계정), arXiv·S2·OpenAlex, 클라우드 TTS(선택)
+밖의 서비스 (사용자 Mac에서 직접): Claude·Codex 구독, arXiv·S2·OpenAlex, 클라우드 TTS(선택)
 ```
 
 ## 2. 구성요소별 경계
@@ -45,7 +45,7 @@
 | 구성요소 | 맡는 일 | 하지 않는 일 | 가진 비밀 | 이야기하는 상대 | 문서 |
 |---|---|---|---|---|---|
 | **데스크톱 앱** (Rust + GPUI) | 화면 전부, 로그인, 기기 등록, **스케줄·실행 주체**(메뉴 막대 상주), Claude·Codex 연결 확인, 일꾼 실행·감독, PDF 끌어 올리기 | LLM 프롬프트 내용 만들기, 파이프라인 단계 로직 | 세션 토큰(키체인), 기기 비밀(키체인) | 백엔드 API, 일꾼(자식 프로세스), 로컬 CLI(연결 확인만) | [desktop-app](desktop-app.md), [runner](runner.md), [design](../design/README.md) |
-| **일꾼** (Python) | 작업 가져오기, PDF·텍스트, 리뷰·대본·랭킹(LLM 호출), 오디오, 결과 올리기, 하트비트 | 화면, 스케줄 결정(앱이나 대안 트리거가 부름), 다른 사용자 데이터 | 기기 토큰(키체인에서 읽음), NotebookLM 쿠키, 클라우드 TTS 키 | 백엔드 일꾼 API, S3 서명 URL, 로컬 CLI, NotebookLM, 논문 API | [worker-pipeline](worker-pipeline.md), [engines](engines.md) |
+| **일꾼** (Python) | 작업 가져오기, PDF·텍스트, 리뷰·대본·랭킹(LLM 호출), 오디오, 결과 올리기, 하트비트 | 화면, 스케줄 결정(앱이나 대안 트리거가 부름), 다른 사용자 데이터 | 기기 토큰(키체인에서 읽음) | 백엔드 일꾼 API, S3 서명 URL, 로컬 CLI, 논문 API | [worker-pipeline](worker-pipeline.md), [engines](engines.md) |
 | **로컬 LLM CLI** (`claude`, `codex`) | 리뷰·대본·랭킹 글 쓰기 | 파일 쓰기, 네트워크 도구, 작업 폴더 밖 읽기 | 없음(구독 로그인은 CLI 자체가 관리) | 각 회사 서버 | [security](security.md) 3절 |
 | **백엔드** (AWS 서버리스) | 사용자·기기·토큰, 큐·추천·에피소드·프롬프트·설정 저장, 서명 URL 발급, 워치독, RSS | **LLM 호출**, 오디오 만들기 | 토큰 서명 키(KMS), ntfy 토픽 | 앱, 일꾼, Google 공개키, ntfy | [backend](backend.md), [api](api.md), [data-model](data-model.md) |
 | **iPhone 앱** (Flutter) | 듣기, 대본 보기, 큐 간단 조작(목표 단계 포함), 상태 | 실행, 프롬프트 편집 | 세션 토큰(보안 저장소) | 백엔드 API | [mobile-app](mobile-app.md) |
@@ -86,10 +86,10 @@ iPhone·데스크톱·RSS ◀── 서명 URL로 듣기, 진행 저장 ◀─�
 | 주제 | 설계 |
 |---|---|
 | 데이터 분리 | 모든 사용자 데이터는 DynamoDB `PK = USER#<id>`, S3 `u/<user_id>/` 아래. `user_id`는 **토큰에서만** 꺼내요(요청 본문·경로 값은 안 믿음). 논문 메타데이터(제목·저자 같은 공개 정보)만 `PAPER#<key>`로 공유 |
-| 일꾼 | 사용자마다 **자기 Mac에서 자기 일꾼**, 자기 Claude·Codex·NotebookLM 계정. 한 사용자가 Mac을 여러 대 등록할 수 있지만 작업 하나는 한 기기만 가져가요(조건부 쓰기) |
+| 일꾼 | 사용자마다 **자기 Mac에서 자기 일꾼**, 자기 Claude·Codex 계정. 한 사용자가 Mac을 여러 대 등록할 수 있지만 작업 하나는 한 기기만 가져가요(조건부 쓰기) |
 | 프롬프트 | 사용자마다 따로. 가입 때 저장소 기본값으로 1번 버전을 만들어 줘요. 남의 프롬프트를 쓰지 않아요 |
 | 가입·등급 | **누구나 Google로 가입**(2026-12-06 확정). 회원 등급 Free / Plus / Pro(Free 하루 1편)를 운영자가 이메일 기준으로 수동 부여, 결제는 나중. 운영자 회원 관리는 관리자 API + CLI. [membership](../product/membership.md), [ADR 0014](../adr/0014-open-signup-and-tiers.md) |
-| 비용 | **AI 사용량(Claude·Codex·NotebookLM)은 각 사용자 본인의 구독**이라 운영자 부담이 없어요. 운영자 비용은 S3 저장·CloudFront 전송·API(Lambda·API Gateway·DynamoDB)뿐 → 사용자별 저장 한도·보관 기간·요청 한도([backend](backend.md) 5절) |
+| 비용 | **AI 사용량(Claude·Codex)은 각 사용자 본인의 구독**이라 운영자 부담이 없어요. 운영자 비용은 S3 저장·CloudFront 전송·API(Lambda·API Gateway·DynamoDB)뿐 → 사용자별 저장 한도·보관 기간·요청 한도([backend](backend.md) 5절) |
 | 운영자 접근 | 리뷰·대본·오디오는 서버에서 암호화돼 저장되지만 운영자는 볼 수 있어요. 남에게 나눠 줄 때 이걸 알려야 해요(종단 암호화는 비목표, [security](security.md) 7절) |
 | 배포 | 남에게 줄 Mac 앱은 Developer ID 서명·공증이 필요(유료 Apple Developer 계정). 일꾼은 앱에 같이 들어가요([runner](runner.md)) |
 

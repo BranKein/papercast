@@ -12,7 +12,7 @@
 | `rank` | 추천 후보 랭킹 | `rank` | Claude |
 
 - **"파이프라인 실행" 단계는 없어요**(2026-12-06 사용자 결정). 파이프라인은 Python 코드가 순서대로 돌리고, LLM은 리뷰·대본(작가·편집)·추천 랭킹에서만 불러요. 업로드한 PDF의 제목·저자는 PDF 메타데이터·첫 쪽 텍스트와 외부 API로 코드가 찾아요.
-- 오디오(NotebookLM / 대본+TTS 엔진·목소리)는 LLM 엔진이 아니라 따로 설정해요([audio-script-tts](../research/audio-script-tts.md)).
+- 오디오(대본+TTS 엔진·목소리)는 LLM 엔진이 아니라 따로 설정해요([audio-script-tts](../research/audio-script-tts.md)).
 
 ## 2. 설정 모양
 
