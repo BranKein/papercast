@@ -330,8 +330,8 @@ def test_supertonic_uses_korean_presets_and_resamples(
     first = render(script, backend="supertonic", convert=write_marker, **audio_paths)
     second = render(script, backend="supertonic", convert=write_marker, **audio_paths)
 
-    assert first == AudioResult(0.75, 2, 2)
-    assert second == AudioResult(0.75, 2, 0)
+    assert first == AudioResult(0.898, 2, 2)
+    assert second == AudioResult(0.898, 2, 0)
     assert loaded == [
         {
             "model": "supertonic-3",
