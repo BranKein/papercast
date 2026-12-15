@@ -346,7 +346,7 @@ papercast-cli prompt reset <kind> [--json]
 - kind는 `review`, `review_rules`, `script_writer`, `script_editor` 순서로 고정이에요.
 - `list` → `{"prompts":[{"kind":"review","overridden":false}, …]}`. 네 종류 모두 돌려줘요.
 - `get` → `{"kind":"…","text":"현재 본문","default_text":"초기값 본문","overridden":false,"placeholders":["허용 이름", …]}`. `placeholders`는 이름순이에요.
-- 수정본은 `<home>/prompts/<kind>.md`, 초기값은 `worker/prompts/<kind>.md`예요. 수정본이 있으면 우선 읽어요.
+- 수정본은 `<home>/prompts/<kind>.md`, 초기값은 `worker/prompts/<kind>.md`예요(wheel 설치본에는 `papercast/default_prompts/`로 같이 들어 있어요). 수정본이 있으면 우선 읽어요.
 - `set`은 UTF-8 파일 또는 표준입력(`-`·`--stdin`·`--file -`) 중 하나에서 읽어요. 검증 후 같은 폴더의 임시 파일을 rename해서 원자적으로 저장하고, 폴더가 없으면 만들어요. 출력은 `{"kind":"…","overridden":true}`예요.
 - 빈 본문(공백만 있는 본문 포함), 모르는 `{{placeholder}}`, 닫히지 않은 `{{`는 종료 코드 1(`error`)로 거절하며 기존 파일을 보존해요. 초기값이 비어 있어도 빈 본문을 저장할 수 없어요. 검증은 `render`와 같은 규칙을 써요.
 - `reset`은 수정본만 지워요. 없어도 성공하며 `{"kind":"…","overridden":false}`를 돌려줘요.

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from papercast import prompts
@@ -34,3 +36,16 @@ def test_render_fills_places_once_and_defaults_optional_values():
 def test_render_rejects_unknown_or_unfilled_required_places(template):
     with pytest.raises(prompts.PromptError):
         prompts.render(template, {})
+
+
+def test_every_prompt_kind_has_a_default_file_that_the_wheel_ships():
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    assert {p.stem for p in (root / "prompts").glob("*.md")} == set(
+        prompts.PLACEHOLDERS
+    )
+    force = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["hatch"][
+        "build"
+    ]["targets"]["wheel"]["force-include"]
+    assert force == {"prompts": f"papercast/{prompts._PACKAGE_DIR.name}"}
