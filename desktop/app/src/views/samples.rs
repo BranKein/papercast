@@ -1,30 +1,23 @@
 //! Fixed sample data for the recommendation (D2) and settings (D9) screens.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Strategy {
-    Mine,
+pub enum Origin {
+    /// References and citations of papers already read.
     Citation,
-    Similar,
-    New,
-    Explore,
+    /// New papers matching followed fields, keywords or authors.
+    Keyword,
+    /// New papers from followed venues.
+    Venue,
 }
 
-impl Strategy {
-    pub const ALL: [Strategy; 5] = [
-        Self::Mine,
-        Self::Citation,
-        Self::Similar,
-        Self::New,
-        Self::Explore,
-    ];
+impl Origin {
+    pub const ALL: [Origin; 3] = [Self::Citation, Self::Keyword, Self::Venue];
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Mine => "내 연구",
-            Self::Citation => "인용 따라가기",
-            Self::Similar => "비슷한 논문",
-            Self::New => "새 논문",
-            Self::Explore => "탐험",
+            Self::Citation => "인용·참고문헌",
+            Self::Keyword => "분야·키워드",
+            Self::Venue => "학회 새 논문",
         }
     }
 }
@@ -36,7 +29,7 @@ pub struct Recommendation {
     pub authors: String,
     pub venue: String,
     pub year: u16,
-    pub strategy: Strategy,
+    pub origin: Origin,
     pub reason: String,
     pub reason_full: String,
     pub abstract_text: String,
@@ -56,7 +49,7 @@ fn rec(
     authors: &str,
     venue: &str,
     year: u16,
-    strategy: Strategy,
+    origin: Origin,
     reason: &str,
     reason_full: &str,
     abstract_text: &str,
@@ -67,7 +60,7 @@ fn rec(
         authors: authors.into(),
         venue: venue.into(),
         year,
-        strategy,
+        origin,
         reason: reason.into(),
         reason_full: reason_full.into(),
         abstract_text: abstract_text.into(),
@@ -77,7 +70,7 @@ fn rec(
 
 impl RecommendationSource for SampleSource {
     fn recommendations(&self) -> Vec<Recommendation> {
-        use Strategy::*;
+        use Origin::*;
         vec![
             rec(
                 "rec-1",
@@ -85,9 +78,9 @@ impl RecommendationSource for SampleSource {
                 "가상 저자 A, 가상 저자 B",
                 "예시 학회",
                 2026,
-                Mine,
-                "내 연구 폴더의 '긴 문맥' 노트와 키워드가 겹쳐요",
-                "연구 폴더 노트 3편에서 '긴 문맥', '희소 어텐션'이 반복돼요. 이 논문은 같은 문제를 다른 가정으로 풀어서 비교하기 좋아요.",
+                Citation,
+                "라이브러리의 「긴 문맥 어텐션」 논문의 참고문헌에 있어요",
+                "읽은 논문 「긴 문맥 어텐션」이 인용한 논문이에요. 같은 문제를 다른 가정으로 풀어서 함께 읽기 좋아요.",
                 "(지어낸 초록) 긴 입력에서 어텐션을 성기게 만들 때 길이 일반화가 깨지는 조건을 가설로 세우고, 작은 실험으로 확인했다고 가정한 예시 글이에요.",
             ),
             rec(
@@ -96,9 +89,9 @@ impl RecommendationSource for SampleSource {
                 "가상 저자 C",
                 "예시 저널",
                 2025,
-                Mine,
-                "팟캐스트 오디오 품질 평가와 관련 있어요",
-                "내가 최근 큐에 넣은 음성 합성 논문 2편이 같은 평가 지표를 써요.",
+                Citation,
+                "읽은 음성 합성 논문을 인용한 새 논문이에요",
+                "라이브러리의 음성 합성 논문 2편을 인용하고, 같은 평가 지표를 써요.",
                 "(지어낸 초록) 사람이 듣는 평가를 일부 자동 지표로 바꿀 때 생기는 오차를 다룬 것처럼 꾸민 예시 글이에요.",
             ),
             rec(
@@ -118,9 +111,9 @@ impl RecommendationSource for SampleSource {
                 "가상 저자 F",
                 "예시 워크숍",
                 2025,
-                Similar,
-                "'지시 튜닝' 논문과 초록이 비슷해요",
-                "최근 평점 높게 준 논문과 초록의 핵심 단어가 많이 겹쳐요.",
+                Keyword,
+                "팔로우한 키워드 '지시 튜닝'으로 찾았어요",
+                "설정 > 추천의 키워드와 초록의 핵심 단어가 많이 겹치는 새 논문이에요.",
                 "(지어낸 초록) 적은 데이터로 작은 모델의 지시 따르기를 개선하는 구성을 비교했다고 가정한 예시 글이에요.",
             ),
             rec(
@@ -129,8 +122,8 @@ impl RecommendationSource for SampleSource {
                 "가상 저자 G, 가상 저자 H",
                 "예시 학회",
                 2026,
-                Similar,
-                "읽은 RAG 논문과 같은 질문을 다른 방식으로 다뤄요",
+                Keyword,
+                "팔로우한 분야 cs.CL에서 이번 주 올라왔어요",
                 "같은 벤치마크를 쓰지만 실패 원인을 분류하는 관점이 달라서 함께 읽기 좋아요.",
                 "(지어낸 초록) 검색 증강 생성이 실패하는 경우를 몇 가지로 나누어 정리했다고 가정한 예시 글이에요.",
             ),
@@ -140,7 +133,7 @@ impl RecommendationSource for SampleSource {
                 "가상 저자 I",
                 "예시 사전 공개",
                 2026,
-                New,
+                Keyword,
                 "팔로우한 키워드 '멀티모달'로 이번 주 새로 올라왔어요",
                 "설정 > 추천의 키워드와 일치하는 새 논문이에요. 아직 인용은 없어요.",
                 "(지어낸 초록) 그림과 글을 함께 쓰는 추론 문제 모음을 새로 만들었다고 가정한 예시 글이에요.",
@@ -151,7 +144,7 @@ impl RecommendationSource for SampleSource {
                 "가상 저자 J, 가상 저자 K",
                 "예시 사전 공개",
                 2026,
-                New,
+                Keyword,
                 "팔로우한 저자의 새 논문이에요",
                 "팔로우한 저자 목록에 있는 사람이 이번 주에 올린 논문이에요.",
                 "(지어낸 초록) 기기 안에서 디코딩 전력을 줄이는 방법을 다룬 것처럼 꾸민 예시 글이에요.",

@@ -48,7 +48,7 @@ GET    /audit?before=                     보안 기록 (v0 아님)
 
 # 추천 (v0 아님)
 GET    /recommendations?strategy=&q=      추천 목록
-POST   /recommendations/{id}/hide         관심 없음(👎 학습)
+POST   /recommendations/{id}/hide         관심 없음(숨김, negative 신호)
 
 # 큐 (v0 아님, 항목 = 논문 하나 + 목표 단계)
 GET    /queue                             항목 목록 (단계별 상태 포함)
@@ -63,7 +63,7 @@ GET    /items/{id}/review                 리뷰 마크다운 서명 URL (리뷰
 GET    /items/{id}/script                 큐 항목의 대본 서명 URL (v0 아님)
 GET    /episodes, /episodes/{id}          에피소드, 대본 서명 URL (장기 초안의 형태. v0는 위 계약 참고)
 GET    /episodes/{id}/audio?mode=stream|download   오디오 서명 GET URL(15분) + sha256·크기 (security.md 4.6a)
-POST   /episodes/{id}/rating | /progress  평점, 재생 위치의 이전 초안 (v0 아님)
+POST   /episodes/{id}/progress            재생 위치의 이전 초안 (v0 아님; 평점은 없음)
 POST   /episodes/{id}/regenerate          다른 프롬프트 버전·엔진으로 다시 만들기 {prompt_overrides, engine_overrides} → 큐에 추가 (v0 아님)
 
 # RSS (v0 아님)
@@ -76,7 +76,7 @@ GET    /settings | PUT /settings          키워드·주기·오디오·워치�
 
 # 프롬프트 (v0 아님, prompts.md)
 GET    /prompts                           종류별 현재 버전·지정 버전 요약
-GET    /prompts/{kind}/versions           버전 기록 (메모, 시각, 에피소드 수, 👍 비율)
+GET    /prompts/{kind}/versions           버전 기록 (메모, 시각, 에피소드 수)
 GET    /prompts/{kind}/versions/{v}       본문
 POST   /prompts/{kind}/versions           새 버전 {body, note, base_version, activate} — 자리·크기 검사, base_version 다르면 409
 PUT    /prompts/{kind}/active             현재 버전 바꾸기(되돌리기) {version}

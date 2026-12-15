@@ -406,11 +406,9 @@ body { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100dvh; }
 .d7-copy h2 { scroll-margin-top: 16px; }
 .d7 blockquote { margin-inline: 0; padding: 10px 14px; background: var(--rail); }
 .d7 blockquote p { margin: 0; }
-.d7-controls, .d7-related li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.d7-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .d7 button svg { width: 16px; height: 16px; }
 .d7 [aria-pressed="true"] { background: var(--selection); font-weight: 700; }
-.d7-related { list-style: none; padding: 0; }
-.d7-related li { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 8px 0; }
 .d7 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
 .d7-state { padding-block: 12px; }
 /* ==== SCREEN: D6 ==== */
@@ -922,8 +920,6 @@ const icons = {
   edit: '<path d="m4 16 12-12 4 4L8 20H4zM13 7l4 4"/>',
   settings: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/>',
   panel: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>',
-  like: '<path d="M3 10h4v11H3zM7 11l5-8a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H7"/>',
-  dislike: '<path transform="rotate(180 12 12)" d="M3 10h4v11H3zM7 11l5-8a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H7"/>',
   todo: '<circle cx="12" cy="12" r="8"/>',
   running: '<path d="M12 4a8 8 0 1 1-8 8"/>',
   done: '<circle cx="12" cy="12" r="8" fill="currentColor"/><path d="m8.5 12 2.2 2.2 4.8-4.8" stroke="var(--bg)"/>',
@@ -1007,7 +1003,7 @@ const currentItem = DATA.queue.find(item => item.group === 'running');
 const paperTitle = id => DATA.papers.find(paper => paper.id === id).title;
 const episode = DATA.episodes[0];
 const shellState = { railCollapsed: false, queueOpen: false, pause: '오늘 끝까지',
-  position: episode.positionSeconds, speed: '1', rating: '', engine: 'Claude', search: '' };
+  position: episode.positionSeconds, speed: '1', engine: 'Claude', search: '' };
 
 function engineUsage() {
   return DATA.engines.map(engine => ({
@@ -1099,9 +1095,6 @@ function miniPlayer() {
     <div class="shell-actions">
       ${button('대본', { attributes: 'data-route="D6" data-sub="script"' })}
       ${button('리뷰', { attributes: 'data-route="D6" data-sub="review"' })}
-      ${[['like', '좋아요'], ['dislike', '별로예요']].map(([rating, label]) => button(icon(rating), {
-        attributes: `data-rating="${rating}" aria-label="${label}" title="${label}" aria-pressed="${shellState.rating === rating}"`
-      })).join('')}
     </div>
   </section>`;
 }
@@ -1202,22 +1195,22 @@ SCREENS.D1 = {
 };
 
 // ==== SCREEN: D2 ====
-const recommendationFilters = ['전체', '내 연구', '인용 따라가기', '비슷한 논문', '새 논문', '탐험'];
+const recommendationFilters = ['전체', '인용·참고문헌', '분야·키워드', '학회 새 논문'];
 const recommendationNotes = [
-  [1, '비동기 센서 융합 연구와 연결돼요', '성긴 릴레이 그래프에서 센서가 서로 다른 시각에 보낸 관측값을 합치는 방법을 살펴봐요.'],
-  [2, '다국어 검색 논문의 인용을 따라 찾았어요', '반사실적 각주를 붙인 문서로 검색 점수가 근거 변화에 반응하는지 측정해요.'],
-  [3, '압축 메모리 논문처럼 계산량을 줄여요', '반복되는 접두사를 재사용해 정해진 계산 예산 안에서 출력을 생성해요.'],
-  [5, '그래프 분석을 해안선 관측에 적용한 사례예요', '잡음이 섞인 해안선 관측으로 조수 경계를 추정하고 관측 오차의 영향을 비교해요.'],
-  [1, '그래프의 국소 갱신 연구와 연결돼요', '간선이 바뀔 때 그래프 색을 국소적으로 수정하고 인증서로 결과를 확인해요.'],
-  [3, '다국어 노트 논문과 비교 방식이 비슷해요', '대화 기록을 압축할 때 보존된 정보가 시간이 지나며 어떻게 달라지는지 측정해요.'],
-  [5, '센서 융합에 열 정보를 활용하는 사례예요', '조도가 낮은 장면을 재구성할 때 열 관측을 사전 정보로 사용하는 방법을 비교해요.'],
-  [4, '근거를 이용한 라벨 교정 분야의 올해 논문이에요', '근거를 순서대로 배열해 신뢰도가 낮은 라벨을 고치는 절차를 평가해요.'],
-  [2, '각주 검색 논문의 인용을 따라 찾았어요', '인용을 반복해서 찾는 과정에서 추가 검색을 멈출 조건을 비교해요.'],
-  [4, '스트림 요약 자료구조 분야의 올해 논문이에요', '오래 이어지는 데이터 스트림의 빈도를 작은 요약 자료구조로 추정해요.'],
-  [5, '비동기 정렬을 오디오에 적용한 사례예요', '패킷이 빠진 오디오 스트림을 대략적으로 정렬하는 방법을 평가해요.'],
-  [3, '각주 논문과 검색 평가 방식이 비슷해요', '언어가 다른 연구 노트를 공통 기준점으로 연결해 검색 결과의 순위를 매겨요.'],
-  [1, '늦게 도착하는 관측을 분석하는 연구와 연결돼요', '정답 피드백이 늦게 도착할 때 라벨 분포가 달라지는 시점을 탐지해요.'],
-  [2, '센서 융합 논문의 인용을 따라 찾았어요', '서로 다른 시계를 쓰는 노드에서 시각 오차의 상한을 고려해 표본을 모아요.']
+  [2, '팔로우한 키워드 「센서 융합」으로 찾았어요', '성긴 릴레이 그래프에서 센서가 서로 다른 시각에 보낸 관측값을 합치는 방법을 살펴봐요.'],
+  [1, '다국어 검색 논문의 인용을 따라 찾았어요', '반사실적 각주를 붙인 문서로 검색 점수가 근거 변화에 반응하는지 측정해요.'],
+  [2, '팔로우한 분야 cs.LG에서 이번 주 올라왔어요', '반복되는 접두사를 재사용해 정해진 계산 예산 안에서 출력을 생성해요.'],
+  [2, '팔로우한 키워드 「해안선 관측」으로 찾았어요', '잡음이 섞인 해안선 관측으로 조수 경계를 추정하고 관측 오차의 영향을 비교해요.'],
+  [2, '팔로우한 키워드 「그래프 갱신」으로 찾았어요', '간선이 바뀔 때 그래프 색을 국소적으로 수정하고 인증서로 결과를 확인해요.'],
+  [2, '팔로우한 분야 cs.CL에서 이번 주 올라왔어요', '대화 기록을 압축할 때 보존된 정보가 시간이 지나며 어떻게 달라지는지 측정해요.'],
+  [2, '팔로우한 키워드 「센서 융합」으로 찾았어요', '조도가 낮은 장면을 재구성할 때 열 관측을 사전 정보로 사용하는 방법을 비교해요.'],
+  [2, '근거를 이용한 라벨 교정 분야의 올해 논문이에요', '근거를 순서대로 배열해 신뢰도가 낮은 라벨을 고치는 절차를 평가해요.'],
+  [1, '각주 검색 논문의 인용을 따라 찾았어요', '인용을 반복해서 찾는 과정에서 추가 검색을 멈출 조건을 비교해요.'],
+  [2, '스트림 요약 자료구조 분야의 올해 논문이에요', '오래 이어지는 데이터 스트림의 빈도를 작은 요약 자료구조로 추정해요.'],
+  [2, '팔로우한 키워드 「오디오 정렬」로 찾았어요', '패킷이 빠진 오디오 스트림을 대략적으로 정렬하는 방법을 평가해요.'],
+  [2, '팔로우한 키워드 「검색 평가」로 찾았어요', '언어가 다른 연구 노트를 공통 기준점으로 연결해 검색 결과의 순위를 매겨요.'],
+  [2, '팔로우한 키워드 「지연 관측」으로 찾았어요', '정답 피드백이 늦게 도착할 때 라벨 분포가 달라지는 시점을 탐지해요.'],
+  [1, '센서 융합 논문의 인용을 따라 찾았어요', '서로 다른 시계를 쓰는 노드에서 시각 오차의 상한을 고려해 표본을 모아요.']
 ];
 const recommendations = DATA.papers.map((paper, index) => {
   const [strategy, reason, abstract] = recommendationNotes[index];
@@ -1295,7 +1288,7 @@ SCREENS.D2 = {
     }
     lastRecommendationState = ctx.state.id;
     if (enteringEmptyFilter) {
-      recommendationFilter = 5;
+      recommendationFilter = 3;
       recommendationSearch = '';
       emptyFilterDemo = true;
     }
@@ -1617,24 +1610,23 @@ SCREENS.D4 = {
 
 // ==== SCREEN: D5 ====
 const libraryRows = [
-  ['episode-1', 7, 'Claude', 1, true],
-  ['episode-2', 7, 'Codex', 0, false],
-  ['episode-3', 6, 'Claude', 1, false],
-  ['episode-4', 6, 'Codex', -1, false],
-  ['episode-5', 5, 'Codex', 0, false],
-  ['episode-6', 5, 'Claude', 1, false],
-  ['item-9', 7, 'Codex', 1, true],
-  ['item-10', 6, 'Claude', 0, true],
-  ['item-2', 5, 'Claude', -1, false]
-].map(([id, version, engine, rating, fresh], index) => {
+  ['episode-1', 7, 'Claude', true],
+  ['episode-2', 7, 'Codex', false],
+  ['episode-3', 6, 'Claude', false],
+  ['episode-4', 6, 'Codex', false],
+  ['episode-5', 5, 'Codex', false],
+  ['episode-6', 5, 'Claude', false],
+  ['item-9', 7, 'Codex', true],
+  ['item-10', 6, 'Claude', true],
+  ['item-2', 5, 'Claude', false]
+].map(([id, version, engine, fresh], index) => {
   const episode = DATA.episodes.find(entry => entry.id === id);
   const source = episode ?? DATA.queue.find(entry => entry.id === id);
-  return { id, episode, version, engine, rating, fresh,
+  return { id, episode, version, engine, fresh,
     paper: DATA.papers.find(entry => entry.id === source.paperId),
     createdAt: episode?.createdAt ?? new Date(NOW - (index === 8 ? 96 : 8 + index) * 3600000).toISOString() };
 });
 const libraryMethods = { tts: 'TTS', review: '리뷰만' };
-const libraryRatings = { 1: '좋아요', '-1': '아쉬워요', 0: '평점 없음' };
 
 SCREENS.D5 = {
   render(ctx) {
@@ -1654,10 +1646,9 @@ SCREENS.D5 = {
         </div>
         <p class="d5-controls">
           <input name="query" type="search" aria-label="라이브러리 검색" placeholder="제목·저자로 찾기">
-          ${select('sort', '정렬', [['recent', '최근'], ['rating', '평점'], ['duration', '길이']])}
+          ${select('sort', '정렬', [['recent', '최근'], ['duration', '길이']])}
         </p>
         <details><summary>필터</summary><div class="d5-controls">
-          ${select('rating', '평점', [['', '전체'], ...Object.entries(libraryRatings)])}
           ${select('version', '프롬프트 버전', [['', '전체'], ...[7, 6, 5].map(v => [v, `v${v}`])])}
           ${select('engine', '엔진', [['', '전체'], ['Claude', 'Claude'], ['Codex', 'Codex']])}
         </div></details>
@@ -1676,15 +1667,13 @@ SCREENS.D5 = {
     if (ctx.state.id === 'filtered') fields.version.value = '7';
     if (ctx.state.id === 'no-results') fields.query.value = '검색 예시 없음';
     const update = () => {
-      const { query, sort, rating, version, engine } = Object.fromEntries(new FormData(form));
+      const { query, sort, version, engine } = Object.fromEntries(new FormData(form));
       const term = query.trim().toLowerCase();
       const rows = libraryRows.filter(row =>
         (kind === 'all' || (kind === 'episode') === Boolean(row.episode)) &&
         `${row.paper.title} ${row.paper.authors.join(' ')}`.toLowerCase().includes(term) &&
-        (!rating || Number(rating) === row.rating) &&
         (!version || Number(version) === row.version) && (!engine || engine === row.engine)
       ).sort((a, b) => {
-        if (sort === 'rating' && a.rating !== b.rating) return b.rating - a.rating;
         if (sort === 'duration') {
           const difference = (b.episode?.durationSeconds ?? 0) - (a.episode?.durationSeconds ?? 0);
           if (difference) return difference;
@@ -1698,13 +1687,11 @@ SCREENS.D5 = {
       results.innerHTML = rows.length ? `<ul>${rows.map(row => {
         const { episode, id, paper, fresh } = row;
         const route = episode ? 'D6' : 'D7';
-        const ratingIcon = row.rating === 1 ? 'like' : 'dislike';
         return `<li><a class="d5-row" href="#${route}/normal/${app.theme}/${id}" data-route="${route}" data-sub="${id}">
           <strong>${paper.title}</strong>${badge(libraryMethods[episode?.method ?? 'review'], 'todo', 'skip')}
           <span class="d5-controls"><time datetime="${row.createdAt}">${ago(row.createdAt)}</time>
             ${episode ? `<span>${playbackTime(episode.durationSeconds)}</span>
               <span>${episode.positionSeconds ? `${playbackTime(episode.positionSeconds)} 들음` : '아직 안 들었어요'}</span>` : ''}
-            <span class="d5-controls">${row.rating ? icon(ratingIcon) : ''}${libraryRatings[row.rating]}</span>
             ${fresh ? badge('새 결과', 'todo', 'done') : ''}
           </span></a></li>`;
       }).join('')}</ul>` : `<div class="d5-empty"><p role="status">검색 결과가 없어요</p>
@@ -1750,7 +1737,6 @@ SCREENS.D5 = {
 };
 
 // ==== SCREEN: D7 ====
-const reviewRatings = new Map();
 const reviewGoals = new Map();
 const reviewSections = [
   ['핵심 아이디어', `<p>이 예시 논문은 검색을 반복하는 시스템이 언제 멈춰야 하는지 살펴봐요. 같은 출처를 여러 번 찾아오는 동안 새 증거는 거의 늘지 않지만, 응답 시간은 계속 길어질 수 있어요.</p>
@@ -1795,28 +1781,18 @@ SCREENS.D7 = {
             ${state === 'review-failed' ? action('다시 시도', 'data-d7-retry') : ''}${timeline}
           </div></section>` : `
         <nav aria-label="리뷰 목차"><h2>목차</h2><ol>${reviewSections.map(([title], index) =>
-          `<li><a href="#review-part-${index}" data-d7-outline>${title}</a></li>`).join('')}
-          <li><a href="#review-related" data-d7-outline>더 읽을거리</a></li></ol></nav>
+          `<li><a href="#review-part-${index}" data-d7-outline>${title}</a></li>`).join('')}</ol></nav>
         <div class="d7-copy">
           <p class="muted">예시 리뷰 · ${DATA.papers[8].title}</p>
           ${reviewSections.map(([title, body], index) =>
             `<section><h2 id="review-part-${index}" tabindex="-1">${title}</h2>${body}</section>`).join('')}
         </div>
-        <section><h2 id="review-related" tabindex="-1">더 읽을거리</h2>
-          <ul class="d7-related">${[DATA.papers[10], DATA.papers[13]].map(related => `<li>
-            <span>${related.title}</span>${action(queuedRecommendations.has(related.id) ? '큐에 넣음' : '+큐',
-              `data-d7-queue="${related.id}"`, locked || queuedRecommendations.has(related.id))}</li>`).join('')}</ul>
-        </section>
         <section><h2>만든 정보</h2><dl>
           <dt>프롬프트</dt><dd>리뷰 지침 v${row?.version ?? 7}</dd>
           <dt>엔진</dt><dd>${row?.engine ?? 'Codex'}</dd>
           <dt>모델</dt><dd>${row?.engine === 'Claude' ? 'Claude Sonnet' : 'GPT-5'}</dd>
           <dt>만든 시각</dt><dd><time datetime="${createdAt}">${ago(createdAt)}</time></dd>
         </dl></section>
-        <section><h2>리뷰 평가</h2><div class="d7-controls">
-          ${['like', 'dislike'].map(rating => action(`${icon(rating)}${rating === 'like' ? '좋아요' : '아쉬워요'}`,
-            `data-d7-rating="${rating}" aria-pressed="${reviewRatings.get(id) === rating}"`)).join('')}
-        </div></section>
         <section><h2>목표 단계</h2><p>현재 목표는 ${GOALS[goal]}예요.</p>
           <div class="d7-controls">
             ${action('대본도 만들기', 'data-d7-goal="script"', locked || goal !== 'review')}
@@ -1838,24 +1814,11 @@ SCREENS.D7 = {
         heading.scrollIntoView({ block: 'start' });
         return;
       }
-      const { d7Queue, d7Rating, d7Goal } = target.dataset;
+      const { d7Goal } = target.dataset;
       if (target.hasAttribute('data-d7-retry')) {
         app.state = 'reviewing';
         app.sub = id;
         writeHash();
-      }
-      if (d7Queue) {
-        queuedRecommendations.set(d7Queue, 'audio');
-        target.textContent = '큐에 넣음';
-        target.disabled = true;
-        const message = document.createElement('div');
-        message.innerHTML = toast('큐에 넣었어요 · 다음 실행 19:00 예상');
-        target.closest('li').append(message);
-      }
-      if (d7Rating) {
-        reviewRatings.set(id, reviewRatings.get(id) === d7Rating ? '' : d7Rating);
-        panel.querySelectorAll('[data-d7-rating]').forEach(choice =>
-          choice.setAttribute('aria-pressed', String(choice.dataset.d7Rating === reviewRatings.get(id))));
       }
       if (d7Goal) {
         if (item) detailGoals.set(item.id, d7Goal);
@@ -1887,7 +1850,6 @@ const episodeScript = [
   '그 유형에서는 확인할 사례가 적어서 결과의 변동이 컸어요.',
   '적용할 때는 평균 정확도와 유형별 오류를 함께 보는 게 좋겠어요.'
 ];
-const episodeReasons = ['너무 길어요', '내용이 틀려요', '목소리가 별로예요', '너무 쉬워요'];
 
 SCREENS.D6 = {
   render(ctx) {
@@ -1948,13 +1910,6 @@ SCREENS.D6 = {
             <dt>만든 시각</dt><dd><time datetime="${createdAt}">${ago(createdAt)}</time></dd></dl>
         </div>
       </div>
-      <section aria-label="에피소드 평가">
-        <div class="d6-controls">${['like', 'dislike'].map(rating => button(
-          `${icon(rating)}${rating === 'like' ? '좋아요' : '아쉬워요'}`,
-          { disabled: locked, attributes: `data-d6-rating="${rating}" aria-pressed="false"` })).join('')}</div>
-        <div id="d6-reasons" class="d6-controls" hidden>${episodeReasons.map(reason =>
-          button(reason, { attributes: 'data-d6-reason aria-pressed="false"' })).join('')}</div>
-      </section>
       <div class="d6-controls">
         ${locked ? button(remake, { disabled: true }) : popover('d6-remake', remake,
           [7, 6, 5].map(number => button(`대본 작가 v${number}`, { attributes: 'data-d6-version' })).join(' '))}
@@ -2022,19 +1977,6 @@ SCREENS.D6 = {
         ctx.app.state = 'fetching-audio';
         writeHash();
       }
-      if (target.dataset.d6Rating) {
-        for (const choice of panel.querySelectorAll('[data-d6-rating], [data-d6-reason]')) {
-          choice.setAttribute('aria-pressed', String(choice === target));
-        }
-        control('d6-reasons').hidden = target.dataset.d6Rating === 'like';
-        if (target.dataset.d6Rating === 'like') notify('평가를 남겼어요');
-      }
-      if (target.hasAttribute('data-d6-reason')) {
-        for (const choice of panel.querySelectorAll('[data-d6-reason]')) {
-          choice.setAttribute('aria-pressed', String(choice === target));
-        }
-        notify('평가를 남겼어요');
-      }
       if (target.hasAttribute('data-d6-version')) {
         control('d6-remake').hidePopover();
         notify('다시 만들기를 큐에 넣었어요');
@@ -2062,7 +2004,7 @@ const d8Prompts = DATA.prompts.map((prompt, index) => {
     version: i + 1, date: new Date(Date.UTC(2026, 11, 7 - count + i)).toISOString().slice(0, 10),
     note: i === 0 ? prompt.versions[1].note : i === 1 ? prompt.versions[0].note : note,
     device: ['이 Mac', '아이폰', '다른 Mac'][i % 3],
-    episodes: (count - i) * 2, likes: 75 + i * 3,
+    episodes: (count - i) * 2,
     body: i === 7 ? `${body}\n재현에 필요한 조건을 적어요.` :
       i === count - 1 || i === 6 ? body : `${body}\n${note.replace('했어요', '해요')}`
   })).reverse();
@@ -2087,7 +2029,7 @@ function d8History(prompt, theme, locked) {
       ${button('비교', { disabled: true, attributes: 'id="d8-compare"' })}
       <span class="muted">비교할 버전 두 개를 선택해요</span>
     </div>` : '<p class="d8-row muted">아직 버전이 없어요</p>'}
-    ${prompt.versions.map(({ version, date, note, device, episodes, likes }) => `<div class="d8-row">
+    ${prompt.versions.map(({ version, date, note, device, episodes }) => `<div class="d8-row">
       <div class="d8-actions">
         <label><input type="checkbox" data-d8-version="${version}" aria-label="v${version} 비교에 선택"> <strong>v${version}</strong></label>
         ${version === prompt.currentVersion ? badge('현재', 'done') : ''}
@@ -2095,7 +2037,7 @@ function d8History(prompt, theme, locked) {
         <time datetime="${date}">${date}</time><span>${device}</span>
       </div>
       <p>${d8Escape(note || '메모 없음')}</p>
-      <p class="muted">에피소드 ${episodes}개 · ${icon('like')} <span aria-label="좋아요 비율">${likes === null ? '평가 없음' : `${likes}%`}</span></p>
+      <p class="muted">에피소드 ${episodes}개</p>
       <div class="d8-actions">
         <a href="#D5/filtered/${theme}">이 버전으로 만든 에피소드</a>
         ${button('이 버전으로 되돌리기', { disabled: locked || version === prompt.currentVersion, attributes: `data-d8-revert="${version}"` })}
@@ -2276,7 +2218,7 @@ ${d8Escape(body)}</textarea>
     function saveVersion(body, memo, activate) {
       const version = (prompt.versions[0]?.version ?? 0) + 1;
       prompt.versions.unshift({ version, body, note: memo, date: new Date().toISOString().slice(0, 10),
-        device: '이 Mac', episodes: 0, likes: null });
+        device: '이 Mac', episodes: 0 });
       if (activate || !prompt.currentVersion) prompt.currentVersion = version;
       prompt.draft = null;
       if (prompt === d8EmptyReview) {
@@ -3361,7 +3303,7 @@ SCREENS.M1 = {
   }
 };
 
-const phonePlayerSettings = { tab: 'script', speed: '1', ratings: new Map() };
+const phonePlayerSettings = { tab: 'script', speed: '1' };
 SCREENS.M2 = {
   render(ctx) {
     const episode = phoneEpisode(ctx.app.sub);
@@ -3407,8 +3349,6 @@ SCREENS.M2 = {
         })}</li>`;
       }).join('')}</ol>` : settings.tab === 'review' ? reviewSections[0][1]
         : `<p>Claude · 로컬 TTS</p><p>만든 시각 ${ago(episode.createdAt)}</p>`}
-      <div class="phone-controls" role="group" aria-label="평점">${[['like', '좋아요'], ['dislike', '아쉬워요']].map(([rating, label]) =>
-        button(`${icon(rating)} ${label}`, { attributes: `data-phone-rating="${rating}" aria-pressed="${settings.ratings.get(episode.id) === rating}"` })).join('')}</div>
     </article>`;
   },
   after(ctx) {
@@ -3436,16 +3376,12 @@ SCREENS.M2 = {
     panel.onclick = ({ target }) => {
       const pressed = target.closest('button');
       if (!pressed) return;
-      const { phoneSkip, phoneLine, phoneTab, phoneRating } = pressed.dataset;
+      const { phoneSkip, phoneLine, phoneTab } = pressed.dataset;
       if (phoneSkip) setPosition(Number(seek.value) + Number(phoneSkip));
       if (phoneLine) setPosition(phoneLine);
       if (phoneTab) {
         settings.tab = phoneTab;
         refreshPhone(`[data-phone-tab="${phoneTab}"]`);
-      }
-      if (phoneRating) {
-        settings.ratings.set(episode.id, settings.ratings.get(episode.id) === phoneRating ? '' : phoneRating);
-        refreshPhone(`[data-phone-rating="${phoneRating}"]`);
       }
       if (pressed.hasAttribute('data-phone-play')) {
         phonePlaying = phonePlaying === episode.id ? '' : episode.id;
@@ -3690,7 +3626,7 @@ const m7Sizes = [48, 552, 600, 52, 49, 43];
 const m7Removed = new Set();
 const m7Selected = new Set();
 const m7Transfers = new Map();
-const m7Settings = { wifi: true, cellular: false, limit: '5', cleanup: '끔', like: false };
+const m7Settings = { wifi: true, cellular: false, limit: '5', cleanup: '끔' };
 
 SCREENS.M7 = {
   render(ctx) {
@@ -4043,17 +3979,11 @@ viewport.addEventListener('input', ({ target }) => {
 });
 
 viewport.addEventListener('click', ({ target }) => {
-  const trigger = target.closest('[data-route], [data-shell-action], [data-seek], [data-rating]');
+  const trigger = target.closest('[data-route], [data-shell-action], [data-seek]');
   if (!trigger) return;
-  const { route, sub, shellAction, seek, rating } = trigger.dataset;
+  const { route, sub, shellAction, seek } = trigger.dataset;
   if (route) navigate(route, sub);
   if (seek) updatePosition(shellState.position + Number(seek));
-  if (rating) {
-    shellState.rating = shellState.rating === rating ? '' : rating;
-    viewport.querySelectorAll('[data-rating]').forEach(button => {
-      button.setAttribute('aria-pressed', String(button.dataset.rating === shellState.rating));
-    });
-  }
   if (!shellAction) return;
   if (shellAction === 'queue') {
     shellState.queueOpen = !shellState.queueOpen;

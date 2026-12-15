@@ -247,9 +247,17 @@ def _nonnegative_int(value: str) -> int:
     return number
 
 
-def _item_output(args: argparse.Namespace, root: Path, row: sqlite3.Row) -> int:
+def _item_output(
+    args: argparse.Namespace,
+    root: Path,
+    row: sqlite3.Row,
+    *,
+    summary: str | None = None,
+) -> int:
     item = queue.item_json(root, row)
-    return ok({"item": item}, json_output=args.json, summary=_item_summary(item))
+    return ok(
+        {"item": item}, json_output=args.json, summary=summary or _item_summary(item)
+    )
 
 
 def _item_summary(item: dict) -> str:
@@ -696,6 +704,7 @@ class Remake:
         parser.add_argument(
             "--from", dest="from_stage", required=True, choices=queue.STAGES[1:]
         )
+        parser.add_argument("--as-new", action="store_true")
         for stage in ("review", "script"):
             parser.add_argument(
                 f"--{stage}-engine", choices=("claude", "codex", "fake")
@@ -721,10 +730,16 @@ class Remake:
         root = paths.home(args.home)
         with closing(db.connect(paths.db_path(root))) as connection:
             try:
-                row = queue.remake(connection, args.id, args.from_stage, overrides)
+                if args.as_new:
+                    row = queue.remake_as_new(
+                        connection, root, args.id, args.from_stage, overrides
+                    )
+                else:
+                    row = queue.remake(connection, args.id, args.from_stage, overrides)
             except ValueError as error:
                 raise UsageError(str(error)) from error
-        return _item_output(args, root, row)
+        summary = f"Remade {args.id} as {row['id']}" if args.as_new else None
+        return _item_output(args, root, row, summary=summary)
 
 
 class Remove:

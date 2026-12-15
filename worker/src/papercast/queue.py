@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -716,6 +717,94 @@ def remake(
             (target, json.dumps(stages), _now(), item_id),
         )
         return get_row(connection, item_id)
+
+
+def remake_as_new(
+    connection: Connection,
+    root: Path,
+    item_id: str,
+    from_stage: str,
+    overrides: dict[str, dict[str, str | None]],
+) -> Row:
+    if from_stage not in ("review", "script"):
+        raise ValueError("Remake as new must start at review or script")
+    start = STAGES.index(from_stage)
+    directory = None
+    try:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = get_row(connection, item_id)
+            stages = _stages(row)
+            for name in STAGES[:start]:
+                if stages[name]["state"] != "done":
+                    raise ValueError(
+                        f"{name} must be done before remaking {from_stage}"
+                    )
+                stages[name].pop("override", None)
+                stages[name].pop("attempts", None)
+            for name in STAGES[start:]:
+                if stages[name].get("imported") is True:
+                    raise ValueError("imported stage cannot be remade")
+                stages[name] = {"state": "pending", "attempts": 0}
+                if name in overrides:
+                    stages[name]["override"] = overrides[name]
+
+            source = _writable_item_dir(root, item_id)
+            if not (source / "paper.txt").is_file():
+                raise ValueError("paper text missing")
+            filenames = ["paper.txt"]
+            if (source / "paper.pdf").exists() or (source / "paper.pdf").is_symlink():
+                filenames.append("paper.pdf")
+            if from_stage == "script":
+                if not (source / "review.md").is_file():
+                    raise ValueError("review missing")
+                filenames.append("review.md")
+
+            base_id = re.sub(r"-v[0-9]+$", "", item_id)
+            version = 2
+            while True:
+                new_id = f"{base_id}-v{version}"
+                candidate = paths.library_dir(root) / new_id
+                occupied = connection.execute(
+                    "SELECT 1 FROM items WHERE id = ?", (new_id,)
+                ).fetchone()
+                if (
+                    occupied is None
+                    and not candidate.exists()
+                    and not candidate.is_symlink()
+                ):
+                    candidate = _writable_item_dir(root, new_id)
+                    candidate.mkdir(parents=True)
+                    directory = candidate
+                    break
+                version += 1
+
+            target = STAGES[max(start, STAGES.index(row["target"]))]
+            now = _now()
+            connection.execute(
+                """
+                INSERT INTO items (
+                    id, title, authors, year, venue, source_kind, source_ref, note,
+                    tier, target, position, stages, created_at, updated_at
+                )
+                SELECT ?, title, authors, year, venue, source_kind, source_ref, note,
+                       tier, ?,
+                       (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE tier = original.tier),
+                       ?, ?, ?
+                FROM items AS original WHERE id = ?
+                """,
+                (new_id, target, json.dumps(stages), now, now, item_id),
+            )
+            with TemporaryDirectory(dir=directory) as temporary:
+                for name in filenames:
+                    temp_path = Path(temporary) / name
+                    shutil.copyfile(source / name, temp_path)
+                    temp_path.replace(directory / name)
+            return get_row(connection, new_id)
+    except BaseException:
+        if directory is not None:
+            shutil.rmtree(directory)
+        raise
 
 
 def remove(

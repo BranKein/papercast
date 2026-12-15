@@ -62,7 +62,7 @@
    └▶ 일꾼: claim → 이미 된 단계는 건너뛰고 fetch → review → script → audio(목표까지)
             단계마다 엔진 남은 사용량 확인(기준 아래면 폴백 또는 멈춤) → 서명 URL로 업로드 → 완료 보고
                                                                      │
-iPhone·데스크톱·RSS ◀── 서명 URL로 듣기, 진행·평점 저장 ◀────────────┘
+iPhone·데스크톱·RSS ◀── 서명 URL로 듣기, 진행 저장 ◀────────────┘
 ```
 - 목표 단계가 `review`인 논문은 리뷰에서 끝나요. 실행 시점과 상태 흐름은 [worker-pipeline](worker-pipeline.md) 3절, [scheduling](../ops/scheduling.md).
 - 엔진(Claude·Codex)과 모델은 단계마다 설정에서 골라요([engines](engines.md)).
