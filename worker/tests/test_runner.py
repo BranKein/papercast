@@ -717,7 +717,7 @@ def test_with_override_applies_model_to_all_script_parts(config, model):
     changed = runner.with_override(config, "script", {"engine": None, "model": model})
 
     assert changed.engines["review"] == config.engines["review"]
-    for part in ("script_writer", "script_expander", "script_editor"):
+    for part in ("script_writer", "script_editor"):
         assert changed.engines[part] == EngineConfig("fake", "fake", model)
         assert config.engines[part].model == "test"
 

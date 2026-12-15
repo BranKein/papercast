@@ -17,14 +17,12 @@ from papercast.engines.usage import Usage
 from papercast.stages import StageOutcome as ScriptOutcome
 from papercast.stages import run_engine_stage
 
-MAX_EXPANSIONS = 2
 FENCE = re.compile(r"```(?:json)?[^\S\n]*\n(.*?)\n```", re.DOTALL | re.IGNORECASE)
 LINE_NUMBER = re.compile(r"^line [0-9]+: ")
 # shortcut: Map checker messages to safe codes until the checker exposes structured issues.
 CHECK_CODES = {
     "total ": "too_short",
     "line over 180 chars": "line_too_long",
-    "A (릴리) has ": "speaker_balance",
     "critique lines ": "critique_coverage",
     "'사용자님' ": "listener_mentions",
     "last line ": "closing_question",
@@ -237,66 +235,23 @@ def run(
     if writer.state != "done":
         return finish(writer)
 
-    writer_guide = _render(
-        writer_template,
-        {"paper_text": "(아래 논문 본문 참고)", "review": "(아래 리뷰 참고)"},
-    )
-    expansions = 0
-    expander_blocked = False
-
     def pass_prompt(stage: str) -> str:
         return _render(
             prompts.load(stage, home),
             {
                 **sources,
-                "writer_guide": writer_guide,
                 "script_json": _json(draft),
                 "check_report": _report(draft),
             },
         )
 
-    def expand(text: str) -> str | None:
-        nonlocal draft
-        expanded, _ = _parse(text)
-        if expanded is not None and (
-            script_check.summarize(expanded)["tts_chars"]
-            >= script_check.summarize(draft)["tts_chars"]
-        ):
-            draft = expanded
-        return None
-
-    def fill() -> ScriptOutcome | None:
-        nonlocal expansions, expander_blocked
-        while (
-            not expander_blocked
-            and expansions < MAX_EXPANSIONS
-            and script_check.summarize(draft)["tts_chars"] < script_check.MIN_DEEP
-        ):
-            expansions += 1
-            outcome = call(
-                "script_expander",
-                lambda: pass_prompt("script_expander"),
-                expand,
-                attempts=1,
-            )
-            if outcome.state == "waiting_quota":
-                expander_blocked = True
-                warnings.append("expander_skipped")
-            elif outcome.state == "failed":
-                return outcome
-        return None
-
-    expansion_failure = None
     short = False
     last_check_error = None
 
     def edit(text: str) -> str | None:
-        nonlocal expansion_failure, short, last_check_error
+        nonlocal short, last_check_error
         if error := accept(text):
             return last_check_error or error
-        expansion_failure = fill()
-        if expansion_failure is not None:
-            return None
         codes = _codes(script_check.check(draft))
         short = codes == ("too_short",)
         last_check_error = (
@@ -305,15 +260,13 @@ def run(
         return last_check_error
 
     try:
-        if outcome := fill():
-            return finish(outcome)
         editor = call("script_editor", lambda: pass_prompt("script_editor"), edit)
     except prompts.PromptMissing:
         return finish(ScriptOutcome("failed", error="prompt_missing"))
     except (OSError, ValueError):
         return finish(ScriptOutcome("failed", error="prompt_error"))
 
-    outcome = expansion_failure or editor
+    outcome = editor
     if outcome.state == "done":
         if short:
             warnings.append("script_short")

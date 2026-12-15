@@ -10,9 +10,8 @@ from papercast.engines.usage import Usage, Window
 from papercast.stages import script
 
 WRITER = "script_writer"
-EXPANDER = "script_expander"
 EDITOR = "script_editor"
-STAGES = (WRITER, EXPANDER, EDITOR)
+STAGES = (WRITER, EDITOR)
 TITLES = ("오프닝", "설계", "실험", "결과", "큰 그림", "마무리")
 RESET = "2026-12-06T09:00:00Z"
 AVAILABLE = Usage((Window("5h", 90, None),), limit_reached=False)
@@ -124,72 +123,6 @@ def test_writes_checked_script_and_registers_json(home, paper):
     assert result["files"]["script"] == f"library/{item['id']}/script.json"
 
 
-def test_expansion_budget_spans_writer_and_editor(home, paper):
-    short = encode(draft(30))
-    long = encode(draft())
-    writer = FakeEngine({WRITER: short}, model_used="claude-opus-5-5")
-    fallback = FakeEngine({EXPANDER: long}, model_used="fake-expander")
-    codex = FakeEngine({EDITOR: short, EXPANDER: long}, model_used="gpt-6.2-sol")
-    codex_usage = iter([LOW, AVAILABLE, AVAILABLE])
-
-    outcome = run_script(
-        home,
-        paper,
-        {"claude": writer, "fake": fallback, "codex": codex},
-        configs={
-            EXPANDER: EngineConfig("codex", "fake", "expand", "fallback-expand"),
-            EDITOR: EngineConfig("codex", "", "edit"),
-        },
-        read_usage=lambda engine: next(codex_usage) if engine == "codex" else AVAILABLE,
-    )
-    assert (outcome.state, outcome.engine, outcome.model) == ("done", "claude", "opus")
-    with closing(db.connect(paths.db_path(home))) as connection:
-        script.apply(connection, paper[0]["id"], outcome)
-        recorded = queue.item_json(home, queue.get_row(connection, paper[0]["id"]))
-    stage = recorded["stages"]["script"]
-    assert stage["model_used"] == "claude-opus-5-5"
-    assert stage["fallback_used"] is True
-    assert stage["models"] == {
-        key: {
-            "engine": engine,
-            "model": requested,
-            "model_used": actual,
-            "fallback_used": key == EXPANDER,
-        }
-        for key, engine, requested, actual in (
-            (WRITER, "claude", "opus", "claude-opus-5-5"),
-            (EXPANDER, "codex", "expand", "gpt-6.2-sol"),
-            (EDITOR, "codex", "edit", "gpt-6.2-sol"),
-        )
-    }
-    assert stages(writer) == [WRITER]
-    assert stages(fallback) == [EXPANDER]
-    assert stages(codex) == [EDITOR, EXPANDER]
-    assert fallback.calls[0].model == "fallback-expand"
-    assert [call.model for call in codex.calls] == ["edit", "expand"]
-    assert "short)" in fallback.calls[0].prompt
-    assert "short)" in codex.calls[1].prompt
-    assert "설계 1876자" in codex.calls[0].prompt
-    assert "PASS" in codex.calls[0].prompt
-
-
-@pytest.mark.parametrize("bad_expansion", ["garbage", encode(draft(25))])
-def test_rejected_expansions_consume_budget_without_replacing_draft(
-    home, paper, bad_expansion
-):
-    short = encode(draft(30))
-    engine = FakeEngine({WRITER: short, EXPANDER: bad_expansion, EDITOR: short})
-    outcome = run_script(home, paper, {"claude": engine})
-    assert outcome.state == "done"
-    assert outcome.warnings == ("script_short",)
-    assert stages(engine) == [WRITER, EXPANDER, EXPANDER, EDITOR]
-    assert engine.calls[1].prompt == engine.calls[2].prompt
-    assert "설계 376자" in engine.calls[3].prompt
-    assert "short)" in engine.calls[3].prompt
-    saved = json.loads((paper[1] / "script.json").read_text(encoding="utf-8"))
-    assert saved["lines"] == draft(30)["lines"]
-
-
 @pytest.mark.parametrize(
     ("answer", "error"),
     [
@@ -266,9 +199,7 @@ def test_failed_final_check_saves_latest_draft_and_only_reports_codes(home, pape
     speech = "개인 문구"
     invalid = draft(50)
     invalid["lines"][2]["tts_text"] = speech + "가" * 185
-    primary = FakeEngine(
-        {WRITER: encode(draft(50)), EXPANDER: "bad", EDITOR: encode(invalid)}
-    )
+    primary = FakeEngine({WRITER: encode(draft(50)), EDITOR: encode(invalid)})
     fallback = FakeEngine({EDITOR: "malformed fallback"})
     outcome = run_script(
         home,
@@ -289,12 +220,6 @@ def test_failed_final_check_saves_latest_draft_and_only_reports_codes(home, pape
                 "model_used": None,
                 "fallback_used": False,
             },
-            EXPANDER: {
-                "engine": "claude",
-                "model": "opus",
-                "model_used": None,
-                "fallback_used": False,
-            },
             EDITOR: {
                 "engine": "codex",
                 "model": None,
@@ -303,7 +228,7 @@ def test_failed_final_check_saves_latest_draft_and_only_reports_codes(home, pape
             },
         },
     )
-    assert stages(primary) == [WRITER, EXPANDER, EXPANDER, EDITOR, EDITOR]
+    assert stages(primary) == [WRITER, EDITOR, EDITOR]
     assert stages(fallback) == [EDITOR]
     assert speech in fallback.calls[0].prompt
     assert speech not in outcome.error
@@ -336,24 +261,6 @@ def test_writer_retry_rechecks_quota_before_calling_same_engine(home, paper):
     assert outcome.state == "waiting_quota"
     assert outcome.resets_at == RESET
     assert stages(engine) == [WRITER]
-
-
-def test_blocked_expander_is_skipped_at_both_points(home, paper):
-    short = encode(draft(30))
-    primary = FakeEngine({WRITER: short, EDITOR: short})
-    expander = FakeEngine()
-    outcome = run_script(
-        home,
-        paper,
-        {"claude": primary, "codex": expander},
-        configs={EXPANDER: EngineConfig("codex", "")},
-        read_usage=lambda engine: LOW if engine == "codex" else AVAILABLE,
-    )
-    assert outcome.state == "done"
-    assert outcome.warnings == ("expander_skipped", "script_short")
-    assert stages(primary) == [WRITER, EDITOR]
-    assert expander.calls == []
-    assert set(outcome.models) == {WRITER, EDITOR}
 
 
 def test_blocked_editor_preserves_writer_metadata_and_draft(home, paper):
@@ -430,7 +337,6 @@ def test_default_prompt_renders_all_required_fields_and_chapter_instructions(
     values = {"paper_text": "논문 입력", "review": "리뷰 입력"}
     if stage != WRITER:
         values.update(
-            writer_guide="작가 지침 입력",
             script_json="현재 대본 입력",
             check_report="검사 입력",
         )

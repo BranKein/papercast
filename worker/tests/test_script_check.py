@@ -44,7 +44,6 @@ def test_accepts_minimum_deep_script_without_printing(capsys):
         "minutes": 10200 / 420,
         "longest": 146,
         "over120": 70,
-        "a_share": 0.5,
         "chapters": [c["title"] for c in script["chapters"]],
         "critique_lines": 6,
         "critique_chapters": 3,
@@ -62,15 +61,6 @@ def test_rejects_long_line():
     script["lines"][1]["tts_text"] += "가" * 61
     (error,) = check(script)
     assert error.startswith("line over 180 chars:")
-
-
-@pytest.mark.parametrize(("speaker", "share"), [("A", "39%"), ("B", "61%")])
-def test_rejects_unbalanced_speaker_share(speaker, share):
-    script = make_script(12600)
-    for line in script["lines"]:
-        if line["speaker"] == speaker:
-            line["tts_text"] = line["tts_text"][:112] + line["tts_text"][-1]
-    assert check(script) == [f"A (릴리) has {share} of chars"]
 
 
 @pytest.mark.parametrize(
@@ -183,21 +173,11 @@ def test_legacy_length_bounds(total):
         assert error.startswith(f"total {total} chars, want 5000-7700")
 
 
-def test_legacy_requires_critique_chapter_and_allows_lower_a_share():
+def test_legacy_requires_critique_chapter():
     script = make_script(7700)
-    for line in script["lines"][::2]:
-        line["tts_text"] = line["tts_text"][:60]
     assert check(script, deep=False) == ["missing chapter '비판과 토론'"]
     script["chapters"][1]["title"] = "비판과 토론"
     assert check(script, deep=False) == []
-
-
-def test_legacy_rejects_a_share_under_thirty_percent():
-    script = make_script(7700)
-    script["chapters"][1]["title"] = "비판과 토론"
-    for line in script["lines"][::2]:
-        line["tts_text"] = line["tts_text"][:45]
-    assert check(script, deep=False) == ["A (릴리) has 29% of chars"]
 
 
 @pytest.mark.parametrize(
