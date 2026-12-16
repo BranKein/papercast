@@ -20,7 +20,7 @@ use crate::{
         Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, R_MD, SP_1, SP_2, SP_3, SP_4, SP_5, Theme,
     },
     widgets::{
-        ButtonKind, StageStatus, audio_progress_text, button, stage_dot, status_chip, step_dots,
+        ButtonKind, StageStatus, audio_progress_text, button, stage_dot, stage_flow, status_chip,
     },
 };
 
@@ -217,7 +217,7 @@ impl Library {
                             .gap(SP_3)
                             .text_color(c.text_2)
                             .text_size(FS_SM)
-                            .child(step_dots(&stage_dots(item), c))
+                            .children(stage_flow(&item_stages(item), c))
                             .child(target_label(item.target))
                             .child(date)
                             .child(status_chip(status.label(), status, c)),
@@ -1172,7 +1172,7 @@ fn item_stage_status(key: &str, stage: Option<&Stage>, target: Target) -> StageS
     }
 }
 
-fn stage_dots(item: &Item) -> [(&'static str, StageStatus); 4] {
+fn item_stages(item: &Item) -> [(&'static str, StageStatus); 4] {
     STAGES.map(|(key, label)| {
         (
             label,
@@ -1375,7 +1375,7 @@ mod tests {
         assert!(short_meta(&item).contains("가져옴"));
         assert_eq!(source_text(&item), "출처 · 가져옴 (리뷰, PDF)");
         assert!(can_continue_import(&item));
-        assert_eq!(stage_dots(&item)[1].1, StageStatus::Imported);
+        assert_eq!(item_stages(&item)[1].1, StageStatus::Imported);
 
         item = cli.set_target(&item.id, Target::Audio).unwrap();
         item.files
@@ -1392,7 +1392,7 @@ mod tests {
             .unwrap()
             .item;
         assert_eq!(source_text(&item), "출처 · 가져옴 (오디오)");
-        assert_eq!(stage_dots(&item)[2].1, StageStatus::ImportedSkipped);
+        assert_eq!(item_stages(&item)[2].1, StageStatus::ImportedSkipped);
         assert!(!can_continue_import(&item));
     }
 
