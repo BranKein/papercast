@@ -222,11 +222,15 @@ def run(
                 _write_draft(directory, draft)
             except (OSError, UnicodeError):
                 warnings.append("script_draft_write_error")
+        if outcome.state != "pending":
+            outcome = replace(
+                outcome,
+                engine=writer.engine,
+                model=writer.model,
+                model_used=writer.model_used,
+            )
         return replace(
             outcome,
-            engine=writer.engine,
-            model=writer.model,
-            model_used=writer.model_used,
             models=parts,
             fallback_used=fallback_used,
             warnings=tuple(dict.fromkeys(warnings)),
@@ -283,6 +287,7 @@ def apply(connection: Connection, item_id: str, outcome: ScriptOutcome) -> None:
         item_id,
         "script",
         state=outcome.state,
+        move_to_top=outcome.state == "pending",
         error=outcome.error,
         resets_at=outcome.resets_at,
         engine=outcome.engine,

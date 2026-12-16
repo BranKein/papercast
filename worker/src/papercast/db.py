@@ -1,10 +1,11 @@
+import json
 import sqlite3
 import time
 from contextlib import closing, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _LISTENING_SCHEMA = """
 CREATE TABLE IF NOT EXISTS listening (
@@ -87,6 +88,25 @@ def _backup_before_migration(path: Path, version: int) -> None:
             snapshot.replace(backup)
 
 
+def _migrate_stage_states(connection: sqlite3.Connection) -> None:
+    for row in connection.execute("SELECT id, stages FROM items").fetchall():
+        stages = json.loads(row["stages"])
+        changed = False
+        for stage in stages.values():
+            if stage["state"] == "waiting_quota":
+                stage["state"] = "pending"
+            elif stage["state"] == "needs_pdf":
+                stage.update(state="failed", error="pdf_required")
+            else:
+                continue
+            changed = True
+        if changed:
+            connection.execute(
+                "UPDATE items SET stages = ? WHERE id = ?",
+                (json.dumps(stages), row["id"]),
+            )
+
+
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
@@ -97,18 +117,20 @@ def connect(path: Path) -> sqlite3.Connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == 0:
             connection.executescript(_SCHEMA)
-        elif version in (1, 2):
+        elif version in (1, 2, 3):
             with connection:
                 connection.execute("BEGIN IMMEDIATE")
                 # Another connection may have migrated while we waited for the lock.
                 version = connection.execute("PRAGMA user_version").fetchone()[0]
-                if version in (1, 2):
+                if version in (1, 2, 3):
                     _backup_before_migration(path, version)
                     if version == 1:
                         connection.execute("ALTER TABLE items ADD COLUMN authors TEXT")
                         connection.execute("ALTER TABLE items ADD COLUMN year INTEGER")
                         connection.execute("ALTER TABLE items ADD COLUMN venue TEXT")
-                    connection.execute(_LISTENING_SCHEMA)
+                    if version < 3:
+                        connection.execute(_LISTENING_SCHEMA)
+                    _migrate_stage_states(connection)
                     connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                 elif version != SCHEMA_VERSION:
                     raise ValueError(f"Unsupported database schema version: {version}")

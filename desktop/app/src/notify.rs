@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use papercast_service::cli::{EngineStatus, Item, Target};
+use papercast_service::cli::{EngineStatus, Item, Stage, Target};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
@@ -31,9 +31,9 @@ pub fn notices(old: &[Item], new: &[Item]) -> Vec<Notice> {
                 title: "논문 실패".into(),
                 body: format!("{title} 만들다 실패했어요"),
             });
-        } else if waiting_quota(item) && !waiting_quota(before) && !quota_notified {
+        } else if paused_for_quota(item) && !paused_for_quota(before) && !quota_notified {
             notices.push(Notice {
-                title: "한도 기다림".into(),
+                title: "사용량 한도".into(),
                 body: "사용량 한도 때문에 잠시 멈췄어요".into(),
             });
             quota_notified = true;
@@ -105,18 +105,13 @@ fn script(notice: &Notice) -> String {
     )
 }
 
-fn waiting_quota(item: &Item) -> bool {
-    item.status == "blocked"
-        && item
-            .stages
-            .values()
-            .any(|stage| stage.state == "waiting_quota")
+fn paused_for_quota(item: &Item) -> bool {
+    item.stages.values().any(Stage::paused_for_quota)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use papercast_service::cli::Stage;
 
     #[test]
     fn applescript_strings_escape_quotes_backslashes_and_line_breaks() {
@@ -147,12 +142,13 @@ mod tests {
         item
     }
 
-    fn blocked(id: &str, state: &str) -> Item {
-        let mut item = item(id, "blocked");
+    fn deferred(id: &str) -> Item {
+        let mut item = item(id, "in_progress");
         item.stages.insert(
             "review".into(),
             Stage {
-                state: state.into(),
+                state: "pending".into(),
+                error: Some("usage_low".into()),
                 ..Stage::default()
             },
         );
@@ -191,13 +187,13 @@ mod tests {
     }
 
     #[test]
-    fn quota_transitions_are_combined_even_when_status_stays_blocked() {
-        let old = [item("a", "in_progress"), blocked("b", "needs_pdf")];
-        let new = [blocked("a", "waiting_quota"), blocked("b", "waiting_quota")];
+    fn quota_transitions_are_combined_even_when_item_status_is_unchanged() {
+        let old = [item("a", "in_progress"), item("b", "in_progress")];
+        let new = [deferred("a"), deferred("b")];
         assert_eq!(
             notices(&old, &new),
             vec![Notice {
-                title: "한도 기다림".into(),
+                title: "사용량 한도".into(),
                 body: "사용량 한도 때문에 잠시 멈췄어요".into(),
             }]
         );
@@ -264,39 +260,27 @@ mod tests {
 
     #[test]
     fn new_items_are_ignored() {
-        let new = [
-            item("b", "ready"),
-            item("c", "failed"),
-            blocked("d", "waiting_quota"),
-        ];
+        let new = [item("b", "ready"), item("c", "failed"), deferred("d")];
         assert!(notices(&[item("a", "queued")], &new).is_empty());
     }
 
     #[test]
     fn first_snapshot_is_silent() {
-        let new = [
-            item("a", "ready"),
-            item("b", "failed"),
-            blocked("c", "waiting_quota"),
-        ];
+        let new = [item("a", "ready"), item("b", "failed"), deferred("c")];
         assert!(notices(&[], &new).is_empty());
     }
 
     #[test]
     fn unchanged_states_are_silent() {
-        let items = [
-            item("a", "ready"),
-            item("b", "failed"),
-            blocked("c", "waiting_quota"),
-        ];
+        let items = [item("a", "ready"), item("b", "failed"), deferred("c")];
         assert!(notices(&items, &items).is_empty());
     }
 
     #[test]
-    fn other_blocked_states_and_unblocked_quota_stages_are_silent() {
-        let old = [item("a", "queued"), item("b", "queued")];
-        let mut unblocked = blocked("b", "waiting_quota");
-        unblocked.status = "in_progress".into();
-        assert!(notices(&old, &[blocked("a", "needs_pdf"), unblocked]).is_empty());
+    fn ordinary_pending_stage_is_silent() {
+        let old = [deferred("a")];
+        let mut new = deferred("a");
+        new.stages.get_mut("review").unwrap().error = None;
+        assert!(notices(&old, &[new]).is_empty());
     }
 }

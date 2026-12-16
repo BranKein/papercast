@@ -1,7 +1,7 @@
 //! A: logo, search (⌘K), status chip, engine usage, "+ 논문 넣기" (⌘N).
 use gpui::{
-    Context, Div, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Role,
-    StatefulInteractiveElement, Styled, Window, deferred, div, prelude::*, px, relative,
+    Context, Div, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, Rgba,
+    Role, StatefulInteractiveElement, Styled, Window, deferred, div, prelude::*, px, relative,
 };
 
 use papercast_service::{
@@ -142,7 +142,7 @@ impl TopBar {
                     Some(reset) => format!("{text} — {} 이후 다시", local_label(reset)),
                     None => text,
                 };
-                controls.child(div().text_color(StageStatus::Blocked.color(c)).child(text))
+                controls.child(div().text_color(c.text_2).child(text))
             }
             RunState::Finished => {
                 controls.child(div().text_color(c.text_2).child("실행이 끝났어요"))
@@ -174,7 +174,7 @@ impl Render for TopBar {
                 RunState::Failed { .. } => ("실행 실패".into(), StageStatus::Failed),
                 RunState::Stopped {
                     engine: Some(_), ..
-                } => ("실행 대기".into(), StageStatus::Blocked),
+                } => ("실행 대기".into(), StageStatus::Todo),
                 RunState::Stopped { .. } => ("실행 중지".into(), StageStatus::Todo),
                 _ => chip_state(
                     state.status.as_ref(),
@@ -354,7 +354,7 @@ fn chip_state(
         return (format!("경고 {warnings}"), StageStatus::Failed);
     }
     if status.engines.values().any(|engine| !engine.available) {
-        return ("한도 대기".into(), StageStatus::Blocked);
+        return ("한도 대기".into(), StageStatus::Todo);
     }
     let next = status
         .next_run_due_at
@@ -364,12 +364,12 @@ fn chip_state(
     (format!("쉬는 중{next}"), StageStatus::Todo)
 }
 
-fn usage_state(remaining: Option<f64>, minimum: f64) -> StageStatus {
+fn usage_color(remaining: Option<f64>, minimum: f64, c: &Colors) -> Rgba {
     match remaining {
-        Some(value) if value < minimum => StageStatus::Failed,
-        Some(value) if value <= minimum + 10.0 => StageStatus::Blocked,
-        Some(_) => StageStatus::Done,
-        None => StageStatus::Todo,
+        Some(value) if value < minimum => c.fail,
+        Some(value) if value <= minimum + 10.0 => c.wait,
+        Some(_) => c.done,
+        None => c.off,
     }
 }
 
@@ -400,7 +400,7 @@ fn usage_meter(label: &str, value: Option<f64>, minimum: f64, c: &Colors) -> Div
                     .w(relative(
                         (value.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0) as f32,
                     ))
-                    .bg(usage_state(value, minimum).color(c))
+                    .bg(usage_color(value, minimum, c))
                     .rounded(R_MD),
             ),
         )
@@ -624,7 +624,7 @@ mod tests {
         status.engines.get_mut("codex").unwrap().available = false;
         assert_eq!(
             chip_state(Some(&status), None, false),
-            ("한도 대기".into(), StageStatus::Blocked)
+            ("한도 대기".into(), StageStatus::Todo)
         );
         status.engines.clear();
         assert_eq!(
@@ -643,14 +643,15 @@ mod tests {
 
     #[test]
     fn usage_colors_follow_threshold_boundaries() {
+        let c = Colors::of(crate::theme::Palette::Ink, crate::theme::Scheme::Light);
         for (value, expected) in [
-            (None, StageStatus::Todo),
-            (Some(14.9), StageStatus::Failed),
-            (Some(15.0), StageStatus::Blocked),
-            (Some(25.0), StageStatus::Blocked),
-            (Some(25.1), StageStatus::Done),
+            (None, c.off),
+            (Some(14.9), c.fail),
+            (Some(15.0), c.wait),
+            (Some(25.0), c.wait),
+            (Some(25.1), c.done),
         ] {
-            assert_eq!(usage_state(value, 15.0), expected);
+            assert_eq!(usage_color(value, 15.0, &c), expected);
         }
     }
 }

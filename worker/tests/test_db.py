@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -5,7 +6,7 @@ from threading import Barrier
 
 import pytest
 
-from papercast import db
+from papercast import db, queue
 from papercast.db import SCHEMA_VERSION, connect
 from papercast.paths import db_path
 
@@ -15,7 +16,7 @@ def test_initialize_and_reopen_database(home):
     with closing(connect(path)) as connection:
         assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         assert connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         tables = connection.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
         )
@@ -97,7 +98,10 @@ def test_migrate_legacy_database(home, version, workers):
     def migrate():
         barrier.wait(timeout=5)
         with closing(connect(path)) as connection:
-            assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+            assert (
+                connection.execute("PRAGMA user_version").fetchone()[0]
+                == SCHEMA_VERSION
+            )
             row = connection.execute(
                 "SELECT title, authors, year, venue, updated_at FROM items"
             ).fetchone()
@@ -166,7 +170,7 @@ def test_backup_failure_does_not_prevent_migration(home, monkeypatch):
 
     monkeypatch.setattr(db, "TemporaryDirectory", fail_backup)
     with closing(connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert (
             connection.execute("SELECT title FROM items").fetchone()[0]
             == "Existing title"
@@ -186,3 +190,44 @@ def test_concurrent_first_connections(home):
     with ThreadPoolExecutor(max_workers=8) as pool:
         connections = [pool.submit(initialize) for _ in range(8)]
         assert [result.result() for result in connections] == [SCHEMA_VERSION] * 8
+
+
+def test_migrate_stage_states_from_version_three(home):
+    path = db_path(home)
+    with closing(connect(path)) as connection:
+        deferred, _ = queue.add(
+            connection, home, "2611.00001", target="review", tier=1, note=None
+        )
+        missing, _ = queue.add(
+            connection, home, "2611.00002", target="review", tier=1, note=None
+        )
+        review = {
+            "state": "waiting_quota",
+            "attempts": 2,
+            "error": "usage_low",
+            "engine": "claude",
+            "resets_at": "2026-12-17T12:00:00Z",
+            "override": {"model": "custom"},
+        }
+        with connection:
+            connection.execute("PRAGMA user_version = 3")
+            connection.executemany(
+                "UPDATE items SET stages = ? WHERE id = ?",
+                [
+                    (
+                        json.dumps({"fetch": {"state": "done"}, "review": review}),
+                        deferred["id"],
+                    ),
+                    (json.dumps({"fetch": {"state": "needs_pdf"}}), missing["id"]),
+                ],
+            )
+
+    with closing(connect(path)) as connection:
+        items, _ = queue.list_items(connection, home)
+        assert items[0]["status"] == "in_progress"
+        assert items[0]["stages"]["review"] == {**review, "state": "pending"}
+        assert items[1]["status"] == "failed"
+        assert items[1]["stages"]["fetch"] == {
+            "state": "failed",
+            "error": "pdf_required",
+        }

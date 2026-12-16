@@ -15,7 +15,7 @@ from papercast.engines.usage import Usage
 
 @dataclass(frozen=True)
 class StageOutcome:
-    state: Literal["done", "failed", "waiting_quota"]
+    state: Literal["done", "failed", "pending"]
     error: str | None = None
     resets_at: str | None = None
     engine: str | None = None
@@ -91,15 +91,15 @@ def run_engine_stage(
                 read_usage=read_usage,
                 fallback_models={settings.fallback: settings.fallback_model},
             )
-            if isinstance(choice, select.Blocked):
+            if isinstance(choice, select.Unavailable):
                 if attempt and not recheck_quota:
                     break
                 return replace(
                     outcome,
-                    state="waiting_quota",
+                    state="pending",
                     error=choice.reason,
                     resets_at=choice.resets_at,
-                    engine=outcome.engine or choice.engine,
+                    engine=choice.engine,
                 ), None
             outcome = replace(
                 outcome,
@@ -157,7 +157,7 @@ def run_engine_stage(
         if record_call is not None:
             record_call(outcome)
         if not result.ok:
-            state = "waiting_quota" if result.kind == "limit_reached" else "failed"
+            state = "pending" if result.kind == "limit_reached" else "failed"
             return replace(outcome, state=state, error=result.kind), None
         if not outcome.model and result.model_used and result.engine != "fake":
             observed.record(home, result.engine, result.model_used)

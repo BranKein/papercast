@@ -14,9 +14,7 @@ from papercast.stages import audio
 
 STAGES = ("fetch", "review", "script", "audio")
 TARGETS = STAGES[1:]
-STATUSES = ("queued", "in_progress", "ready", "blocked", "failed")
-BLOCKED_STATES = ("waiting_quota", "needs_pdf")
-RETRY_STATES = ("failed", *BLOCKED_STATES)
+STATUSES = ("queued", "in_progress", "ready", "failed")
 LISTENING_STATES = ("in_progress", "finished")
 _ITEM_SELECT = """
 SELECT items.*, listening.state AS listening_state, listening.position_s,
@@ -55,8 +53,6 @@ def item_status(target: str, stages: dict) -> str:
         return "in_progress"
     if "failed" in states:
         return "failed"
-    if any(state in BLOCKED_STATES for state in states):
-        return "blocked"
     if all(state == "done" for state in states):
         return "ready"
     return "queued" if all(state == "pending" for state in states) else "in_progress"
@@ -355,48 +351,59 @@ def move(
 ) -> Row:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
-        row = get_row(connection, item_id)
-        if after == item_id:
-            return row
-        if after is not None:
-            tier = get_row(connection, after)["tier"]
-        elif top:
-            tier = connection.execute("SELECT MIN(tier) FROM items").fetchone()[0]
-
-        peers = connection.execute(
-            "SELECT id, position FROM items WHERE tier = ? AND id != ? ORDER BY position, id",
-            (tier, item_id),
-        ).fetchall()
-        index = len(peers)
-        if top:
-            index = 0
-        elif after is not None:
-            index = next(i + 1 for i, peer in enumerate(peers) if peer["id"] == after)
-
-        before = peers[index - 1]["position"] if index else None
-        following = peers[index]["position"] if index < len(peers) else None
-        if before is None:
-            position = following - 1 if following is not None else 1.0
-        elif following is None:
-            position = before + 1
-        else:
-            position = before / 2 + following / 2
-
-        if (before is not None and position <= before) or (
-            following is not None and position >= following
-        ):
-            # Re-space the tier when repeated moves exhaust the float gap.
-            connection.executemany(
-                "UPDATE items SET position = ? WHERE id = ?",
-                ((2 * i, peer["id"]) for i, peer in enumerate(peers, start=1)),
-            )
-            position = 2 * index + 1
-
-        connection.execute(
-            "UPDATE items SET tier = ?, position = ?, updated_at = ? WHERE id = ?",
-            (tier, position, _now(), item_id),
-        )
+        get_row(connection, item_id)
+        _move(connection, item_id, top=top, after=after, tier=tier)
         return get_row(connection, item_id)
+
+
+def _move(
+    connection: Connection,
+    item_id: str,
+    *,
+    top: bool = False,
+    after: str | None = None,
+    tier: int | None = None,
+) -> None:
+    if after == item_id:
+        return
+    if after is not None:
+        tier = get_row(connection, after)["tier"]
+    elif top:
+        tier = connection.execute("SELECT MIN(tier) FROM items").fetchone()[0]
+
+    peers = connection.execute(
+        "SELECT id, position FROM items WHERE tier = ? AND id != ? ORDER BY position, id",
+        (tier, item_id),
+    ).fetchall()
+    index = len(peers)
+    if top:
+        index = 0
+    elif after is not None:
+        index = next(i + 1 for i, peer in enumerate(peers) if peer["id"] == after)
+
+    before = peers[index - 1]["position"] if index else None
+    following = peers[index]["position"] if index < len(peers) else None
+    if before is None:
+        position = following - 1 if following is not None else 1.0
+    elif following is None:
+        position = before + 1
+    else:
+        position = before / 2 + following / 2
+
+    if (before is not None and position <= before) or (
+        following is not None and position >= following
+    ):
+        # Re-space the tier when repeated moves exhaust the float gap.
+        connection.executemany(
+            "UPDATE items SET position = ? WHERE id = ?",
+            ((2 * i, peer["id"]) for i, peer in enumerate(peers, start=1)),
+        )
+        position = 2 * index + 1
+
+    connection.execute(
+        "UPDATE items SET tier = ?, position = ?, updated_at = ? WHERE id = ?",
+        (tier, position, _now(), item_id),
+    )
 
 
 def _set_target(connection: Connection, row: Row, target: str) -> Row:
@@ -404,7 +411,7 @@ def _set_target(connection: Connection, row: Row, target: str) -> Row:
         return row
     stages = _stages(row)
     for stage in STAGES[STAGES.index(row["target"]) + 1 : STAGES.index(target) + 1]:
-        if stages[stage]["state"] in RETRY_STATES:
+        if stages[stage]["state"] == "failed":
             stages[stage] = _retry_record(stages[stage])
     connection.execute(
         "UPDATE items SET target = ?, stages = ?, updated_at = ? WHERE id = ?",
@@ -607,6 +614,7 @@ def set_stage_result(
     fallback_used: bool | None = None,
     models: dict | None = None,
     require_prerequisites: bool = False,
+    move_to_top: bool = False,
 ) -> bool:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -638,6 +646,8 @@ def set_stage_result(
             "UPDATE items SET stages = ?, updated_at = ? WHERE id = ?",
             (json.dumps(stages), _now(), item_id),
         )
+        if move_to_top:
+            _move(connection, item_id, top=True)
 
     return True
 
@@ -679,7 +689,7 @@ def retry(connection: Connection, item_id: str, stage: str | None) -> Row:
         stages = _stages(row)
         for name in (stage,) if stage is not None else STAGES:
             previous = stages[name]
-            if previous["state"] in RETRY_STATES:
+            if previous["state"] == "failed":
                 stages[name] = _retry_record(previous)
                 connection.execute(
                     "UPDATE items SET stages = ?, updated_at = ? WHERE id = ?",

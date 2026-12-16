@@ -96,6 +96,14 @@ pub struct Stage {
     pub resets_at: Option<String>,
 }
 
+impl Stage {
+    /// Whether the pending stage last stopped because of its engine's usage limit.
+    pub fn paused_for_quota(&self) -> bool {
+        self.state == "pending"
+            && matches!(self.error.as_deref(), Some("usage_low" | "limit_reached"))
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 pub struct StageModel {
     pub engine: Option<String>,
@@ -840,15 +848,12 @@ impl FakeCli {
             .filter_map(|name| item.stages.get(*name))
             .map(|stage| stage.state.as_str())
             .collect();
-        item.status = if states.iter().all(|state| *state == "done") {
+        item.status = if states.contains(&"running") {
+            "in_progress"
+        } else if states.iter().all(|state| *state == "done") {
             "ready"
         } else if states.contains(&"failed") {
             "failed"
-        } else if states
-            .iter()
-            .any(|state| matches!(*state, "waiting_quota" | "needs_pdf"))
-        {
-            "blocked"
         } else if states.iter().all(|state| *state == "pending") {
             "queued"
         } else {
@@ -932,7 +937,7 @@ impl Cli for FakeCli {
     fn status(&mut self) -> Result<Status> {
         self.calls.push(Call::Status);
         let mut status = self.status.clone();
-        status.queue = ["queued", "in_progress", "ready", "blocked", "failed"]
+        status.queue = ["queued", "in_progress", "ready", "failed"]
             .map(|state| {
                 (
                     state.into(),
@@ -1204,12 +1209,9 @@ impl Cli for FakeCli {
         let item = &mut self.items[index];
         let stage = stage.or_else(|| {
             STAGES.into_iter().find(|name| {
-                item.stages.get(*name).is_some_and(|stage| {
-                    matches!(
-                        stage.state.as_str(),
-                        "failed" | "waiting_quota" | "needs_pdf"
-                    )
-                })
+                item.stages
+                    .get(*name)
+                    .is_some_and(|stage| stage.state == "failed")
             })
         });
         if let Some(name) = stage {
@@ -1217,10 +1219,7 @@ impl Cli for FakeCli {
                 .stages
                 .get_mut(name)
                 .ok_or_else(|| fake_error(3, "not_found", "Stage does not exist"))?;
-            if matches!(
-                stage.state.as_str(),
-                "failed" | "waiting_quota" | "needs_pdf"
-            ) {
+            if stage.state == "failed" {
                 *stage = Stage {
                     state: "pending".into(),
                     ..Stage::default()

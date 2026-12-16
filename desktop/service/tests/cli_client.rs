@@ -78,15 +78,7 @@ fn item_and_show_parse_contract_and_ignore_added_fields() {
     assert_eq!(parsed.stages["fetch"].attempts, 0);
     assert_eq!(parsed.stages["review"].engine.as_deref(), Some("claude"));
     assert_eq!(parsed.files["review"], None);
-    for state in [
-        "pending",
-        "running",
-        "done",
-        "waiting_quota",
-        "needs_pdf",
-        "failed",
-        "skipped",
-    ] {
+    for state in ["pending", "running", "done", "failed", "skipped"] {
         let stage: Stage = serde_json::from_value(json!({"state": state, "future": 1})).unwrap();
         assert_eq!(stage.state, state);
     }

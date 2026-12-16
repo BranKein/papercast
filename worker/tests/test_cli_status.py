@@ -42,7 +42,6 @@ def test_status_on_fresh_home(home, tmp_path, monkeypatch, capsys):
                 "queued": 0,
                 "in_progress": 0,
                 "ready": 0,
-                "blocked": 0,
                 "failed": 0,
             },
             "last_run": None,

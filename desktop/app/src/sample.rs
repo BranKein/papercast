@@ -10,7 +10,7 @@ use papercast_service::cli::{
 
 const NAMES: [&str; 4] = ["fetch", "review", "script", "audio"];
 
-/// `states` follows fetch, review, script, audio; `stage_error` goes on the first failed/blocked one.
+/// `states` follows fetch, review, script, audio; `stage_error` goes on failed stages.
 fn item(
     reference: (&str, &str),
     title: Option<&str>,
@@ -34,9 +34,8 @@ fn item(
                 stage.engine = Some("claude".into());
                 stage.model = Some("claude-opus-5-5".into());
             }
-            if matches!(state, "failed" | "waiting_quota" | "needs_pdf") {
+            if state == "failed" {
                 stage.error = stage_error.map(str::to_owned);
-                stage.resets_at = (state == "waiting_quota").then(|| "2026-12-06T23:00:00Z".into());
             }
             ((*name).to_owned(), stage)
         })
@@ -107,10 +106,10 @@ pub fn sample_cli() -> FakeCli {
             ("doi", "10.1000/korean-podcast"),
             Some("한국어 팟캐스트 대본 생성을 위한 지시 튜닝"),
             Target::Review,
-            1,
-            "blocked",
-            ["done", "waiting_quota", "pending", "pending"],
-            Some("Claude weekly limit reached"),
+            0,
+            "in_progress",
+            ["done", "pending", "pending", "pending"],
+            None,
         ),
         item(
             ("url", "https://example.org/rag-scaling.pdf"),
@@ -118,8 +117,8 @@ pub fn sample_cli() -> FakeCli {
             Target::Review,
             2,
             "failed",
-            ["done", "failed", "pending", "pending"],
-            Some("engine exited with code 1"),
+            ["failed", "pending", "pending", "pending"],
+            Some("pdf_required"),
         ),
         item(
             ("arxiv", "2611.03345"),
@@ -131,6 +130,10 @@ pub fn sample_cli() -> FakeCli {
             None,
         ),
     ];
+    let deferred = items[3].stages.get_mut("review").unwrap();
+    deferred.error = Some("usage_low".into());
+    deferred.engine = Some("claude".into());
+    deferred.resets_at = Some("2026-12-06T23:00:00Z".into());
     for (n, item) in items.iter_mut().enumerate() {
         item.position = n as f64 + 1.0;
     }
@@ -181,7 +184,7 @@ mod tests {
     fn covers_every_status_and_is_listed_in_queue_order() {
         let mut cli = sample_cli();
         let items = cli.list(&ListOptions::default()).unwrap();
-        for status in ["queued", "in_progress", "ready", "blocked", "failed"] {
+        for status in ["queued", "in_progress", "ready", "failed"] {
             assert!(items.iter().any(|i| i.status == status), "{status}");
         }
         assert_eq!(cli.status().unwrap().queue["queued"], 2);

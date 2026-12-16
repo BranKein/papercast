@@ -419,10 +419,7 @@ impl Library {
                     .flex_wrap()
                     .gap(SP_2)
                     .when(
-                        matches!(
-                            state.item_display(item),
-                            ItemDisplay::Failed | ItemDisplay::Blocked
-                        ),
+                        matches!(state.item_display(item), ItemDisplay::Failed),
                         |actions| {
                             actions.child(
                                 button(
@@ -492,7 +489,6 @@ impl Library {
                     let status = match state.item_display(episode) {
                         ItemDisplay::Running { .. } => StageStatus::Running,
                         ItemDisplay::Queued => StageStatus::Todo,
-                        ItemDisplay::Blocked => StageStatus::Blocked,
                         ItemDisplay::Failed => StageStatus::Failed,
                         ItemDisplay::Finished => StageStatus::Done,
                     };
@@ -904,13 +900,19 @@ fn timeline_step(
                 .text_color(c.text_2)
                 .child(line)
         }))
-        .children(stage.and_then(|stage| stage.error.as_deref()).map(|error| {
-            div()
-                .min_w_0()
-                .text_size(FS_SM)
-                .text_color(c.fail_text)
-                .whitespace_normal()
-                .child(stage_error_text(error))
+        .children(stage.and_then(|stage| {
+            stage.error.as_deref().map(|error| {
+                div()
+                    .min_w_0()
+                    .text_size(FS_SM)
+                    .text_color(if stage.state == "failed" {
+                        c.fail_text
+                    } else {
+                        c.text_2
+                    })
+                    .whitespace_normal()
+                    .child(stage_error_text(error))
+            })
         }))
 }
 
@@ -929,6 +931,8 @@ fn stage_error_text(code: &str) -> String {
     match code {
         "tts_not_installed" => "음성 만들기 도구(TTS)가 설치되지 않았어요. docs/ops/deploy.md의 'TTS 설치'대로 설치한 뒤 다시 실행해 주세요.",
         "audio_error" => "오디오를 만들다 실패했어요. 다시 실행해 보고, 계속되면 실행 기록을 확인해 주세요.",
+        "pdf_required" => "논문 PDF를 구하지 못했어요.",
+        "usage_low" | "limit_reached" => "사용량 한도로 대기 중이에요.",
         "script_missing" => "대본 파일이 없어요. 대본 단계부터 다시 실행해 주세요.",
         _ => code,
     }
@@ -1150,7 +1154,6 @@ fn stage_status(state: &str) -> StageStatus {
     match state {
         "running" | "in_progress" => StageStatus::Running,
         "done" | "ready" => StageStatus::Done,
-        "blocked" | "waiting_quota" | "needs_pdf" => StageStatus::Blocked,
         "failed" => StageStatus::Failed,
         "skip" | "skipped" => StageStatus::Skip,
         _ => StageStatus::Todo,
@@ -1254,6 +1257,9 @@ mod tests {
                 "script_missing",
                 "대본 파일이 없어요. 대본 단계부터 다시 실행해 주세요.",
             ),
+            ("pdf_required", "논문 PDF를 구하지 못했어요."),
+            ("usage_low", "사용량 한도로 대기 중이에요."),
+            ("limit_reached", "사용량 한도로 대기 중이에요."),
             ("unknown_error", "unknown_error"),
         ] {
             assert_eq!(stage_error_text(code), expected);
@@ -1334,8 +1340,6 @@ mod tests {
             ("pending", Todo),
             ("running", Running),
             ("done", Done),
-            ("waiting_quota", Blocked),
-            ("needs_pdf", Blocked),
             ("failed", Failed),
             ("skipped", Skip),
             ("ready", Done),

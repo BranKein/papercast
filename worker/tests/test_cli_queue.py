@@ -97,7 +97,7 @@ def test_list_filters_limits_and_sorts(home, invoke):
     priority = invoke("add", "2611.00003", "--tier", "0", "--target", "audio")["items"][
         0
     ]
-    write_stages(home, first["id"], fetch={"state": "needs_pdf"})
+    write_stages(home, first["id"], fetch={"state": "failed", "error": "pdf_required"})
     assert [item["id"] for item in invoke("list")["items"]] == [
         priority["id"],
         first["id"],
@@ -192,16 +192,16 @@ def test_edit_rejects_invalid_options(invoke, options):
     assert invoke("edit", item_id, *options, exit_code=2)["error"]["code"] == "usage"
 
 
-def test_retry_targets_named_or_first_blocked_stage(home, invoke):
+def test_retry_targets_named_or_first_failed_stage(home, invoke):
     item_id = invoke("add", "2611.00001", "--target", "audio")["items"][0]["id"]
     write_stages(
         home,
         item_id,
-        fetch={"state": "needs_pdf", "attempts": 1, "error": "Missing PDF"},
+        fetch={"state": "failed", "attempts": 1, "error": "pdf_required"},
         review={
-            "state": "waiting_quota",
+            "state": "pending",
             "attempts": 2,
-            "error": "Quota",
+            "error": "usage_low",
             "resets_at": "later",
         },
         script={"state": "failed", "attempts": 3, "error": "Script failed"},
@@ -209,13 +209,16 @@ def test_retry_targets_named_or_first_blocked_stage(home, invoke):
     pending = {"state": "pending", "attempts": 0}
     item = invoke("retry", item_id)["item"]
     assert item["stages"]["fetch"] == pending
-    assert item["stages"]["review"]["state"] == "waiting_quota"
+    review = item["stages"]["review"]
+    assert review["state"] == "pending"
+    assert review["error"] == "usage_low"
     assert (
         invoke("retry", item_id, "--stage", "script")["item"]["stages"]["script"]
         == pending
     )
     item = invoke("retry", item_id)["item"]
-    assert item["stages"]["review"] == pending
+    assert item["stages"]["review"] == review
+    assert invoke("retry", item_id, "--stage", "review")["item"] == item
     assert item["status"] == "queued"
     assert invoke("retry", item_id)["item"] == item
     assert invoke("retry", item_id, "--stage", "audio")["item"] == item
@@ -284,20 +287,19 @@ def test_missing_item_returns_not_found(invoke, args):
 
 def test_status_counts_actual_item_states(home, invoke):
     refs = ("2611.00001", "2611.00002", "2611.00003", "2611.00004", "2611.00005")
-    _, running, ready, blocked, failed = [
+    _, running, ready, missing_pdf, failed = [
         item["id"] for item in invoke("add", *refs)["items"]
     ]
     done = {"state": "done"}
     write_stages(home, running, fetch=done, review={"state": "running"})
     write_stages(home, ready, fetch=done, review=done)
-    write_stages(home, blocked, fetch={"state": "needs_pdf"})
+    write_stages(home, missing_pdf, fetch={"state": "failed", "error": "pdf_required"})
     write_stages(home, failed, fetch=done, review={"state": "failed"})
     assert invoke("status")["queue"] == {
         "queued": 1,
         "in_progress": 1,
         "ready": 1,
-        "blocked": 1,
-        "failed": 1,
+        "failed": 2,
     }
 
 

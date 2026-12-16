@@ -16,7 +16,7 @@ class Choice:
 
 
 @dataclass(frozen=True)
-class Blocked:
+class Unavailable:
     engine: str
     reason: Literal["usage_low", "limit_reached", "not_installed"]
     remaining_pct: float | None
@@ -31,13 +31,13 @@ def choose(
     installed: Callable[[str], bool],
     read_usage: Callable[[str], Usage | None],
     fallback_models: dict[str, str] | None = None,
-) -> Choice | Blocked:
-    def check(engine: str, model: str, fallback_used: bool) -> Choice | Blocked:
+) -> Choice | Unavailable:
+    def check(engine: str, model: str, fallback_used: bool) -> Choice | Unavailable:
         if engine == "fake":
             return Choice(engine, model, fallback_used, ())
         threshold = getattr(limits, f"{engine}_min_remaining_pct", None)
         if threshold is None or not installed(engine):
-            return Blocked(engine, "not_installed", None, threshold, None)
+            return Unavailable(engine, "not_installed", None, threshold, None)
         usage = read_usage(engine)
         if usage is None:
             return Choice(engine, model, fallback_used, ("usage_unknown",))
@@ -54,7 +54,7 @@ def choose(
             for window in (low_windows or usage.windows)
             if window.resets_at is not None
         ]
-        return Blocked(
+        return Unavailable(
             engine,
             "limit_reached" if usage.limit_reached else "usage_low",
             min_remaining(usage).remaining_pct if usage.windows else None,
@@ -63,7 +63,7 @@ def choose(
         )
 
     primary = check(stage.engine, stage.model, False)
-    if isinstance(primary, Blocked) and stage.fallback:
+    if isinstance(primary, Unavailable) and stage.fallback:
         fallback = check(
             stage.fallback, (fallback_models or {}).get(stage.fallback, ""), True
         )

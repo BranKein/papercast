@@ -21,7 +21,7 @@ use crate::{
     },
 };
 
-const SECTION_TITLES: [&str; 4] = ["지금 하는 중", "다음", "막힘·실패", "방금 끝남"];
+const SECTION_TITLES: [&str; 4] = ["지금 하는 중", "다음", "실패", "방금 끝남"];
 const STAGES: [(&str, &str); 4] = [
     ("fetch", "PDF"),
     ("review", "리뷰"),
@@ -39,7 +39,7 @@ fn sections<'a>(
         let group = match display(item) {
             ItemDisplay::Running { .. } => 0,
             ItemDisplay::Queued => 1,
-            ItemDisplay::Blocked | ItemDisplay::Failed => 2,
+            ItemDisplay::Failed => 2,
             ItemDisplay::Finished => 3,
         };
         groups[group].push(item);
@@ -53,7 +53,6 @@ fn stage_status(state: &str) -> StageStatus {
     match state {
         "done" => StageStatus::Done,
         "running" | "in_progress" => StageStatus::Running,
-        "blocked" => StageStatus::Blocked,
         "failed" => StageStatus::Failed,
         "skipped" => StageStatus::Skip,
         _ => StageStatus::Todo,
@@ -64,10 +63,11 @@ fn item_status(item: &Item, display: ItemDisplay<'_>) -> (&'static str, StageSta
     match display {
         ItemDisplay::Running { last: true, .. } => ("진행 중 (마지막 단계)", StageStatus::Running),
         ItemDisplay::Running { .. } => ("진행 중", StageStatus::Running),
-        ItemDisplay::Blocked => ("막힘", StageStatus::Blocked),
         ItemDisplay::Failed => ("실패", StageStatus::Failed),
         ItemDisplay::Finished => ("완료", StageStatus::Done),
-        _ if item.tier == 0 => ("지금 바로", StageStatus::Todo),
+        _ if item.tier == 0 && !item.stages.values().any(|stage| stage.paused_for_quota()) => {
+            ("지금 바로", StageStatus::Todo)
+        }
         _ => ("대기", StageStatus::Todo),
     }
 }
@@ -445,7 +445,7 @@ impl QueuePanel {
                         )
                     }),
             )
-            .when(matches!(item.status.as_str(), "failed" | "blocked"), |el| {
+            .when(item.status == "failed", |el| {
                 el.child(action_button(
                     "retry",
                     "다시 시도",
@@ -638,16 +638,19 @@ mod tests {
     fn groups_sample_items_and_promotes_the_last_waiting_paper() {
         let mut cli = sample_cli();
         let items = cli.list(&ListOptions::default()).unwrap();
-        let [running, waiting, interrupted, finished] = sections(&items, sample_display);
+        let [running, waiting, failed, finished] = sections(&items, sample_display);
         assert_eq!(
-            [
-                running.len(),
-                waiting.len(),
-                interrupted.len(),
-                finished.len()
-            ],
-            [1, 2, 2, 1]
+            [running.len(), waiting.len(), failed.len(), finished.len()],
+            [1, 3, 1, 1]
         );
+
+        assert_eq!(waiting[0].stages["review"].state, "pending");
+        assert!(waiting[0].stages["review"].paused_for_quota());
+        assert_eq!(
+            item_status(waiting[0], sample_display(waiting[0])).0,
+            "대기"
+        );
+        assert_eq!(item_status(failed[0], sample_display(failed[0])).0, "실패");
 
         let id = &waiting[1].id;
         QueueAction::MoveTop.run(&mut cli, id).unwrap();
@@ -684,7 +687,6 @@ mod tests {
             ("done", StageStatus::Done),
             ("running", StageStatus::Running),
             ("in_progress", StageStatus::Running),
-            ("blocked", StageStatus::Blocked),
             ("failed", StageStatus::Failed),
             ("skipped", StageStatus::Skip),
             ("pending", StageStatus::Todo),

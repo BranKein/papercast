@@ -68,7 +68,7 @@
 | 4 | `busy` | 다른 일꾼이 실행 중(잠금) |
 | 5 | `stopped` | 이번 실행이 **사용량 때문에 멈춤**(`tick`·`run`, 4.7). 작업은 이어서 할 수 있음 |
 | 6 | `partial` | 일부 항목·단계가 실패(`failed`). 나머지는 진행됨 |
-| 7 | `needs_input` | 사람이 PDF를 줘야 함(`needs_pdf`) 등으로 지정한 단계까지 못 감 |
+| 7 | `needs_input` | PDF를 확보하지 못해 `fetch` 실패(`error: pdf_required`) |
 
 `tick`·`run`에서 결과가 섞이면(예: 실패도 있고 멈춤도 있음) **번호가 큰 쪽**을 종료 코드로 써요(이 예는 6).
 
@@ -112,9 +112,9 @@
 
 - 저자(`authors`)를 모르면 `[]`, 연도(`year`)와 학회·저널(`venue`)을 모르면 `null`로 표시해요. 값을 추측해서 채우지 않아요.
 - `target`: `review` | `script` | `audio` ([worker-pipeline](worker-pipeline.md) 3.1). `files`의 경로는 `<home>` 기준 상대 경로, 아직 없으면 `null`.
-- `stages.<단계>.state`: `pending` | `running` | `done` | `waiting_quota` | `needs_pdf`(fetch만) | `failed` | `skipped`. `failed`·`waiting_quota`에는 `error`(짧은 글)·`resets_at`(있으면)이 붙어요.
+- `stages.<단계>.state`: `pending` | `running` | `done` | `failed` | `skipped`. 실패 이유는 `error`에 기록해요. 한도로 `pending`에 돌아간 단계에는 멈춘 이유(`error`)와 알려진 경우 초기화 시각(`resets_at`)을 남겨요.
 - `review`와 `script`의 단계 기록에는 폴백 사용 여부(`fallback_used`)와 부품별 기록(`models`)이 들어가요. 요청 모델이 CLI 기본값이면 `model`을, 응답에서 실제 모델을 확인할 수 없으면 `model_used`를 생략해요. `models` 안의 두 모델 필드는 같은 경우에 `null`이에요. `script`의 최상위 엔진과 모델은 writer 기준이고, 폴백은 어느 부품에서든 사용하면 `true`예요. `models`에는 실행된 `script_writer`, `script_editor`만 들어가요.
-- `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `blocked`(`needs_pdf`·`waiting_quota`) | `failed`.
+- `status`(단계에서 계산): `queued`(아직 아무 단계도 시작 안 함) | `in_progress` | `ready`(목표 단계까지 `done`) | `failed`.
 - 단계 이름은 `fetch`, `review`, `script`, `audio`예요. 앞으로 실행할 단계는 목표 밖이어도 `pending`으로 둬요.
 - 가져온 단계와 가져오기로 건너뛴 단계에는 `state: "done"`과 `imported: true`가 붙어요. 실행을 생략했고 결과 파일도 없는 단계에는 `skipped: true`가 함께 붙어요. `state`의 값으로 쓰는 `skipped`는 예약 상태예요.
 - `listening`은 재생 기록이 없으면 `null`이에요. 기록이 있으면 `state`(`in_progress` 또는 `finished`), `position_s`(초), `duration_s`(초 또는 `null`), `updated_at`(UTC 시각)이 들어가요. 가져온 오디오에도 같은 형식을 써요.
@@ -167,7 +167,7 @@ papercast-cli add <ref>… [--target review|script|audio] [--tier N | --now] [--
 ### 4.2 `list`
 
 ```
-papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target T] [--limit N] [--json]
+papercast-cli list [--status queued|in_progress|ready|failed] [--target T] [--limit N] [--json]
 ```
 
 큐 순서(`tier` 오름차순, `position` 오름차순)로. 출력: `{"items": [Item…], "total": N}`.
@@ -183,7 +183,7 @@ papercast-cli list [--status queued|in_progress|ready|blocked|failed] [--target 
 | `engines` | 엔진 설치 여부와 기본·선택 가능 모델 조회 | `{"engines": {…}}` (4.16 참고) |
 | `move <id> (--top \| --after <id2> \| --tier N)` | 큐 순서 바꿈(`position`은 실수형, 사이 끼우기) | `{"item": Item}` |
 | `target <id> review\|script\|audio` | 목표 단계 바꿈. 올리면 남은 단계만 다시 대기, 내려도 이미 만든 결과는 그대로 | `{"item": Item}` |
-| `retry <id> [--stage S]` | `failed`·`waiting_quota`·`needs_pdf` 단계를 `pending`으로(시도 횟수 0). `--stage` 없으면 막힌 첫 단계 | `{"item": Item}` |
+| `retry <id> [--stage S]` | `failed` 단계를 `pending`으로(시도 횟수 0). `--stage` 없으면 실패한 첫 단계 | `{"item": Item}` |
 | `remake <id> --from review\|script\|audio` | 지정한 단계부터 다시 만들도록 대기 상태로 돌림 | `{"item": Item}` |
 | `remove <id> [--delete-files]` | 큐에서 뺌. 실행 중이면 거절(종료 코드 4). 파일은 기본 보존 | `{"removed": "<id>", "files_deleted": bool}` |
 
@@ -251,7 +251,7 @@ papercast-cli status [--usage] [--json]
     "home": "/Users/…/Papercast",
     "worker_version": "0.1.0",
     "running": {"run_id": "…", "pid": 4242, "trigger": "launchd", "started_at": "…", "item": "arxiv-…", "stage": "review"},
-    "queue": {"queued": 2, "in_progress": 1, "ready": 5, "blocked": 1, "failed": 0},
+    "queue": {"queued": 2, "in_progress": 1, "ready": 5, "failed": 1},
     "last_run": {"run_id": "…", "finished_at": "…", "exit_code": 0, "trigger": "launchd"},
     "next_run_due_at": "2026-12-06T15:00:00Z",
     "engines": {
@@ -291,12 +291,12 @@ papercast-cli run  --item <id> [--until fetch|review|script|audio] [--trigger NA
 - 순서(항목마다): **이미 `done`인 단계는 건너뛰고**(ADR 0011) `fetch → review → script → audio` 중 남은 것을 진행. 단계마다 시작 전에 엔진 선택·사용량 확인([engines](engines.md) 4~5절):
   1. 주 엔진 사용 가능(설치됨 + 남은 양 ≥ 기준) → 사용
   2. 아니면 폴백 엔진
-  3. 둘 다 안 되면 그 단계는 `waiting_quota`, **이번 실행은 멈춤**(이벤트 `stopped`, 종료 코드 5). 그 엔진이 필요 없는 단계는 계속(예: Claude가 막혔어도 이미 리뷰가 있는 항목의 대본은 Codex로).
+  3. 둘 다 쓸 수 없거나 CLI가 한도 도달을 반환하면 그 단계를 `pending`으로 되돌리고 항목을 큐 맨 위로 올려요. 첫 중지의 이유·엔진·초기화 시각은 `stopped` 이벤트에 실어요(종료 코드 5). 이번 실행에서는 해당 단계를 다시 시도하지 않고, 진행 가능한 다른 단계는 계속해요.
 - 사용량을 못 읽으면 막지 않고 `warning: usage_unknown`.
 - 단계 결과 검사 실패는 같은 엔진 1번 더 → 폴백 1번 → `failed`. 시간 초과·오류는 같은 엔진 최대 2번(백오프) → `failed`. (engines.md 5절 그대로)
 - `--if-due`: 마지막 **시작** 시각에서 `tick_interval_hours`(기본 6)가 안 지났으면 아무것도 안 하고 종료 코드 0(`{"skipped": "not_due"}`). launchd가 자주 깨워도 간격을 지키게 하고, 잠자기로 놓친 실행은 깨어난 뒤 첫 호출에서 보충돼요(5절).
 - `--if-due`로 건너뛸 때는 `--events jsonl`에서도 이벤트 없이 `{"v":1,"ok":true,"data":{"skipped":"not_due"}}` 한 줄만 내보내요(실행이 아니라서 `run_id`·`finished`가 없음).
-- 종료 코드는 결과를 합쳐 정해요(2.1절): 사용량 멈춤 5, 실패한 단계가 있으면 6, `fetch`가 `needs_pdf`인 항목이 있으면 7 중 가장 큰 값. 사용자 중지(SIGTERM)는 항상 0.
+- 종료 코드는 결과를 합쳐 정해요(2.1절): 사용량 멈춤 5, 실패한 단계가 있으면 6, 실행 대상의 `fetch`가 `failed`이고 오류가 `pdf_required`면 7 중 가장 큰 값. 사용자 중지(SIGTERM)는 항상 0.
 - SIGTERM을 받으면 `stop`과 같게 정리하고 종료 코드 5가 아니라 **0**, 이벤트 `finished`의 `summary.stopped: "user"`. 핸들러는 플래그만 세우고, 엔진 자식(새 세션으로 뜸)은 `run_cli`가 폴링으로 플래그를 보고 프로세스 그룹째 죽여요. `fetch`·오디오 단계는 도는 중에는 플래그를 안 봐서 단계가 끝나야 멈춰요(`--grace` 뒤 SIGKILL).
 - `--trigger`는 기록용(`launchd`·`app`·`agent`·`manual`, 기본 `manual`).
 - `--json` 출력 `data`: `{"run_id": "…", "exit_code": 0, "summary": {…}, "items": [{"item": "…", "stages_done": ["fetch","review"], "status": "ready"}…], "stopped": null | {…}}`.
@@ -546,6 +546,6 @@ worker/
 - 3절의 이벤트(`started`·`item`·`stage`·`warning`·`stopped`·`finished`)가 그대로 들어가요.
 - 엔진 호출마다 `engine` 줄: `item`, `stage`, `attempt`, `engine`, `model`, `model_used`, `fallback_used`, `kind`, `exit_code`, `elapsed_s`, `error`(고정 문구), **실패하면 `stderr_tail`**(엔진 stderr 끝 2000자). 에러 원인(예: 샌드박스 오류, 로그인 만료)은 여기서 봐요.
 - 형식 검사에 걸린 출력은 `validation` 줄(`error`는 `check_failed:코드,…`, 글자 수만 있고 본문은 없음).
-- 실패·대기로 끝난 단계는 `stage_failed`/`stage_blocked` 줄(`item`, `stage`, `state`, `error`). 오디오·러너의 예외는 `exception` 줄에 traceback 끝 4000자.
+- 실패·대기로 끝난 단계는 `stage_failed`/`stage_deferred` 줄(`item`, `stage`, `state`, `error`). 오디오·러너의 예외는 `exception` 줄에 traceback 끝 4000자.
 - **남기지 않는 것**: 프롬프트, 논문 본문, 리뷰·대본 본문, 토큰·키. `stderr_tail`에서는 프롬프트 그대로 에코된 부분을 `[prompt omitted]`로, 토큰처럼 보이는 문자열을 `[redacted]`로 바꿔요(완벽한 검열은 아니라서 로그 파일을 남에게 보내기 전에는 훑어봐요).
 - 로그를 쓰다 실패해도(디스크 등) 실행은 멈추지 않아요.

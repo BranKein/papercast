@@ -160,6 +160,7 @@ def apply(connection: Connection, item_id: str, outcome: ReviewOutcome) -> None:
         item_id,
         "review",
         state=outcome.state,
+        move_to_top=outcome.state == "pending",
         error=outcome.error,
         resets_at=outcome.resets_at,
         engine=outcome.engine,

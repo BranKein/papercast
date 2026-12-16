@@ -242,7 +242,7 @@ def test_blocked_writer_waits_for_quota(home, paper):
     engine = FakeEngine()
     assert run_script(home, paper, {"claude": engine}, read_usage=lambda _: LOW) == (
         script.ScriptOutcome(
-            "waiting_quota",
+            "pending",
             error="usage_low",
             resets_at=RESET,
             engine="claude",
@@ -258,7 +258,7 @@ def test_writer_retry_rechecks_quota_before_calling_same_engine(home, paper):
     outcome = run_script(
         home, paper, {"claude": engine}, read_usage=lambda _: next(usage)
     )
-    assert outcome.state == "waiting_quota"
+    assert outcome.state == "pending"
     assert outcome.resets_at == RESET
     assert stages(engine) == [WRITER]
 
@@ -274,11 +274,10 @@ def test_blocked_editor_preserves_writer_metadata_and_draft(home, paper):
         read_usage=lambda engine: LOW if engine == "codex" else AVAILABLE,
     )
     assert outcome == script.ScriptOutcome(
-        "waiting_quota",
+        "pending",
         error="usage_low",
         resets_at=RESET,
-        engine="claude",
-        model="opus",
+        engine="codex",
         models={
             WRITER: {
                 "engine": "claude",

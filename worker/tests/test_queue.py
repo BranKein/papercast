@@ -170,7 +170,7 @@ def test_reset_running_preserves_attempts_and_other_states(home):
             "fetch": {"state": "done"},
             "review": {"state": "failed", "attempts": 2, "error": "failed"},
             "script": {"state": "running", "attempts": 3, "engine": "fake"},
-            "audio": {"state": "waiting_quota", "resets_at": "later"},
+            "audio": {"state": "pending", "resets_at": "later"},
         }
         with connection:
             connection.execute(
@@ -211,8 +211,8 @@ def test_reset_running_counts_stages_across_items(home):
         ("audio", ("done", "running"), "in_progress"),
         ("review", ("done", "done", "failed"), "ready"),
         ("audio", ("done", "done", "done"), "in_progress"),
-        ("review", ("needs_pdf",), "blocked"),
-        ("audio", ("done", "waiting_quota"), "blocked"),
+        ("review", ("failed",), "failed"),
+        ("audio", ("done", "pending"), "in_progress"),
         ("review", ("done", "failed"), "failed"),
     ],
 )
