@@ -178,13 +178,9 @@ impl Library {
                     metadata.push_str(" · ");
                     metadata.push_str(&listening);
                 }
-                let date = item
-                    .updated_at
-                    .as_deref()
-                    .unwrap_or("")
-                    .chars()
-                    .take(10)
-                    .collect::<String>();
+                let mut title_font = gpui::font(FONT_SERIF);
+                title_font.fallbacks =
+                    Some(gpui::FontFallbacks::from_fonts(vec!["AppleMyungjo".into()]));
                 div()
                     .id(gpui::SharedString::from(format!("library-item-{id}")))
                     .role(Role::Button)
@@ -199,29 +195,27 @@ impl Library {
                         view.select_item(id.clone(), cx);
                     }))
                     .flex()
-                    .flex_col()
-                    .gap(SP_2)
+                    .items_start()
+                    .gap(SP_4)
                     .p(SP_3)
                     .child(
                         div()
-                            .font_family(FONT_SERIF)
-                            .text_size(FS_LG)
-                            .child(title.to_owned()),
-                    )
-                    .child(div().text_color(c.text_2).text_size(FS_SM).child(metadata))
-                    .child(
-                        div()
+                            .flex_1()
+                            .min_w_0()
                             .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(SP_3)
-                            .text_color(c.text_2)
-                            .text_size(FS_SM)
-                            .children(stage_flow(&item_stages(item), c))
-                            .child(target_label(item.target))
-                            .child(date)
+                            .flex_col()
+                            .gap(SP_2)
+                            .child(
+                                div()
+                                    .font(title_font)
+                                    .text_size(FS_LG)
+                                    .whitespace_normal()
+                                    .child(title.to_owned()),
+                            )
+                            .child(div().text_color(c.text_2).text_size(FS_SM).child(metadata))
                             .child(status_chip(status.label(), status, c)),
                     )
+                    .children(stage_flow(&item_stages(item), c))
             })))
     }
 
