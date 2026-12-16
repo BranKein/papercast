@@ -1,3 +1,5 @@
+import pytest
+
 from papercast.config import EngineConfig, load
 from papercast.paths import config_path
 
@@ -59,6 +61,22 @@ def test_config_overrides_and_warns_about_unknown_keys(home):
         "Unknown config key: 'engines.script_editor.extra'",
         "Unknown config key: 'engines.other'",
     ]
+
+
+@pytest.mark.parametrize("stage", ["script_expander", "scrip_expander"])
+def test_removed_or_misspelled_engine_stage_warns_and_keeps_rest(home, stage):
+    """A leftover section for the removed expander stage (or a typo) must warn, not break loading."""
+    home.mkdir()
+    path = config_path(home)
+    path.write_text(
+        f'[engines.{stage}]\nmodel = "gpt-6.2-sol"\n'
+        '[engines.script_writer]\nmodel = "opus"\n',
+        encoding="utf-8",
+    )
+    config, warnings = load(path)
+    assert warnings == [f"Unknown config key: 'engines.{stage}'"]
+    assert config.engines["script_writer"].model == "opus"
+    assert stage not in config.engines
 
 
 def test_invalid_model_values_keep_stage_defaults(home):
