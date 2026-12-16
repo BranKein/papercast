@@ -128,7 +128,6 @@ fn choose_cli(
 pub enum ItemDisplay<'a> {
     Running { stage: &'a str, last: bool },
     Queued,
-    Blocked,
     Failed,
     Finished,
 }
@@ -178,7 +177,6 @@ pub(crate) fn item_display<'a>(
     }
     match item.status.as_str() {
         "ready" | "done" => ItemDisplay::Finished,
-        "blocked" => ItemDisplay::Blocked,
         "failed" => ItemDisplay::Failed,
         _ => ItemDisplay::Queued,
     }

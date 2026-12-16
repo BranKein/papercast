@@ -218,7 +218,7 @@ fn quota_wait(items: &[Item]) -> (usize, Option<SystemTime>) {
         let mut waiting = item
             .stages
             .values()
-            .filter(|stage| stage.state == "waiting_quota")
+            .filter(|stage| stage.paused_for_quota())
             .peekable();
         if waiting.peek().is_some() {
             count += 1;
@@ -883,7 +883,7 @@ impl Render for EnginesView {
         let state = self.state.read(cx);
         let (waiting, earliest) = quota_wait(&state.items);
         let wait_message = (waiting > 0).then(|| {
-            let mut message = format!("한도 때문에 {waiting}편이 기다리고 있어요.");
+            let mut message = format!("사용량 한도로 {waiting}편이 대기 중이에요.");
             if let Some(time) = earliest.and_then(format_local) {
                 message.push_str(&format!(" 가장 빠른 재개: {time}"));
             }
@@ -1190,22 +1190,20 @@ mod tests {
         items.truncate(3);
         let stage = |state: &str, resets_at: &str| Stage {
             state: state.into(),
+            error: Some("limit_reached".into()),
             resets_at: Some(resets_at.into()),
             ..Stage::default()
         };
         items[0].stages = [
-            (
-                "review".into(),
-                stage("waiting_quota", "2026-12-07T11:00:00Z"),
-            ),
+            ("review".into(), stage("pending", "2026-12-07T11:00:00Z")),
             (
                 "script".into(),
-                stage("waiting_quota", "2026-12-07T10:00:00+00:00"),
+                stage("pending", "2026-12-07T10:00:00+00:00"),
             ),
         ]
         .into();
         items[1].stages = [
-            ("review".into(), stage("waiting_quota", "invalid")),
+            ("review".into(), stage("pending", "invalid")),
             ("fetch".into(), stage("done", "2026-12-07T09:00:00Z")),
         ]
         .into();

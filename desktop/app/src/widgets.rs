@@ -13,7 +13,6 @@ pub enum StageStatus {
     Done,
     Imported,
     ImportedSkipped,
-    Blocked,
     Failed,
     Skip,
 }
@@ -34,7 +33,6 @@ impl StageStatus {
             Self::Done => "완료",
             Self::Imported => "완료 · 가져옴",
             Self::ImportedSkipped => "건너뜀 · 가져옴",
-            Self::Blocked => "기다림",
             Self::Failed => "실패",
             Self::Skip => "생략",
         }
@@ -45,7 +43,6 @@ impl StageStatus {
             Self::Todo | Self::Skip | Self::ImportedSkipped => c.off,
             Self::Running => c.running,
             Self::Done | Self::Imported => c.done,
-            Self::Blocked => c.wait,
             Self::Failed => c.fail,
         }
     }
@@ -56,7 +53,6 @@ impl StageStatus {
             Self::Todo => "○",
             Self::Running => "◐",
             Self::Done | Self::Imported => "●",
-            Self::Blocked => "⌛\u{fe0e}",
             Self::Failed => "✕",
             Self::Skip | Self::ImportedSkipped => "–",
         }
@@ -220,7 +216,6 @@ mod tests {
             (StageStatus::Done, "완료"),
             (StageStatus::Imported, "완료 · 가져옴"),
             (StageStatus::ImportedSkipped, "건너뜀 · 가져옴"),
-            (StageStatus::Blocked, "기다림"),
             (StageStatus::Failed, "실패"),
             (StageStatus::Skip, "생략"),
         ] {
@@ -254,7 +249,6 @@ mod tests {
                     (StageStatus::Done, c.done),
                     (StageStatus::Imported, c.done),
                     (StageStatus::ImportedSkipped, c.off),
-                    (StageStatus::Blocked, c.wait),
                     (StageStatus::Failed, c.fail),
                     (StageStatus::Skip, c.off),
                 ] {
