@@ -17,7 +17,7 @@ use crate::{
     state::{AppState, ItemDisplay},
     theme::{Colors, FS_SM, FS_XS, R_MD, SP_1, SP_2, SP_3, SP_4, SP_5, Theme},
     widgets::{
-        ButtonKind, StageStatus, audio_progress_text, button, order_badge, status_chip, step_dots,
+        ButtonKind, StageStatus, audio_progress_text, button, order_badge, stage_flow, status_chip,
     },
 };
 
@@ -322,7 +322,7 @@ impl QueuePanel {
                     .when(open, |el| {
                         el.on_any_mouse_down(cx.listener(|this, _, _, cx| this.close_menu(cx)))
                     })
-                    .child(step_dots(&stages, c))
+                    .children(stage_flow(&stages, c))
                     .child(target_label(item.target))
                     .child(status_chip(label, status, c)),
             )

@@ -2,7 +2,7 @@ use std::{cmp::Reverse, path::PathBuf};
 
 use gpui::{
     Context, Div, Entity, FontWeight, IntoElement, Render, Role, Subscription, Window, div,
-    prelude::*, relative,
+    prelude::*, px, relative,
 };
 use papercast_service::{
     cli::{Item, Stage, Target, split_version_id},
@@ -20,7 +20,7 @@ use crate::{
         Colors, FONT_SERIF, FS_2XL, FS_LG, FS_MD, FS_SM, R_MD, SP_1, SP_2, SP_3, SP_4, SP_5, Theme,
     },
     widgets::{
-        ButtonKind, StageStatus, audio_progress_text, button, stage_dot, status_chip, step_dots,
+        ButtonKind, StageStatus, audio_progress_text, button, stage_dot, stage_flow, status_chip,
     },
 };
 
@@ -114,7 +114,7 @@ impl Library {
     }
 
     fn list(&self, state: &AppState, c: &Colors, cx: &Context<Self>) -> Div {
-        let items = visible_items(&state.items, self.show_all);
+        let groups = group_items(visible_items(&state.items, self.show_all));
         let tabs = div().flex().gap(SP_2).children(
             [
                 ("library-completed", "끝난 것", false),
@@ -158,7 +158,7 @@ impl Library {
                             .child("검색은 다음에"),
                     ),
             )
-            .when(items.is_empty(), |list| {
+            .when(groups.is_empty(), |list| {
                 list.child(
                     div()
                         .py(SP_5)
@@ -166,63 +166,77 @@ impl Library {
                         .child("아직 끝난 논문이 없어요. 큐에서 진행 상태를 볼 수 있어요"),
                 )
             })
-            .child(div().children(items.into_iter().map(|item| {
-                let id = item.id.clone();
-                let title = item_title(item);
-                let status = stage_status(&item.status);
-                let mut label = format!("{title}, {}", status.label());
-                let mut metadata = short_meta(item);
-                if let Some(listening) = listening_label(item) {
-                    label.push_str(", ");
-                    label.push_str(&listening);
-                    metadata.push_str(" · ");
-                    metadata.push_str(&listening);
-                }
-                let date = item
-                    .updated_at
-                    .as_deref()
-                    .unwrap_or("")
-                    .chars()
-                    .take(10)
-                    .collect::<String>();
+            .child(div().children(groups.into_iter().map(|(status, items)| {
                 div()
-                    .id(gpui::SharedString::from(format!("library-item-{id}")))
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .border_t_1()
-                    .border_color(c.line)
-                    .hover(|style| style.bg(c.selection))
-                    .focus_visible(|style| style.border_1().border_color(c.accent))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.select_item(id.clone(), cx);
-                    }))
                     .flex()
                     .flex_col()
-                    .gap(SP_2)
-                    .p(SP_3)
-                    .child(
-                        div()
-                            .font_family(FONT_SERIF)
-                            .text_size(FS_LG)
-                            .child(title.to_owned()),
-                    )
-                    .child(div().text_color(c.text_2).text_size(FS_SM).child(metadata))
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
                             .items_center()
-                            .gap(SP_3)
-                            .text_color(c.text_2)
-                            .text_size(FS_SM)
-                            .child(step_dots(&stage_dots(item), c))
-                            .child(target_label(item.target))
-                            .child(date)
-                            .child(status_chip(status.label(), status, c)),
+                            .gap(SP_2)
+                            .mt(px(18.0))
+                            .mb(px(20.0))
+                            .child(status_chip(status.label(), status, c))
+                            .child(
+                                div()
+                                    .text_color(c.text_2)
+                                    .text_size(FS_SM)
+                                    .child(items.len().to_string()),
+                            ),
                     )
+                    .children(items.into_iter().map(|item| self.list_row(item, c, cx)))
             })))
+    }
+
+    fn list_row(&self, item: &Item, c: &Colors, cx: &Context<Self>) -> impl IntoElement {
+        let id = item.id.clone();
+        let title = item_title(item);
+        let status = stage_status(&item.status);
+        let mut label = format!("{title}, {}", status.label());
+        let mut metadata = short_meta(item);
+        if let Some(listening) = listening_label(item) {
+            label.push_str(", ");
+            label.push_str(&listening);
+            metadata.push_str(" · ");
+            metadata.push_str(&listening);
+        }
+        let mut title_font = gpui::font(FONT_SERIF);
+        title_font.fallbacks = Some(gpui::FontFallbacks::from_fonts(vec!["AppleMyungjo".into()]));
+        div()
+            .id(gpui::SharedString::from(format!("library-item-{id}")))
+            .role(Role::Button)
+            .aria_label(label)
+            .tab_index(0)
+            .cursor_pointer()
+            .border_t_1()
+            .border_color(c.line)
+            .hover(|style| style.bg(c.selection))
+            .focus_visible(|style| style.border_1().border_color(c.accent))
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.select_item(id.clone(), cx);
+            }))
+            .flex()
+            .items_start()
+            .gap(SP_4)
+            .p(SP_3)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(SP_2)
+                    .child(
+                        div()
+                            .font(title_font)
+                            .text_size(FS_LG)
+                            .whitespace_normal()
+                            .child(title.to_owned()),
+                    )
+                    .child(div().text_color(c.text_2).text_size(FS_SM).child(metadata)),
+            )
+            .children(stage_flow(&item_stages(item), c))
     }
 
     fn select_item(&mut self, id: String, cx: &mut Context<Self>) {
@@ -1116,6 +1130,29 @@ fn visible_items(items: &[Item], show_all: bool) -> Vec<&Item> {
     items
 }
 
+fn group_items(items: Vec<&Item>) -> Vec<(StageStatus, Vec<&Item>)> {
+    use StageStatus::*;
+    let (mut running, mut pending, mut failed, mut done) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for item in items {
+        match stage_status(&item.status) {
+            Running => running.push(item),
+            Failed => failed.push(item),
+            Done => done.push(item),
+            _ => pending.push(item),
+        }
+    }
+    [
+        (Running, running),
+        (Todo, pending),
+        (Failed, failed),
+        (Done, done),
+    ]
+    .into_iter()
+    .filter(|(_, items)| !items.is_empty())
+    .collect()
+}
+
 fn target_label(target: Target) -> &'static str {
     match target {
         Target::Review => "리뷰만",
@@ -1172,7 +1209,7 @@ fn item_stage_status(key: &str, stage: Option<&Stage>, target: Target) -> StageS
     }
 }
 
-fn stage_dots(item: &Item) -> [(&'static str, StageStatus); 4] {
+fn item_stages(item: &Item) -> [(&'static str, StageStatus); 4] {
     STAGES.map(|(key, label)| {
         (
             label,
@@ -1334,6 +1371,42 @@ mod tests {
     }
 
     #[test]
+    fn groups_library_items_by_status_and_keeps_recency_within_each_group() {
+        use StageStatus::*;
+        let template = crate::sample::sample_cli().items.remove(0);
+        let items = [
+            ("failed", "2026-12-08"),
+            ("ready", "2026-12-07"),
+            ("queued", "2026-12-06"),
+            ("in_progress", "2026-12-05"),
+            ("running", "2026-12-09"),
+            ("pending", "2026-12-10"),
+            ("done", "2026-12-11"),
+        ]
+        .map(|(status, date)| Item {
+            id: status.into(),
+            status: status.into(),
+            updated_at: Some(date.into()),
+            ..template.clone()
+        });
+
+        assert_eq!(
+            group_items(visible_items(&items, true)),
+            vec![
+                (Running, vec![&items[4], &items[3]]),
+                (Todo, vec![&items[5], &items[2]]),
+                (Failed, vec![&items[0]]),
+                (Done, vec![&items[6], &items[1]]),
+            ]
+        );
+        assert_eq!(
+            group_items(visible_items(&items, false)),
+            vec![(Done, vec![&items[6], &items[1]])]
+        );
+        assert!(group_items(Vec::new()).is_empty());
+    }
+
+    #[test]
     fn maps_worker_stages_and_preserves_recorded_stage_results_beyond_target() {
         use StageStatus::*;
         for (state, expected) in [
@@ -1375,7 +1448,7 @@ mod tests {
         assert!(short_meta(&item).contains("가져옴"));
         assert_eq!(source_text(&item), "출처 · 가져옴 (리뷰, PDF)");
         assert!(can_continue_import(&item));
-        assert_eq!(stage_dots(&item)[1].1, StageStatus::Imported);
+        assert_eq!(item_stages(&item)[1].1, StageStatus::Imported);
 
         item = cli.set_target(&item.id, Target::Audio).unwrap();
         item.files
@@ -1392,7 +1465,7 @@ mod tests {
             .unwrap()
             .item;
         assert_eq!(source_text(&item), "출처 · 가져옴 (오디오)");
-        assert_eq!(stage_dots(&item)[2].1, StageStatus::ImportedSkipped);
+        assert_eq!(item_stages(&item)[2].1, StageStatus::ImportedSkipped);
         assert!(!can_continue_import(&item));
     }
 
