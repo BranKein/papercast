@@ -72,15 +72,15 @@ Claude Desktop의 **Keep computer awake** 또는 `pmset`으로 해당 시각 깨
 
 ```
 단계 상태: pending → running → done
-                  ↘ waiting_quota (언어 모델 엔진 한도, 시간 지나면 다시 pending)
-                  ↘ needs_pdf (fetch만: PDF를 못 찾음, 사용자가 올리면 pending)
-                  ↘ failed(attempts, error)  → 사용자가 "다시 시도" 또는 "다른 엔진으로"
+                         ↘ pending (엔진 한도, 항목은 큐 맨 위로)
+                         ↘ failed (오류와 실패 횟수 기록)
 
-항목 상태(화면용, 단계에서 계산):
-  queued → in_progress(지금 단계) → ready(목표 단계까지 done) 
-                                  ↘ blocked(needs_pdf / waiting_quota) ↘ failed
+항목 상태(단계에서 계산):
+  queued → in_progress → ready(목표 단계까지 done)
+                       ↘ failed
 ```
 
+- PDF를 못 받으면 `fetch`가 `failed`가 되고 오류 `pdf_required`를 기록해요. 실패한 단계는 수동으로 다시 시도할 수 있어요.
 - 각 단계는 **멱등**: 이미 결과가 있으면 건너뜀. 실패한 단계부터 다시.
 - `import`로 추가한 항목은 `fetch`와 가져온 단계를 `done`으로 기록하고 `imported: true`를 붙여요. 오디오를 가져온 항목은 대본을 생략하고, 리뷰를 고르지 않았으면 리뷰도 생략해요. 생략한 단계에는 `done`과 `imported: true`, `skipped: true`를 기록해요.
 - 리뷰만 가져오면 대본·오디오가 `pending`이어서 목표를 올린 뒤 이어서 실행할 수 있어요. 대본 단계는 추출한 PDF 텍스트가 있으면 함께 써요. PDF를 가져오지 않았거나 텍스트 추출에 실패하면 리뷰만 써요. [CLI 가져오기](cli.md#413-import)

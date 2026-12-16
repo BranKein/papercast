@@ -104,3 +104,4 @@
 | 2026-12-16 | **wheel 설치본에도 기본 프롬프트가 들어감**: hatch `force-include`로 `worker/prompts/` → `papercast/default_prompts/`. 로더는 패키지 안 폴더가 있으면 그걸, 없으면(소스 체크아웃) `worker/prompts/`를 읽음. 이름을 `prompts`로 하면 모듈 `prompts.py`와 겹쳐서 `default_prompts` | pc-5ro |
 | 2026-12-16 | NotebookLM·Gemini 언급 정리: 문서의 선택지·경로·연결 카드·로그인 만료 알림·notebooklm 지시문(`podcast` 프롬프트)을 지움. 남긴 곳: `docs/research/notebooklm.md`(맨 위에 참고용 보관 표시), `notebooklm-re/`, `decisions.md`·옛 ADR(역사), PRD 1절 As-is(옛 수작업), 제외 사실을 적은 문장 | pc-77v |
 | 2026-12-16 | **알림 D13 '연결 끊김'은 Claude·Codex 실행 파일 사라짐과 로그인 풀림 두 가지**(사용자 선택, 폰 연결 끊김은 제외). 일꾼 `status --usage`가 `logged_in`(`claude auth status`·`codex login status`)을 알려 주고, 앱은 바뀔 때 한 번씩 macOS 알림. 알림 켜기·끄기 설정은 아직 없음 | pc-6t4 |
+| 2026-12-17 | 한도 대기는 '대기'로 되돌려 큐 맨 위, '기다림(blocked)' 상태 제거, PDF 필요는 실패로 처리 | pc-nnu |

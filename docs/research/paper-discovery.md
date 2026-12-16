@@ -72,5 +72,5 @@ score = 0.35·연구프로필 유사도 + 0.25·그래프 근접도(내 논문�
 
 1. arXiv에 있으면 arXiv PDF
 2. S2 `openAccessPdf` → OpenAlex `best_oa_location` → Unpaywall 순서
-3. 못 찾으면 `needs_pdf` 상태로 두고 알림 → 내가 `inbox/`에 PDF를 넣으면 제목 매칭으로 이어서 진행
+3. 못 찾으면 PDF 확보 단계를 `failed`로 기록하고 오류 `pdf_required`를 알려요.
 4. 학교 프록시·유료 사이트 자동 로그인 다운로드는 **하지 않음**

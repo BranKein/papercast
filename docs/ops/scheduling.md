@@ -52,7 +52,7 @@ default_target = "audio"    # review | script | audio
 
 ## 3. 쿼터·사용량 관리
 
-- **Claude·Codex**: 단계 시작 직전에 그 엔진 사용률 확인 → 한도면 폴백 엔진, 그것도 막히면 `waiting_quota` ([engines](../architecture/engines.md) 4~5절)
+- **Claude·Codex**: 단계 시작 직전에 그 엔진 사용률 확인 → 한도면 폴백 엔진을 확인해요. 둘 다 쓸 수 없으면 단계를 `pending`으로 되돌리고 큐 맨 위로 올려요. 중지 정보는 `stopped` 이벤트로 알려요 ([engines](../architecture/engines.md) 4~5절)
 - **외부 논문 API**: 클라이언트별 요청 간격(S2 1초, arXiv 3초), 응답 캐시(SQLite `http_cache` 테이블, 7일)
 - 동시 실행 방지: `data/papercast.lock` 파일 잠금 (예약 작업과 수동 실행이 겹치지 않게)
 
