@@ -265,7 +265,7 @@ def test_low_usage_stops_with_one_event(home, fake, monkeypatch, capsys):
     assert stopped[0]["reason"] == "usage_low"
     assert emitted[-1]["event"] == "finished"
     assert emitted[-1]["exit_code"] == 5
-    assert stage_state(home, item, "review") == "waiting_quota"
+    assert stage_state(home, item, "review") == "pending"
     assert runs(home)[0]["exit_code"] == 5
 
     assert main(["--json", "run", "--item", item, "--until", "review"]) == 5
@@ -286,10 +286,12 @@ def test_failed_stage_is_partial(home, fake, capsys):
     assert BAD not in json.dumps(envelope)
 
 
-def test_needs_pdf_needs_input(home, fake, capsys):
+def test_missing_pdf_needs_input(home, fake, capsys):
     item = add_paper(home)
     with closing(db.connect(paths.db_path(home))) as connection:
-        queue.set_stage_result(connection, item, "fetch", state="needs_pdf")
+        queue.set_stage_result(
+            connection, item, "fetch", state="failed", error="pdf_required"
+        )
 
     assert main(["--json", "run", "--item", item, "--until", "review"]) == 7
 

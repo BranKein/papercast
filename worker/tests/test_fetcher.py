@@ -120,7 +120,7 @@ def test_fetch_doi_without_open_pdf(home, access):
         item, home, opener=fake_opener((DOI_API, response)), run=unexpected
     )
     assert result == fetcher.FetchResult(
-        "needs_pdf", title="DOI Paper", error="pdf_required"
+        "failed", title="DOI Paper", error="pdf_required"
     )
 
 
@@ -179,7 +179,7 @@ def test_fetch_direct_pdf_at_limit(home):
     ("ref", "url", "state", "error"),
     [
         ("2611.01234", ARXIV, "failed", "not_pdf"),
-        (DIRECT, DIRECT, "needs_pdf", "pdf_required"),
+        (DIRECT, DIRECT, "failed", "pdf_required"),
     ],
 )
 def test_fetch_non_pdf(home, ref, url, state, error):
@@ -245,11 +245,11 @@ def test_apply_fetch_results(home):
     item = add_item(home, "10.1234/paper")
     with closing(db.connect(paths.db_path(home))) as connection:
         transitions = [
-            (fetcher.FetchResult("needs_pdf", error="pdf_required"), "blocked", None),
-            (fetcher.FetchResult("failed", error="timeout"), "failed", 1),
+            (fetcher.FetchResult("failed", error="pdf_required"), "failed", 1),
             (fetcher.FetchResult("failed", error="timeout"), "failed", 2),
-            (fetcher.FetchResult("done", title="Recovered Paper"), "in_progress", 2),
-            (fetcher.FetchResult("done"), "in_progress", 2),
+            (fetcher.FetchResult("failed", error="timeout"), "failed", 3),
+            (fetcher.FetchResult("done", title="Recovered Paper"), "in_progress", 3),
+            (fetcher.FetchResult("done"), "in_progress", 3),
         ]
         for result, status, attempts in transitions:
             fetcher.apply(connection, item["id"], result)
@@ -277,7 +277,7 @@ def test_doi_metadata_keeps_only_sure_values(home):
         item, home, opener=fake_opener((DOI_API, response)), run=unexpected
     )
     assert result == fetcher.FetchResult(
-        "needs_pdf",
+        "failed",
         title="DOI Paper",
         error="pdf_required",
         authors=("Ada Kim",),
@@ -303,7 +303,11 @@ def test_apply_fills_only_empty_metadata(home):
             connection,
             item["id"],
             fetcher.FetchResult(
-                "needs_pdf", authors=("Ada Kim",), year=2024, venue="ICML"
+                "failed",
+                error="pdf_required",
+                authors=("Ada Kim",),
+                year=2024,
+                venue="ICML",
             ),
         )
         row = queue.item_json(home, queue.get_row(connection, item["id"]))

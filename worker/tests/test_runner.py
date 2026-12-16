@@ -485,17 +485,64 @@ def test_quota_blocks_only_the_stage_and_emits_first_stop(
     assert len(quota_events) == 1
     assert {key: quota_events[0][key] for key in result.stopped} == result.stopped
     assert stages(engine) == [WRITER, EDITOR]
-    assert stage_results(connection, blocked)["review"]["state"] == "waiting_quota"
+    assert stage_results(connection, blocked)["review"]["state"] == "pending"
     assert stage_results(connection, still_pending)["review"]["state"] == "pending"
     assert stage_results(connection, ready_for_script)["script"]["state"] == "done"
-    assert (
-        stage_results(connection, other_blocked)["script"]["state"] == "waiting_quota"
-    )
+    assert stage_results(connection, other_blocked)["script"]["state"] == "pending"
     assert stage_results(connection, failed)["audio"]["error"] == "script_missing"
     warnings = [event for event in emitted if event["event"] == "warning"]
     assert [(e["code"], e["message"], e["item"]) for e in warnings] == [
         ("usage_unknown", "usage_unknown", ready_for_script)
     ]
+
+
+def test_quota_requeues_item_at_front_for_next_run(connection, home, config, engine):
+    first = add(connection, home, "2611.00001", tier=0)
+    deferred = local(connection, home)
+    config.engines["review"] = EngineConfig("claude", "")
+    queue.set_stage_result(connection, deferred, "review", state="failed")
+    queue.set_stage_result(connection, deferred, "review", state="pending")
+
+    result, emitted = run(
+        connection, home, config, engine, deferred, read_usage=lambda _: LOW
+    )
+
+    assert result.exit_code == 5
+    review = stage_results(connection, deferred)["review"]
+    assert review["state"] == "pending"
+    assert review["attempts"] == 1
+    assert review["error"] == "usage_low"
+    assert review["resets_at"] == RESET
+    assert [e["state"] for e in emitted if e.get("stage") == "review"] == [
+        "running",
+        "pending",
+    ]
+    assert runner.select_items(connection, config, max_items=2) == [deferred, first]
+
+
+def test_editor_quota_stop_identifies_editor_engine(connection, home, config, engine):
+    item = local(connection, home, target="script")
+    config.engines[EDITOR] = EngineConfig("codex", "")
+
+    result, emitted = run(
+        connection,
+        home,
+        config,
+        engine,
+        item,
+        read_usage=lambda name: LOW if name == "codex" else None,
+    )
+
+    assert result.exit_code == 5
+    stopped = next(event for event in emitted if event["event"] == "stopped")
+    assert (stopped["engine"], stopped["reason"], stopped["resets_at"]) == (
+        "codex",
+        "usage_low",
+        RESET,
+    )
+    script = stage_results(connection, item)["script"]
+    assert script["state"] == "pending"
+    assert script["models"][WRITER]["engine"] == "fake"
 
 
 @pytest.mark.parametrize("kind", ["timeout", "error"])
@@ -654,7 +701,7 @@ def test_audio_failures_use_safe_codes(
     assert "private" not in json.dumps(emitted)
 
 
-def test_fetch_needs_pdf_continues_to_next_item(
+def test_missing_pdf_fails_fetch_and_continues_to_next_item(
     connection, home, config, engine, monkeypatch
 ):
     missing = add(connection, home, "10.1234/closed")
@@ -664,15 +711,20 @@ def test_fetch_needs_pdf_continues_to_next_item(
         assert root == home
         assert item["id"] == missing
         assert item["stages"]["fetch"]["state"] == "running"
-        return fetcher.FetchResult("needs_pdf", error="pdf_required")
+        return fetcher.FetchResult("failed", error="pdf_required")
 
     monkeypatch.setattr(fetcher, "fetch", fetch)
     result, emitted = run(connection, home, config, engine, missing, next_item)
-    assert result.exit_code == 0
-    assert [item["status"] for item in result.items] == ["blocked", "ready"]
+    assert result.exit_code == result.summary["stages_failed"] == 1
+    assert [item["status"] for item in result.items] == ["failed", "ready"]
+    assert stage_results(connection, missing)["fetch"] == {
+        "state": "failed",
+        "error": "pdf_required",
+        "attempts": 1,
+    }
     assert [e["state"] for e in emitted if e.get("stage") == "fetch"] == [
         "running",
-        "needs_pdf",
+        "failed",
     ]
 
 
@@ -681,12 +733,14 @@ def test_select_items_orders_and_filters_before_limiting(connection, home, confi
     queued = add(connection, home, "2611.00002", tier=1)
     running = add(connection, home, "2611.00003", tier=1)
     failed = add(connection, home, "2611.00004", tier=0)
-    needs_pdf = add(connection, home, "2611.00005", tier=0)
+    missing_pdf = add(connection, home, "2611.00005", tier=0)
     done = local(connection, home)
-    queue.set_stage_result(connection, quota, "review", state="waiting_quota")
+    queue.set_stage_result(connection, quota, "review", state="pending")
     queue.set_stage_result(connection, running, "review", state="running")
     queue.set_stage_result(connection, failed, "review", state="failed")
-    queue.set_stage_result(connection, needs_pdf, "fetch", state="needs_pdf")
+    queue.set_stage_result(
+        connection, missing_pdf, "fetch", state="failed", error="pdf_required"
+    )
     queue.set_stage_result(connection, done, "review", state="done")
     queue.set_stage_result(connection, queued, "audio", state="failed")
 
@@ -760,7 +814,7 @@ def test_stage_override_survives_state_changes_and_retries(connection, home):
             "UPDATE items SET stages = ? WHERE id = ?", (json.dumps(records), item)
         )
 
-    for state in ("running", "done", "waiting_quota", "failed"):
+    for state in ("running", "done", "pending", "failed"):
         queue.set_stage_result(connection, item, "review", state=state)
         assert stage_results(connection, item)["review"]["override"] == override
 

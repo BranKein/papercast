@@ -27,7 +27,7 @@ _ATOM = "{http://www.w3.org/2005/Atom}"
 
 @dataclass(frozen=True)
 class FetchResult:
-    state: Literal["done", "needs_pdf", "failed"]
+    state: Literal["done", "failed"]
     title: str | None = None
     error: str | None = None
     authors: tuple[str, ...] | None = None
@@ -239,7 +239,7 @@ def extract_text(item_id: str, home: Path, *, run=subprocess.run) -> FetchResult
         pdf_path = directory / "paper.pdf"
         txt_path = directory / "paper.txt"
         if not pdf_path.is_file():
-            return FetchResult("needs_pdf", error="pdf_required")
+            return FetchResult("failed", error="pdf_required")
         if pdf_path.stat().st_size > MAX_PDF_BYTES:
             return FetchResult("failed", error="pdf_too_large")
         with pdf_path.open("rb") as pdf:
@@ -279,7 +279,7 @@ def fetch(
         elif kind == "doi":
             meta, url = _doi_metadata(ref, opener)
             if not url:
-                return FetchResult("needs_pdf", error="pdf_required", **meta)
+                return FetchResult("failed", error="pdf_required", **meta)
         elif kind == "url":
             url = ref
         elif kind != "pdf":
@@ -290,7 +290,7 @@ def fetch(
         txt_path = directory / "paper.txt"
         if kind == "pdf":
             if not pdf_path.is_file():
-                return FetchResult("needs_pdf", error="pdf_required")
+                return FetchResult("failed", error="pdf_required")
             if pdf_path.stat().st_size > max_bytes:
                 raise FetchError("pdf_too_large")
             with pdf_path.open("rb") as local_pdf:
@@ -311,12 +311,12 @@ def fetch(
         return FetchResult("done", pdf_path=pdf_path, txt_path=txt_path, **meta)
     except FetchError as error:
         if kind == "url" and str(error) == "not_pdf":
-            return FetchResult("needs_pdf", error="pdf_required")
+            return FetchResult("failed", error="pdf_required")
         return FetchResult("failed", **meta, error=str(error))
     except HTTPError as error:
         error.close()
         if kind == "url" and error.code in (401, 403, 404, 410):
-            return FetchResult("needs_pdf", error="pdf_required")
+            return FetchResult("failed", error="pdf_required")
         return FetchResult("failed", **meta, error="http_error")
     except (TimeoutError, subprocess.TimeoutExpired):
         return FetchResult("failed", **meta, error="timeout")

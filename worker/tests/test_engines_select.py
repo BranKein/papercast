@@ -1,7 +1,7 @@
 import pytest
 
 from papercast.config import EngineConfig, EngineLimits
-from papercast.engines.select import Blocked, Choice, choose
+from papercast.engines.select import Choice, Unavailable, choose
 from papercast.engines.usage import Usage, Window
 
 _STAGE = EngineConfig("claude", "codex", "sonnet")
@@ -28,8 +28,8 @@ def windows(short, weekly, *, limit_reached=False):
 @pytest.mark.parametrize(
     ("short", "weekly", "expected"),
     [
-        (14, 25, Blocked("claude", "usage_low", 14, 15, _SHORT_RESET)),
-        (25, 14, Blocked("claude", "usage_low", 14, 15, _WEEKLY_RESET)),
+        (14, 25, Unavailable("claude", "usage_low", 14, 15, _SHORT_RESET)),
+        (25, 14, Unavailable("claude", "usage_low", 14, 15, _WEEKLY_RESET)),
         (15, 25, Choice("claude", "sonnet", False, ())),
         (25, 15, Choice("claude", "sonnet", False, ())),
     ],
@@ -68,7 +68,7 @@ def test_both_blocked_report_primary_and_latest_blocking_reset():
     readings = {"claude": primary, "codex": windows(2, 3)}
     assert choose(
         _STAGE, _LIMITS, installed=available, read_usage=readings.__getitem__
-    ) == Blocked("claude", "usage_low", 5, 15, latest_reset)
+    ) == Unavailable("claude", "usage_low", 5, 15, latest_reset)
 
 
 @pytest.mark.parametrize(
@@ -111,7 +111,7 @@ def test_unknown_usage_is_allowed_on_either_engine(primary_installed):
 def test_not_installed_skips_usage():
     assert choose(
         _STAGE, _LIMITS, installed=lambda engine: False, read_usage=unexpected
-    ) == Blocked("claude", "not_installed", None, 15, None)
+    ) == Unavailable("claude", "not_installed", None, 15, None)
 
 
 @pytest.mark.parametrize(
@@ -125,7 +125,7 @@ def test_not_installed_skips_usage():
 def test_explicit_limit_blocks_even_if_above_threshold(reading, remaining, reset):
     assert choose(
         _STAGE, _LIMITS, installed=available, read_usage=lambda engine: reading
-    ) == Blocked("claude", "limit_reached", remaining, 15, reset)
+    ) == Unavailable("claude", "limit_reached", remaining, 15, reset)
 
 
 def test_explicit_limit_can_fall_back():

@@ -250,7 +250,7 @@ def test_run_waits_when_quota_is_low(home, paper):
     engine = FakeEngine()
     outcome = run_review(home, item, {"claude": engine}, read_usage=lambda _: LOW)
     assert outcome == review.ReviewOutcome(
-        "waiting_quota", engine="claude", error="usage_low", resets_at=RESET
+        "pending", engine="claude", error="usage_low", resets_at=RESET
     )
     assert engine.calls == []
 
@@ -258,7 +258,7 @@ def test_run_waits_when_quota_is_low(home, paper):
 @pytest.mark.parametrize(
     ("kind", "state"),
     [
-        ("limit_reached", "waiting_quota"),
+        ("limit_reached", "pending"),
         ("timeout", "failed"),
         ("error", "failed"),
         ("output_too_large", "failed"),
@@ -334,11 +334,11 @@ def test_apply_updates_review_stage_and_files(home, paper):
         review.apply(
             connection,
             item_id,
-            review.ReviewOutcome("waiting_quota", error="usage_low", resets_at=RESET),
+            review.ReviewOutcome("pending", error="usage_low", resets_at=RESET),
         )
         blocked = queue.item_json(home, queue.get_row(connection, item_id))
         assert blocked["stages"]["review"] == {
-            "state": "waiting_quota",
+            "state": "pending",
             "attempts": 1,
             "error": "usage_low",
             "resets_at": RESET,

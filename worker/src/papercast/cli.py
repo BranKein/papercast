@@ -685,7 +685,7 @@ class Retry:
     @staticmethod
     def register(subparsers):
         parser = subparsers.add_parser(
-            "retry", help="Retry a failed or blocked stage", allow_abbrev=False
+            "retry", help="Retry a failed stage", allow_abbrev=False
         )
         parser.add_argument("id")
         parser.add_argument("--stage", choices=queue.STAGES)
@@ -888,8 +888,8 @@ def _exit_code(connection: sqlite3.Connection, result: runner.RunResult) -> int:
     if result.summary["stages_failed"]:
         codes.append(PARTIAL)
     for item in result.items:
-        stages = queue._stages(queue.get_row(connection, item["item"]))
-        if stages["fetch"]["state"] == "needs_pdf":
+        fetch = queue._stages(queue.get_row(connection, item["item"]))["fetch"]
+        if fetch["state"] == "failed" and fetch.get("error") == "pdf_required":
             codes.append(NEEDS_INPUT)
     return max(codes)
 

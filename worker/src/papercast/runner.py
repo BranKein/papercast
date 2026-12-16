@@ -18,7 +18,7 @@ from papercast.engines.usage import Usage
 from papercast.stages import StageOutcome, audio, review, script
 
 _TEXT_STAGES = {"review": review, "script": script}
-_RUNNABLE_STATES = {"pending", "running", "waiting_quota"}
+_RUNNABLE_STATES = {"pending", "running"}
 LONG_EPISODE_S = 1800
 
 
@@ -45,7 +45,7 @@ def select_items(
             stages[stage]["state"]
             for stage in queue.STAGES[: queue.STAGES.index(row["target"]) + 1]
         }
-        if states & _RUNNABLE_STATES and not states & {"failed", "needs_pdf"}:
+        if states & _RUNNABLE_STATES and "failed" not in states:
             selected.append(row["id"])
             if len(selected) == max_items:
                 break
@@ -315,7 +315,7 @@ def execute(
 
     items = []
     stages_done = stages_failed = 0
-    blocked_stages = set()
+    deferred_stages = set()
     stopped = None
     user_stopped = False
     for item_id in item_ids:
@@ -332,7 +332,7 @@ def execute(
             state = queue._stages(row)[stage]["state"]
             if state == "done":
                 continue
-            if stage in blocked_stages or state not in _RUNNABLE_STATES:
+            if stage in deferred_stages or state not in _RUNNABLE_STATES:
                 break
             if should_stop():
                 user_stopped = True
@@ -355,7 +355,7 @@ def execute(
                 state = outcome.state
                 if state != "done":
                     runlog.write(
-                        "stage_failed" if state == "failed" else "stage_blocked",
+                        "stage_failed" if state == "failed" else "stage_deferred",
                         item=item_id,
                         stage=stage,
                         state=state,
@@ -379,8 +379,8 @@ def execute(
                 continue
             if state == "failed":
                 stages_failed += 1
-            if engine_outcome is not None and state == "waiting_quota":
-                blocked_stages.add(stage)
+            if engine_outcome is not None and state == "pending":
+                deferred_stages.add(stage)
                 if stopped is None:
                     engine = engine_outcome.engine
                     stopped = {
