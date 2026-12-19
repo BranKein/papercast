@@ -2,6 +2,7 @@
 //! design mockup) open the same `Shell` with their own data through the narrow API below.
 mod actions;
 mod areas;
+mod files;
 mod layout;
 mod menu_bar;
 mod notify;
@@ -23,6 +24,7 @@ use gpui::{
     App, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 
+pub use files::{Files, PickPaths, Picked, ReadText};
 pub use route::Route;
 pub use run::RunState;
 pub use sample::sample_cli;
@@ -47,6 +49,11 @@ pub fn init(settings: Settings, cx: &mut App) {
 pub fn install_memory_player(state: Entity<AppState>, cx: &mut App) {
     let player = cx.new(|_| areas::mini_player::MiniPlayer::in_memory(state));
     cx.set_global(areas::mini_player::Handle(player));
+}
+
+/// Answers document reads and file dialogs from memory instead of the disk and the system.
+pub fn install_files(files: Files, cx: &mut App) {
+    cx.set_global(files);
 }
 
 /// Options of the main window: 1280×800pt content, centered.

@@ -11,6 +11,7 @@ use super::{
     section_heading,
 };
 use crate::{
+    files::{self, Picked},
     text_area::TextArea,
     theme::{Colors, FS_SM, SP_1, SP_2, SP_3},
     widgets::{ButtonKind, button},
@@ -248,55 +249,74 @@ impl Library {
         let Some(importer) = self.importing.as_mut() else {
             return;
         };
-        // An isolated state (the design mockup) treats the system file dialog as cancelled.
-        if self.changing || importer.picking || self.state.read(cx).isolated() {
+        let picker = files::picker(cx);
+        // An isolated state (the design mockup) without its own picker treats the system file
+        // dialog as cancelled.
+        if self.changing || importer.picking || (picker.is_none() && self.state.read(cx).isolated())
+        {
             return;
         }
         importer.picking = true;
         cx.notify();
-        let picked = cx.prompt_for_paths(PathPromptOptions {
+        let options = PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: Some("파일 고르기".into()),
-        });
+        };
+        if let Some(pick) = picker {
+            let picked = pick(&options);
+            self.finish_pick(kind, label, formats, picked, cx);
+            return;
+        }
+        let picked = cx.prompt_for_paths(options);
         cx.spawn(async move |view, cx| {
-            let result = picked.await;
+            let picked = Picked::from_dialog(picked.await);
             view.update(cx, |view, cx| {
-                let Some(importer) = view.importing.as_mut() else {
-                    return;
-                };
-                importer.picking = false;
-                match result {
-                    Ok(Ok(Some(paths))) => {
-                        if let Some(path) = paths.into_iter().next() {
-                            let extension = path.extension().and_then(|ext| ext.to_str());
-                            if extension.is_some_and(|ext| kind.accepts(ext)) {
-                                if importer.first_file
-                                    && importer.title.read(cx).text().trim().is_empty()
-                                    && let Some(title) = path.file_stem()
-                                {
-                                    importer.title.update(cx, |input, cx| {
-                                        input.set_text(&title.to_string_lossy(), cx);
-                                    });
-                                }
-                                importer.first_file = false;
-                                importer.paths[kind as usize] = Some(path);
-                                importer.error = None;
-                            } else {
-                                importer.error =
-                                    Some(format!("{label}은 {formats} 형식으로 골라 주세요"));
-                            }
-                        }
-                    }
-                    Ok(Ok(None)) => {}
-                    _ => importer.error = Some("파일 선택 창을 열지 못했어요".into()),
-                }
-                cx.notify();
+                view.finish_pick(kind, label, formats, picked, cx)
             })
             .ok();
         })
         .detach();
+    }
+
+    fn finish_pick(
+        &mut self,
+        kind: FileKind,
+        label: &'static str,
+        formats: &'static str,
+        picked: Picked,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(importer) = self.importing.as_mut() else {
+            return;
+        };
+        importer.picking = false;
+        match picked {
+            Picked::Paths(paths) => {
+                if let Some(path) = paths.into_iter().next() {
+                    let extension = path.extension().and_then(|ext| ext.to_str());
+                    if extension.is_some_and(|ext| kind.accepts(ext)) {
+                        if importer.first_file
+                            && importer.title.read(cx).text().trim().is_empty()
+                            && let Some(title) = path.file_stem()
+                        {
+                            importer.title.update(cx, |input, cx| {
+                                input.set_text(&title.to_string_lossy(), cx);
+                            });
+                        }
+                        importer.first_file = false;
+                        importer.paths[kind as usize] = Some(path);
+                        importer.error = None;
+                    } else {
+                        importer.error = Some(format!("{label}은 {formats} 형식으로 골라 주세요"));
+                    }
+                }
+            }
+            Picked::Cancelled => {}
+            Picked::Failed => importer.error = Some("파일 선택 창을 열지 못했어요".into()),
+        }
+        cx.notify();
     }
 
     fn submit_import(&mut self, cx: &mut Context<Self>) {
