@@ -300,6 +300,18 @@ impl Shell {
         });
     }
 
+    /// 폰과 연결하기 on the open 폰과 연결 screen. `false` while the button is not offered
+    /// yet (the status is still being read) or at all.
+    pub fn connect_phone(&mut self, cx: &mut Context<Self>) -> bool {
+        self.views.connect_phone(cx)
+    }
+
+    /// 직접 입력 in the 모델 picker of the 엔진 card `card` (0 리뷰, 1 대본) with `text`
+    /// typed in. `false` until the engine settings are read.
+    pub fn type_engine_model(&mut self, card: usize, text: &str, cx: &mut Context<Self>) -> bool {
+        self.views.type_engine_model(card, text, cx)
+    }
+
     /// Stops and hides the mini player without saving the position.
     pub fn close_player(&mut self, cx: &mut Context<Self>) {
         self.mini_player.update(cx, |player, cx| player.close(cx));

@@ -72,6 +72,15 @@ impl Views {
             .update(cx, |view, cx| view.show(section, welcome_step, cx));
     }
 
+    pub fn connect_phone(&self, cx: &mut gpui::App) -> bool {
+        self.settings.update(cx, |view, cx| view.connect_phone(cx))
+    }
+
+    pub fn type_engine_model(&self, card: usize, text: &str, cx: &mut gpui::App) -> bool {
+        self.settings
+            .update(cx, |view, cx| view.type_engine_model(card, text, cx))
+    }
+
     pub fn start_import(&self, cx: &mut gpui::App) {
         self.library
             .update(cx, |library, cx| library.start_import(cx));

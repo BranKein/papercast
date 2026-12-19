@@ -136,6 +136,14 @@ impl SettingsView {
         .detach();
     }
 
+    pub(in crate::views) fn connect_phone(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.phone.open || self.phone.available_action() != Some(Action::Connect) {
+            return false;
+        }
+        self.run_phone(Action::Connect, cx);
+        true
+    }
+
     fn run_phone(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some(cli) = self.phone.cli.clone() else {
             return;

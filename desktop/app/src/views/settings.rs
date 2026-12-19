@@ -239,6 +239,16 @@ impl SettingsView {
         }
     }
 
+    pub(super) fn type_engine_model(
+        &mut self,
+        card: usize,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.engines
+            .update(cx, |view, cx| view.type_model(card, text, cx))
+    }
+
     fn open_section(&mut self, section: Section, cx: &mut Context<Self>) {
         if section == Section::Welcome {
             let welcome = cx.new(|_| Welcome::new());
