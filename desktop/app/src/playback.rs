@@ -3,10 +3,13 @@ use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
+use gpui::{App, Global};
+use papercast_audio::{Error as AudioError, Player};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const SPEEDS: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
@@ -76,6 +79,72 @@ impl PlaybackStore {
     }
 }
 
+/// An open episode or voice sample: what the mini player and the TTS preview do with it.
+/// The installed app plays through `papercast_audio::Player`; another front end (the design
+/// mockup) installs an `OpenSession` that plays silently and never opens an output device.
+pub trait Session {
+    fn play(&self);
+    fn pause(&self);
+    fn seek(&mut self, position: Duration) -> Result<(), AudioError>;
+    fn set_speed(&self, speed: f32) -> Result<(), AudioError>;
+    fn position(&self) -> Duration;
+    fn duration(&self) -> Option<Duration>;
+    fn has_ended(&self) -> bool;
+}
+
+impl Session for Player {
+    fn play(&self) {
+        Player::play(self);
+    }
+    fn pause(&self) {
+        Player::pause(self);
+    }
+    fn seek(&mut self, position: Duration) -> Result<(), AudioError> {
+        Player::seek(self, position)
+    }
+    fn set_speed(&self, speed: f32) -> Result<(), AudioError> {
+        Player::set_speed(self, speed)
+    }
+    fn position(&self) -> Duration {
+        Player::position(self)
+    }
+    fn duration(&self) -> Option<Duration> {
+        Player::duration(self)
+    }
+    fn has_ended(&self) -> bool {
+        Player::has_ended(self)
+    }
+}
+
+/// Opens `path` paused, like `Player::open`.
+pub type OpenSession = Rc<dyn Fn(&Path) -> Result<Box<dyn Session>, AudioError>>;
+
+struct Opener(OpenSession);
+
+impl Global for Opener {}
+
+/// Plays every later episode and sample through `open` instead of the audio device.
+pub(crate) fn install(open: OpenSession, cx: &mut App) {
+    cx.set_global(Opener(open));
+}
+
+/// Whether a front end installed its own sessions (the TTS preview is then available
+/// without a real data folder).
+pub(crate) fn installed(cx: &App) -> bool {
+    cx.has_global::<Opener>()
+}
+
+pub(crate) fn open(path: &Path, cx: &App) -> Result<Box<dyn Session>, AudioError> {
+    open_with(cx.try_global::<Opener>().map(|opener| &opener.0), path)
+}
+
+fn open_with(installed: Option<&OpenSession>, path: &Path) -> Result<Box<dyn Session>, AudioError> {
+    match installed {
+        Some(open) => open(path),
+        None => Player::open(path).map(|player| Box::new(player) as Box<dyn Session>),
+    }
+}
+
 pub(crate) fn store_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
     Some(crate::profile::app_dir(Path::new(&home)).join("playback.json"))
@@ -83,7 +152,49 @@ pub(crate) fn store_path() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+
+    struct Silent;
+
+    impl Session for Silent {
+        fn play(&self) {}
+        fn pause(&self) {}
+        fn seek(&mut self, _: Duration) -> Result<(), AudioError> {
+            Ok(())
+        }
+        fn set_speed(&self, _: f32) -> Result<(), AudioError> {
+            Ok(())
+        }
+        fn position(&self) -> Duration {
+            Duration::ZERO
+        }
+        fn duration(&self) -> Option<Duration> {
+            Some(Duration::from_secs(7))
+        }
+        fn has_ended(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn installed_sessions_answer_instead_of_the_audio_device() {
+        let opened = Rc::new(Cell::new(0));
+        let counter = opened.clone();
+        let open: OpenSession = Rc::new(move |_: &Path| {
+            counter.set(counter.get() + 1);
+            Ok(Box::new(Silent) as Box<dyn Session>)
+        });
+        // A file that exists: the real player would decode it; the installed one answers.
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let session = open_with(Some(&open), &manifest).unwrap();
+        assert_eq!(session.duration(), Some(Duration::from_secs(7)));
+        assert_eq!(opened.get(), 1);
+        // Without one, a missing file fails before any output device is opened.
+        let missing = open_with(None, Path::new("/nonexistent/papercast/episode.m4a"));
+        assert!(matches!(missing, Err(AudioError::Io(_))));
+    }
 
     fn with_playback_path(test: &str, check: impl FnOnce(PathBuf)) {
         let dir =

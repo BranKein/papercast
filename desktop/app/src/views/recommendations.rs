@@ -29,6 +29,18 @@ impl Recommendations {
         }
     }
 
+    /// Picks the origin filter and the open card, as clicking a chip and a card does.
+    pub(super) fn show(
+        &mut self,
+        filter: Option<Origin>,
+        open: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.filter = filter;
+        self.open = open;
+        cx.notify();
+    }
+
     fn chips(&self, c: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let entries = std::iter::once((None, "전체"))
             .chain(Origin::ALL.map(|s| (Some(s), s.label())))

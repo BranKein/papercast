@@ -13,12 +13,12 @@ use gpui::{
     MouseDownEvent, ParentElement, Pixels, Render, Role, StatefulInteractiveElement, Styled, Task,
     Toggled, Window, canvas, div, prelude::FluentBuilder, px,
 };
-use papercast_audio::{Error as AudioError, Player};
+use papercast_audio::Error as AudioError;
 use papercast_service::cli::{Cli, Item, Listening, Progress};
 
 use crate::{
     layout::MINI_PLAYER_H,
-    playback::{PlaybackStore, SPEEDS, store_path},
+    playback::{self, PlaybackStore, SPEEDS, Session, store_path},
     state::AppState,
     theme::{Colors, FS_SM, FS_XS, R_MD, SP_2, SP_3, SP_4, Theme},
 };
@@ -103,7 +103,7 @@ fn write_progress(cli: &mut dyn Cli, writes: &Mutex<ProgressQueue>) -> Vec<Item>
 }
 
 pub struct MiniPlayer {
-    player: Option<Player>,
+    player: Option<Box<dyn Session>>,
     item: Option<String>,
     title: String,
     store: PlaybackStore,
@@ -122,11 +122,20 @@ pub struct MiniPlayer {
 
 impl MiniPlayer {
     pub fn new(state: Entity<AppState>) -> Self {
+        Self::with_store(state, PlaybackStore::load(store_path()))
+    }
+
+    /// Speed and positions live only in memory; `playback.json` is never read or written.
+    pub fn in_memory(state: Entity<AppState>) -> Self {
+        Self::with_store(state, PlaybackStore::load(None))
+    }
+
+    fn with_store(state: Entity<AppState>, store: PlaybackStore) -> Self {
         Self {
             player: None,
             item: None,
             title: String::new(),
-            store: PlaybackStore::load(store_path()),
+            store,
             state,
             playback_home: None,
             progress: Arc::default(),
@@ -168,8 +177,8 @@ impl MiniPlayer {
             position: self
                 .player
                 .as_ref()
-                .map_or(Duration::ZERO, Player::position),
-            duration: self.player.as_ref().and_then(Player::duration),
+                .map_or(Duration::ZERO, |player| player.position()),
+            duration: self.player.as_ref().and_then(|player| player.duration()),
             speed: self.store.speed,
         }
     }
@@ -213,7 +222,7 @@ impl MiniPlayer {
         self.item = Some(item_id);
         self.title = title;
         self.has_script = has_script;
-        match Player::open(&path).and_then(|player| {
+        match playback::open(&path, cx).and_then(|player| {
             player.set_speed(self.store.speed)?;
             Ok(player)
         }) {
@@ -236,6 +245,18 @@ impl MiniPlayer {
                 self.error = Some(open_error(&error));
             }
         }
+        cx.notify();
+    }
+
+    /// Stops and hides the player without saving the position. Only for front ends that
+    /// start a screen state over (the design mockup); the app has no close control.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.ticker = None;
+        self.player = None;
+        self.item = None;
+        self.playing = false;
+        self.subtitles = false;
+        self.error = None;
         cx.notify();
     }
 
@@ -417,7 +438,7 @@ impl MiniPlayer {
         bounds: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let Some(duration) = self.player.as_ref().and_then(Player::duration) else {
+        let Some(duration) = self.player.as_ref().and_then(|player| player.duration()) else {
             return;
         };
         let width = f32::from(bounds.size.width);

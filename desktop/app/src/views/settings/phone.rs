@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use gpui::{Context, FontWeight, IntoElement, div, prelude::*};
-use papercast_service::cli::{Cli, Error, PhoneStatus, ProcessCli, Result};
+use papercast_service::cli::{Cli, Error, PhoneStatus, Result};
 
 use crate::{
-    state::DataSource,
+    state::{DataSource, PhoneLink},
     theme::{Colors, FS_LG, FS_SM, R_LG, R_MD, SP_1, SP_2, SP_3},
     widgets::{ButtonKind, button},
 };
@@ -36,8 +36,8 @@ impl Action {
 #[derive(Default)]
 pub(super) struct PhoneCard {
     open: bool,
-    cli: Option<Arc<ProcessCli>>,
-    pending: Option<(Action, Arc<ProcessCli>)>,
+    cli: Option<Arc<dyn PhoneLink>>,
+    pending: Option<(Action, Arc<dyn PhoneLink>)>,
     cancelling: bool,
     status: Option<PhoneStatus>,
     error: Option<String>,
@@ -113,7 +113,7 @@ impl SettingsView {
         phone.error = None;
         cx.notify();
 
-        let mut process = (*cli).clone();
+        let mut process = cli.session();
         let task = cx.background_spawn(async move { process.phone_cancel() });
         cx.spawn(async move |view, cx| {
             let result = task.await;
@@ -136,6 +136,14 @@ impl SettingsView {
         .detach();
     }
 
+    pub(in crate::views) fn connect_phone(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.phone.open || self.phone.available_action() != Some(Action::Connect) {
+            return false;
+        }
+        self.run_phone(Action::Connect, cx);
+        true
+    }
+
     fn run_phone(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some(cli) = self.phone.cli.clone() else {
             return;
@@ -153,8 +161,8 @@ impl SettingsView {
         self.phone.error = None;
         cx.notify();
 
-        let mut process = (*cli).clone();
-        let task = cx.background_spawn(async move { action.run(&mut process) });
+        let mut process = cli.session();
+        let task = cx.background_spawn(async move { action.run(&mut *process) });
         cx.spawn(async move |view, cx| {
             let (result, status) = task.await;
             view.update(cx, |view, cx| {
@@ -392,7 +400,7 @@ fn message_for_code(code: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use papercast_service::cli::{Call, FakeCli};
+    use papercast_service::cli::{Call, FakeCli, ProcessCli};
 
     fn configured() -> PhoneStatus {
         PhoneStatus {

@@ -1,17 +1,22 @@
-use std::{fs, io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use gpui::{Context, Div, Task, Toggled, div, prelude::*, px};
 use papercast_service::cli::Item;
 
 use super::{DetailTab, Library, markdown, paper_title, subtitles::SubtitleScript};
 use crate::{
+    files,
     settings::SubtitleStyle,
     theme::{Colors, FS_SM, SP_1, SP_2, SP_4},
     widgets::{ButtonKind, button},
 };
 
-#[derive(Clone, Copy)]
-pub(super) enum Document {
+/// A document of the library reader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Document {
     Review,
     Script,
 }
@@ -63,14 +68,15 @@ impl Library {
             None
         };
         let file = path.clone();
+        let read = files::reader(cx);
         let task = cx.spawn(async move |view, cx| {
             let (contents, subtitles) = cx
                 .background_executor()
                 .spawn(async move {
                     let subtitles = matches!(document, Document::Script)
-                        .then(|| SubtitleScript::load(&file, timings.as_deref()))
+                        .then(|| SubtitleScript::load(&*read, &file, timings.as_deref()))
                         .flatten();
-                    (read_document(document, file), subtitles)
+                    (read_document(&*read, document, &file), subtitles)
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -210,15 +216,51 @@ impl Library {
     }
 }
 
-fn read_document(document: Document, file: PathBuf) -> io::Result<String> {
+fn read_document(
+    read: &dyn Fn(&Path) -> io::Result<String>,
+    document: Document,
+    file: &Path,
+) -> io::Result<String> {
     if matches!(document, Document::Script)
         && file.file_name().is_some_and(|name| name == "script.json")
     {
         // The worker publishes Markdown alongside the canonical JSON script.
-        match fs::read_to_string(file.with_extension("md")) {
+        match read(&file.with_extension("md")) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             result => return result,
         }
     }
-    fs::read_to_string(file)
+    read(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    #[test]
+    fn reads_only_through_the_given_reader() {
+        let asked = RefCell::new(Vec::new());
+        let read = |path: &Path| {
+            asked.borrow_mut().push(path.to_owned());
+            match path.extension().and_then(|ext| ext.to_str()) {
+                Some("md") => Err(io::ErrorKind::NotFound.into()),
+                _ => Ok(format!("text of {}", path.display())),
+            }
+        };
+        // Real files on this machine: the reader, not the disk, answers.
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let script = manifest.join("script.json");
+        assert_eq!(
+            read_document(&read, Document::Script, &script).unwrap(),
+            format!("text of {}", script.display())
+        );
+        let review = manifest.join("Cargo.toml");
+        assert!(read_document(&read, Document::Review, &review).is_ok());
+        assert_eq!(
+            *asked.borrow(),
+            [script.with_extension("md"), script, review]
+        );
+    }
 }

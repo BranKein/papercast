@@ -20,7 +20,7 @@ use crate::{
     settings::Settings,
     state::AppState,
     theme::{FONT_UI, FS_SM, Theme},
-    views::{self, Views},
+    views::{self, ImportFile, LibraryDocument, Origin, SettingsSection, Views},
 };
 
 pub struct Shell {
@@ -87,6 +87,11 @@ impl Shell {
             self.rail_override,
             self.queue_open,
         )
+    }
+
+    /// Shows `route` the way the rail and shortcuts do (for front ends that pick the start screen).
+    pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
+        self.go_to(route, cx);
     }
 
     fn go_to(&mut self, route: Route, cx: &mut Context<Self>) {
@@ -188,6 +193,162 @@ impl Render for Shell {
             .when(self.add_paper.read(cx).is_open(), |el| {
                 el.child(self.add_paper.clone())
             })
+    }
+}
+
+/// Entry points for front ends that open a screen state directly (the design mockup's tool
+/// panel). Each does what the matching click or key does; none changes how a state looks.
+impl Shell {
+    /// The screen the main area shows now.
+    pub fn route(&self) -> Route {
+        self.route
+    }
+
+    /// Icons-only rail (`Some(true)`), wide rail (`Some(false)`) or the width rule (`None`).
+    pub fn set_rail_icons(&mut self, icons: Option<bool>, cx: &mut Context<Self>) {
+        self.rail_override = icons.map(|icons| {
+            if icons {
+                RailMode::Icons
+            } else {
+                RailMode::Wide
+            }
+        });
+        cx.notify();
+    }
+
+    /// The queue overlay of a narrow window, as the edge tab opens it.
+    pub fn set_queue_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.queue_open = open;
+        cx.notify();
+    }
+
+    pub fn set_activity_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.top_bar
+            .update(cx, |top_bar, cx| top_bar.set_popover_open(open, cx));
+    }
+
+    /// Opens the ⋯ menu of the queue row with this item ID (`None` closes it).
+    pub fn set_queue_menu(&mut self, item: Option<String>, cx: &mut Context<Self>) {
+        self.queue
+            .update(cx, |queue, cx| queue.set_open_menu(item, cx));
+    }
+
+    /// Opens 논문 넣기 with `refs` typed in, and submits them when `submit` is set.
+    pub fn open_add_paper(
+        &mut self,
+        refs: &str,
+        submit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.add_paper
+            .update(cx, |dialog, cx| dialog.open_with(refs, submit, window, cx));
+    }
+
+    pub fn close_add_paper(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_paper
+            .update(cx, |dialog, cx| dialog.close(window, cx));
+    }
+
+    /// 가져오기, as ⌘I opens it.
+    pub fn open_import(&mut self, cx: &mut Context<Self>) {
+        self.go_to(Route::Library, cx);
+        self.views.start_import(cx);
+    }
+
+    /// 파일 고르기 of one import file; an installed `Files` picker answers.
+    pub fn pick_import_file(&mut self, file: ImportFile, cx: &mut Context<Self>) {
+        self.views.pick_import(file, cx);
+    }
+
+    /// 가져오기 of the open import form.
+    pub fn submit_import(&mut self, cx: &mut Context<Self>) {
+        self.views.submit_import(cx);
+    }
+
+    /// 정보 고치기 on the open detail of `id`, `year` typed in, then 저장 when `save`.
+    pub fn edit_item(&mut self, id: &str, year: Option<&str>, save: bool, cx: &mut Context<Self>) {
+        self.views.edit_item(id, year, save, cx);
+    }
+
+    /// 다시 만들기, or 다른 버전으로 만들기 when `new_version`, on the open detail of `id`.
+    pub fn start_remake(&mut self, id: &str, new_version: bool, cx: &mut Context<Self>) {
+        self.views.start_remake(id, new_version, cx);
+    }
+
+    /// The 리뷰 or 대본 tab of the open library detail.
+    pub fn open_document(&mut self, document: LibraryDocument, cx: &mut Context<Self>) {
+        self.views.show_document(document, cx);
+    }
+
+    /// 재생 (이어서 듣기 when `resume`) on the library detail of `id`.
+    pub fn play_episode(&mut self, id: &str, resume: bool, cx: &mut Context<Self>) {
+        self.views.play_episode(id, resume, cx);
+    }
+
+    /// The mini player's ▶/❚❚, as the playback key does.
+    pub fn toggle_playback(&mut self, cx: &mut Context<Self>) {
+        self.mini_player.update(cx, |player, cx| player.toggle(cx));
+    }
+
+    /// The 자막 toggle of the player, set to `on`.
+    pub fn set_subtitles(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.mini_player.update(cx, |player, cx| {
+            if player.subtitles() != on {
+                player.toggle_subtitles(cx);
+            }
+        });
+    }
+
+    /// 폰과 연결하기 on the open 폰과 연결 screen. `false` while the button is not offered
+    /// yet (the status is still being read) or at all.
+    pub fn connect_phone(&mut self, cx: &mut Context<Self>) -> bool {
+        self.views.connect_phone(cx)
+    }
+
+    /// 직접 입력 in the 모델 picker of the 엔진 card `card` (0 리뷰, 1 대본) with `text`
+    /// typed in. `false` until the engine settings are read.
+    pub fn type_engine_model(&mut self, card: usize, text: &str, cx: &mut Context<Self>) -> bool {
+        self.views.type_engine_model(card, text, cx)
+    }
+
+    /// Stops and hides the mini player without saving the position.
+    pub fn close_player(&mut self, cx: &mut Context<Self>) {
+        self.mini_player.update(cx, |player, cx| player.close(cx));
+    }
+
+    /// 추천 with an origin filter and an open card.
+    pub fn show_recommendations(
+        &mut self,
+        filter: Option<Origin>,
+        open: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.go_to(Route::Recommendations, cx);
+        self.views.show_recommendations(filter, open, cx);
+    }
+
+    /// 라이브러리 list on the 전부 (`all`) or 끝난 것 tab, or the detail of `item`.
+    pub fn show_library(&mut self, item: Option<String>, all: bool, cx: &mut Context<Self>) {
+        self.go_to(Route::Library, cx);
+        self.views.show_library(item, all, cx);
+    }
+
+    /// 프롬프트 with the prompt `kind` (`review`, `script_writer`, ...) selected.
+    pub fn show_prompt(&mut self, kind: &str, cx: &mut Context<Self>) {
+        self.go_to(Route::Prompts, cx);
+        self.views.show_prompt(kind, cx);
+    }
+
+    /// 설정 list (`None`) or a section; `welcome_step` is the step of 처음 실행 안내.
+    pub fn show_settings(
+        &mut self,
+        section: Option<SettingsSection>,
+        welcome_step: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.go_to(Route::Settings, cx);
+        self.views.show_settings(section, welcome_step, cx);
     }
 }
 

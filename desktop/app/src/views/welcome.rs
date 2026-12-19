@@ -54,6 +54,12 @@ impl Welcome {
         }
     }
 
+    /// Shows step `step` (0~6, clamped), as [이전]/[다음] reach it.
+    pub(super) fn set_step(&mut self, step: usize, cx: &mut Context<Self>) {
+        self.step = step.min(STEPS.len() - 1);
+        cx.notify();
+    }
+
     fn choices(&self, c: &Colors, cx: &mut Context<Self>) -> gpui::AnyElement {
         let (group, labels, selected): (_, &[_], _) = match self.step {
             3 => ("welcome-engine", &ENGINES, self.engine),

@@ -11,13 +11,15 @@ use super::{
     section_heading,
 };
 use crate::{
+    files::{self, Picked},
     text_area::TextArea,
     theme::{Colors, FS_SM, SP_1, SP_2, SP_3},
     widgets::{ButtonKind, button},
 };
 
-#[derive(Clone, Copy)]
-enum FileKind {
+/// One file of the import form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
     Audio,
     Review,
     Pdf,
@@ -253,52 +255,74 @@ impl Library {
         }
         importer.picking = true;
         cx.notify();
-        let picked = cx.prompt_for_paths(PathPromptOptions {
+        let options = PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: Some("파일 고르기".into()),
-        });
-        cx.spawn(async move |view, cx| {
-            let result = picked.await;
-            view.update(cx, |view, cx| {
-                let Some(importer) = view.importing.as_mut() else {
-                    return;
-                };
-                importer.picking = false;
-                match result {
-                    Ok(Ok(Some(paths))) => {
-                        if let Some(path) = paths.into_iter().next() {
-                            let extension = path.extension().and_then(|ext| ext.to_str());
-                            if extension.is_some_and(|ext| kind.accepts(ext)) {
-                                if importer.first_file
-                                    && importer.title.read(cx).text().trim().is_empty()
-                                    && let Some(title) = path.file_stem()
-                                {
-                                    importer.title.update(cx, |input, cx| {
-                                        input.set_text(&title.to_string_lossy(), cx);
-                                    });
-                                }
-                                importer.first_file = false;
-                                importer.paths[kind as usize] = Some(path);
-                                importer.error = None;
-                            } else {
-                                importer.error =
-                                    Some(format!("{label}은 {formats} 형식으로 골라 주세요"));
-                            }
-                        }
-                    }
-                    Ok(Ok(None)) => {}
-                    _ => importer.error = Some("파일 선택 창을 열지 못했어요".into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        };
+        let isolated = self.state.read(cx).isolated();
+        match files::prompt(cx, isolated, options) {
+            files::Prompt::Ready(picked) => self.finish_pick(kind, label, formats, picked, cx),
+            files::Prompt::Dialog(picked) => {
+                cx.spawn(async move |view, cx| {
+                    let picked = picked.await;
+                    view.update(cx, |view, cx| {
+                        view.finish_pick(kind, label, formats, picked, cx)
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
     }
 
-    fn submit_import(&mut self, cx: &mut Context<Self>) {
+    fn finish_pick(
+        &mut self,
+        kind: FileKind,
+        label: &'static str,
+        formats: &'static str,
+        picked: Picked,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(importer) = self.importing.as_mut() else {
+            return;
+        };
+        importer.picking = false;
+        match picked {
+            Picked::Paths(paths) => {
+                if let Some(path) = paths.into_iter().next() {
+                    let extension = path.extension().and_then(|ext| ext.to_str());
+                    if extension.is_some_and(|ext| kind.accepts(ext)) {
+                        if importer.first_file
+                            && importer.title.read(cx).text().trim().is_empty()
+                            && let Some(title) = path.file_stem()
+                        {
+                            importer.title.update(cx, |input, cx| {
+                                input.set_text(&title.to_string_lossy(), cx);
+                            });
+                        }
+                        importer.first_file = false;
+                        importer.paths[kind as usize] = Some(path);
+                        importer.error = None;
+                    } else {
+                        importer.error = Some(format!("{label}은 {formats} 형식으로 골라 주세요"));
+                    }
+                }
+            }
+            Picked::Cancelled => {}
+            Picked::Failed => importer.error = Some("파일 선택 창을 열지 못했어요".into()),
+        }
+        cx.notify();
+    }
+
+    /// What 파일 고르기 of `kind` does.
+    pub(in crate::views) fn pick_import(&mut self, kind: FileKind, cx: &mut Context<Self>) {
+        let (_, label, formats) = FileKind::ALL[kind as usize];
+        self.pick_import_file(kind, label, formats, cx);
+    }
+
+    pub(in crate::views) fn submit_import(&mut self, cx: &mut Context<Self>) {
         let Some(importer) = self.importing.as_mut() else {
             return;
         };

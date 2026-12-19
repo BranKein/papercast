@@ -21,6 +21,8 @@ impl SubtitleStyle {
         }
     }
 
+    // Returns `Option` for stored config values; `FromStr`'s error type would add nothing.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(value: &str) -> Option<Self> {
         [Self::List, Self::Chat]
             .into_iter()

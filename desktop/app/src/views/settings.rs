@@ -9,7 +9,6 @@ use gpui::{
     PathPromptOptions, Render, Role, ScrollHandle, StatefulInteractiveElement, Styled,
     Subscription, Toggled, Window, div, point, prelude::*, px,
 };
-use papercast_audio::Player;
 use papercast_service::{
     cli::{Error as CliError, TtsSample},
     time::{format_local, parse_utc},
@@ -17,6 +16,8 @@ use papercast_service::{
 
 use crate::{
     areas::{cli_guide, mini_player::Handle},
+    files::{self, Picked},
+    playback::{self, Session},
     settings::{
         AudioBackend, DEFAULT_AUDIO_SPEED, MAX_AUDIO_SPEED, MIN_AUDIO_SPEED, Settings,
         SubtitleStyle,
@@ -61,8 +62,9 @@ const TTS_BACKENDS: [(AudioBackend, &str, &str); 2] = [
     ),
 ];
 
+/// A settings detail screen (the rows of the settings list).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Section {
+pub enum Section {
     Appearance,
     AutoRun,
     Voice,
@@ -123,25 +125,38 @@ fn mode_label(mode: Mode) -> &'static str {
 }
 
 fn pick_data_home(state: Entity<AppState>, cx: &mut App) {
-    let picked = cx.prompt_for_paths(PathPromptOptions {
+    let options = PathPromptOptions {
         files: false,
         directories: true,
         multiple: false,
         prompt: Some("저장 폴더 선택".into()),
-    });
-    cx.spawn(async move |cx| match picked.await {
-        Ok(Ok(Some(paths))) => {
+    };
+    let isolated = state.read(cx).isolated();
+    match files::prompt(cx, isolated, options) {
+        files::Prompt::Ready(picked) => finish_data_home_pick(state, picked, cx),
+        files::Prompt::Dialog(picked) => {
+            cx.spawn(async move |cx| {
+                let picked = picked.await;
+                cx.update(|cx| finish_data_home_pick(state, picked, cx));
+            })
+            .detach();
+        }
+    }
+}
+
+fn finish_data_home_pick(state: Entity<AppState>, picked: Picked, cx: &mut App) {
+    match picked {
+        Picked::Paths(paths) => {
             if let Some(path) = paths.into_iter().next() {
                 state.update(cx, |state, cx| state.set_data_home(Some(path), cx));
             }
         }
-        Ok(Ok(None)) => {}
-        _ => state.update(cx, |state, cx| {
+        Picked::Cancelled => {}
+        Picked::Failed => state.update(cx, |state, cx| {
             state.error = Some("폴더 선택 창을 열지 못했어요.".into());
             cx.notify();
         }),
-    })
-    .detach();
+    }
 }
 
 /// Settings list and its detail screens.
@@ -153,7 +168,7 @@ pub struct SettingsView {
     scroll: ScrollHandle,
     welcome: Option<Entity<Welcome>>,
     sample_pending: bool,
-    sample_player: Option<(TtsSample, Player)>,
+    sample_player: Option<(TtsSample, Box<dyn Session>)>,
     sample_error: Option<String>,
     _observer: Subscription,
     _episode_observer: Subscription,
@@ -201,6 +216,35 @@ impl SettingsView {
         self.welcome = None;
         self.scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
+    }
+
+    /// The list (`None`) or a detail screen, as the rows and the back button open them.
+    /// `welcome_step` is the 처음 실행 안내 step shown (0~6).
+    pub(super) fn show(
+        &mut self,
+        section: Option<Section>,
+        welcome_step: usize,
+        cx: &mut Context<Self>,
+    ) {
+        match section {
+            Some(section) => {
+                self.open_section(section, cx);
+                if let Some(welcome) = &self.welcome {
+                    welcome.update(cx, |welcome, cx| welcome.set_step(welcome_step, cx));
+                }
+            }
+            None => self.show_list(cx),
+        }
+    }
+
+    pub(super) fn type_engine_model(
+        &mut self,
+        card: usize,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.engines
+            .update(cx, |view, cx| view.type_model(card, text, cx))
     }
 
     fn open_section(&mut self, section: Section, cx: &mut Context<Self>) {
@@ -305,7 +349,9 @@ impl SettingsView {
         let current = &state.settings;
         let speed = current.audio_speed;
         let unavailable = state.finding_cli || state.cli_missing.is_some();
-        let can_sample = !unavailable && state.source == DataSource::Real && !self.sample_pending;
+        // Installed sessions (the design mockup) play the fake CLI's sample without a data folder.
+        let real = state.source == DataSource::Real || playback::installed(cx);
+        let can_sample = !unavailable && real && !self.sample_pending;
         let backends = TTS_BACKENDS.map(|(backend, id, label)| {
             let selected = current.audio_backend == backend;
             button(
@@ -428,7 +474,7 @@ impl SettingsView {
     fn play_sample(&mut self, cx: &mut Context<Self>) {
         let state = self.state.read(cx);
         if self.sample_pending
-            || state.source != DataSource::Real
+            || (state.source != DataSource::Real && !playback::installed(cx))
             || state.finding_cli
             || state.cli_missing.is_some()
         {
@@ -473,7 +519,7 @@ impl SettingsView {
                     view.update(cx, |view, cx| {
                         view.sample_pending = false;
                         match result {
-                            Ok(sample) => match Player::open(&sample.path) {
+                            Ok(sample) => match playback::open(&sample.path, cx) {
                                 Ok(player) => view.start_sample(sample, player, cx),
                                 Err(error) => view.sample_error = Some(error.to_string()),
                             },
@@ -490,7 +536,12 @@ impl SettingsView {
         });
     }
 
-    fn start_sample(&mut self, sample: TtsSample, player: Player, cx: &mut Context<Self>) {
+    fn start_sample(
+        &mut self,
+        sample: TtsSample,
+        player: Box<dyn Session>,
+        cx: &mut Context<Self>,
+    ) {
         // Pause the episode in place so both players cannot be heard at once.
         let episode = cx.global::<Handle>().0.clone();
         episode.update(cx, |episode, cx| {
@@ -505,7 +556,7 @@ impl SettingsView {
     fn data_home_card(&self, ui: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let path = state.data_home();
-        let can_open = state.source == DataSource::Real && !state.finding_cli && path.is_some();
+        let can_open = state.source != DataSource::Sample && !state.finding_cli && path.is_some();
         let can_change = state.can_change_data_home();
         let can_reset = can_change && state.has_custom_data_home;
         let disabled_reason = if state.source == DataSource::Sample {
@@ -531,7 +582,7 @@ impl SettingsView {
         .when(can_open, |el| {
             el.on_click(cx.listener(|this, _, _, cx| {
                 this.state.update(cx, |state, cx| {
-                    if let Err(error) = state.open_data_home() {
+                    if let Err(error) = state.open_data_home(cx) {
                         state.error =
                             Some(format!("Finder에서 저장 폴더를 열지 못했어요. {error}"));
                         cx.notify();

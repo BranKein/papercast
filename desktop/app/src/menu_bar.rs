@@ -1,5 +1,6 @@
 //! The menu bar item (D10): a status symbol and a small menu that outlive the window.
-//! The pure part (state to title and text) is here; the AppKit part is in `native`.
+//! The pure part (state to title, rows and commands) is here; the AppKit part is in
+//! `native`. The design mockup draws the same rows in its window without an `NSStatusItem`.
 
 #[cfg(target_os = "macos")]
 mod native;
@@ -47,7 +48,41 @@ impl PlaybackModel {
     }
 }
 
+/// One row of the menu, top to bottom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// A plain, greyed-out text line.
+    Line(String),
+    Action(&'static str, Command),
+    Separator,
+}
+
 impl Model {
+    /// The rows of the menu: status lines, the player, then window, auto run, stop, quit.
+    pub fn entries(&self) -> Vec<Entry> {
+        let mut entries: Vec<Entry> = self.lines.iter().cloned().map(Entry::Line).collect();
+        if let Some(playback) = &self.playback {
+            entries.push(Entry::Line(playback.title.clone()));
+            entries.push(Entry::Action(
+                playback.toggle_action(),
+                Command::TogglePlayback,
+            ));
+            entries.push(Entry::Action("15초 뒤로", Command::SkipBack));
+            entries.push(Entry::Action("15초 앞으로", Command::SkipForward));
+        }
+        entries.push(Entry::Separator);
+        entries.push(Entry::Action("창 열기", Command::OpenWindow));
+        if let Some(title) = self.auto_run_action() {
+            entries.push(Entry::Action(title, Command::ToggleAutoRun));
+        }
+        if self.can_stop {
+            entries.push(Entry::Action("중지", Command::Stop));
+        }
+        entries.push(Entry::Separator);
+        entries.push(Entry::Action("종료", Command::Quit));
+        entries
+    }
+
     fn auto_run_action(&self) -> Option<&'static str> {
         self.auto_run.map(|on| {
             if on {
@@ -160,6 +195,61 @@ fn stage_name(stage: Option<&str>) -> &str {
     }
 }
 
+/// The auto run switch the menu offers: only while the worker service can take it.
+pub fn auto_run_shown(state: &AppState) -> Option<bool> {
+    state.can_set_auto_run().then_some(state.settings.auto_run)
+}
+
+/// The menu for the app state and the shared player now, with `auto_run` as the switch.
+pub fn current(state: &Entity<AppState>, auto_run: Option<bool>, cx: &App) -> Model {
+    let state = state.read(cx);
+    let player = cx.global::<crate::areas::mini_player::Handle>().0.read(cx);
+    model(
+        state.status.as_ref(),
+        state.error.as_deref(),
+        auto_run,
+        player
+            .title()
+            .map(|title| (title, player.snapshot().playing)),
+    )
+}
+
+/// Does what a menu row asks. `open_window` opens (or raises) the main window.
+pub fn run(command: Command, state: &Entity<AppState>, open_window: fn(&mut App), cx: &mut App) {
+    use crate::areas::mini_player::Handle;
+
+    match command {
+        Command::OpenWindow => open_window(cx),
+        Command::Quit => cx.quit(),
+        Command::ToggleAutoRun => state.update(cx, |state, cx| {
+            state.set_auto_run(!state.settings.auto_run, cx);
+        }),
+        Command::TogglePlayback => {
+            let player = cx.global::<Handle>().0.clone();
+            player.update(cx, |player, cx| player.toggle(cx));
+        }
+        Command::SkipBack | Command::SkipForward => {
+            let player = cx.global::<Handle>().0.clone();
+            player.update(cx, |player, cx| {
+                player.skip(command == Command::SkipForward, cx)
+            });
+        }
+        Command::Stop => state.update(cx, |state, cx| {
+            state.with_cli(
+                cx,
+                |cli| cli.stop(),
+                |state, result, cx| {
+                    if let Err(error) = result {
+                        state.error = Some(error.to_string());
+                    }
+                    state.refresh(cx);
+                    cx.notify();
+                },
+            );
+        }),
+    }
+}
+
 /// Puts the item in the menu bar and keeps it in step with the app and player.
 /// `open_window` opens (or raises) the main window; the app keeps running without one.
 pub fn install(state: Entity<AppState>, open_window: fn(&mut App), cx: &mut App) {
@@ -176,55 +266,16 @@ pub fn install(state: Entity<AppState>, open_window: fn(&mut App), cx: &mut App)
             let inner = app.clone();
             // Deferred so it never runs inside a borrow of the app that is already open.
             let task = async move {
-                inner.update(|cx| match command {
-                    Command::OpenWindow => open_window(cx),
-                    Command::Quit => cx.quit(),
-                    Command::ToggleAutoRun => target.update(cx, |state, cx| {
-                        state.set_auto_run(!state.settings.auto_run, cx);
-                    }),
-                    Command::TogglePlayback => {
-                        let player = cx.global::<Handle>().0.clone();
-                        player.update(cx, |player, cx| player.toggle(cx));
-                    }
-                    Command::SkipBack | Command::SkipForward => {
-                        let player = cx.global::<Handle>().0.clone();
-                        player.update(cx, |player, cx| {
-                            player.skip(command == Command::SkipForward, cx)
-                        });
-                    }
-                    Command::Stop => target.update(cx, |state, cx| {
-                        state.with_cli(
-                            cx,
-                            |cli| cli.stop(),
-                            |state, result, cx| {
-                                if let Err(error) = result {
-                                    state.error = Some(error.to_string());
-                                }
-                                state.refresh(cx);
-                                cx.notify();
-                            },
-                        );
-                    }),
-                });
+                inner.update(|cx| run(command, &target, open_window, cx));
             };
             app.foreground_executor().spawn(task).detach();
         });
         let Some(item) = item else { return };
         let player = cx.global::<Handle>().0.clone();
         let app_state = state.clone();
-        let mini_player = player.clone();
         let shown = RefCell::new(None);
         let refresh = Rc::new(move |cx: &App| {
-            let state = app_state.read(cx);
-            let player = mini_player.read(cx);
-            let next = model(
-                state.status.as_ref(),
-                state.error.as_deref(),
-                state.can_set_auto_run().then_some(state.settings.auto_run),
-                player
-                    .title()
-                    .map(|title| (title, player.snapshot().playing)),
-            );
+            let next = current(&app_state, auto_run_shown(app_state.read(cx)), cx);
             let mut shown = shown.borrow_mut();
             if shown.as_ref() != Some(&next) {
                 item.apply(&next);
@@ -341,6 +392,43 @@ mod tests {
             .playback
             .unwrap();
         assert_eq!(playback.title, format!("{}…", "논".repeat(39)));
+    }
+
+    #[test]
+    fn entries_follow_the_model_in_menu_order() {
+        let mut status = sample_cli().status;
+        let running = model(Some(&status), None, Some(true), Some(("논문 제목", true)));
+        let entries = running.entries();
+        assert_eq!(entries[0], Entry::Line(running.lines[0].clone()));
+        assert!(entries.contains(&Entry::Line("논문 제목".into())));
+        let actions: Vec<Command> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Action(_, command) => Some(*command),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                Command::TogglePlayback,
+                Command::SkipBack,
+                Command::SkipForward,
+                Command::OpenWindow,
+                Command::ToggleAutoRun,
+                Command::Stop,
+                Command::Quit,
+            ]
+        );
+        status.running = None;
+        let idle = model(Some(&status), None, None, None).entries();
+        assert_eq!(
+            idle.iter()
+                .filter(|entry| matches!(entry, Entry::Action(..)))
+                .count(),
+            2
+        );
+        assert_eq!(idle.last(), Some(&Entry::Action("종료", Command::Quit)));
     }
 
     #[test]

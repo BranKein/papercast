@@ -27,6 +27,12 @@ pub struct TopBar {
 }
 
 impl TopBar {
+    /// Opens or closes the activity popover, as a click on the chip does.
+    pub(crate) fn set_popover_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.popover_open = open;
+        cx.notify();
+    }
+
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         Self {

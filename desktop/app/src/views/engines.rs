@@ -692,6 +692,16 @@ impl EnginesView {
         cx.notify();
     }
 
+    /// 직접 입력 in the card's 모델 picker, then `text` typed into its field.
+    pub(super) fn type_model(&mut self, index: usize, text: &str, cx: &mut Context<Self>) -> bool {
+        if index >= CARD_TITLES.len() || !self.loaded || self.busy {
+            return false;
+        }
+        self.choose_model(index, 0, CUSTOM_MODEL, cx);
+        self.model_inputs[index][0].update(cx, |input, cx| input.set_text(text, cx));
+        true
+    }
+
     fn save_model(&mut self, index: usize, field: usize, cx: &mut Context<Self>) {
         let raw = self.model_inputs[index][field].read(cx).text();
         if !raw.contains(['\r', '\n']) {

@@ -1,4 +1,4 @@
-use std::{fs, path::Path, time::Duration};
+use std::{io, path::Path, time::Duration};
 
 use gpui::{Div, FontWeight, HighlightStyle, StyledText, div, prelude::*, px, relative};
 use serde::Deserialize;
@@ -68,9 +68,13 @@ pub(super) struct SubtitleScript {
 }
 
 impl SubtitleScript {
-    pub(super) fn load(script: &Path, timings: Option<&Path>) -> Option<Self> {
-        let timings = timings.and_then(|path| fs::read_to_string(path).ok());
-        let script = fs::read_to_string(script.with_extension("json")).ok()?;
+    pub(super) fn load(
+        read: &dyn Fn(&Path) -> io::Result<String>,
+        script: &Path,
+        timings: Option<&Path>,
+    ) -> Option<Self> {
+        let timings = timings.and_then(|path| read(path).ok());
+        let script = read(&script.with_extension("json")).ok()?;
         Self::parse(&script, timings.as_deref())
     }
 
@@ -209,6 +213,8 @@ impl SubtitleScript {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     const SCRIPT: &str = r#"{
@@ -288,15 +294,20 @@ mod tests {
         let script = dir.join("script.json");
         let timings = dir.join("timings.json");
         fs::write(&script, SCRIPT).unwrap();
-        assert!(!SubtitleScript::load(&script, None).unwrap().has_timings());
+        let disk = |path: &Path| fs::read_to_string(path);
         assert!(
-            !SubtitleScript::load(&script, Some(&timings))
+            !SubtitleScript::load(&disk, &script, None)
+                .unwrap()
+                .has_timings()
+        );
+        assert!(
+            !SubtitleScript::load(&disk, &script, Some(&timings))
                 .unwrap()
                 .has_timings()
         );
         fs::write(&timings, TIMINGS).unwrap();
         assert!(
-            SubtitleScript::load(&script, Some(&timings))
+            SubtitleScript::load(&disk, &script, Some(&timings))
                 .unwrap()
                 .has_timings()
         );

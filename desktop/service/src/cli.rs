@@ -10,7 +10,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
+/// Re-exported so other `Cli` implementations can name `config_get`'s value type.
+pub use serde_json::Value;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -772,7 +773,7 @@ pub enum Call {
 }
 
 /// In-memory UI fixture; never reads or writes paper files.
-/// shortcut: references are IDs, add real source resolution only if UI tests need it.
+/// shortcut: references are IDs unless `check_refs` is on; it still resolves nothing online.
 #[derive(Debug, Default)]
 pub struct FakeCli {
     pub items: Vec<Item>,
@@ -782,6 +783,36 @@ pub struct FakeCli {
     pub prompts: BTreeMap<String, String>,
     pub phone: PhoneStatus,
     pub phone_connect_error: Option<&'static str>,
+    /// `add` reads arXiv IDs, DOIs and http(s) URLs like the CLI and reports anything else
+    /// in `AddResult.errors`; off, every reference is taken as given.
+    pub check_refs: bool,
+}
+
+/// The source of an `add` reference: arXiv `YYMM.NNNNN` (optionally `arXiv:`), a DOI
+/// starting with `10.`, or an http(s) URL. Anything else is a paper the fake cannot find.
+fn fake_source(reference: &str) -> Option<Source> {
+    let reference = reference.trim();
+    let lower = reference.to_ascii_lowercase();
+    let arxiv = lower.strip_prefix("arxiv:").unwrap_or(&lower);
+    let (kind, reference) = if arxiv.split_once('.').is_some_and(|(month, serial)| {
+        month.len() == 4
+            && matches!(serial.len(), 4 | 5)
+            && (month.to_owned() + serial)
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+    }) {
+        ("arxiv", arxiv.to_owned())
+    } else if lower.len() > 3 && lower.starts_with("10.") {
+        ("doi", lower)
+    } else if lower.starts_with("http://") || lower.starts_with("https://") {
+        ("url", reference.to_owned())
+    } else {
+        return None;
+    };
+    Some(Source {
+        kind: kind.into(),
+        reference,
+    })
 }
 
 const PROMPT_KINDS: [&str; 4] = ["review", "review_rules", "script_writer", "script_editor"];
@@ -837,7 +868,8 @@ impl FakeCli {
             .ok_or_else(|| fake_error(3, "not_found", "Item does not exist"))
     }
 
-    fn refresh(item: &mut Item) {
+    /// Sets `item.status` from its stages up to the target, as the CLI reports it.
+    pub fn refresh(item: &mut Item) {
         let target = match item.target {
             Target::Review => 2,
             Target::Script => 3,
@@ -969,10 +1001,28 @@ impl Cli for FakeCli {
             errors: Vec::new(),
         };
         for reference in references {
-            let existing = self
-                .items
-                .iter()
-                .position(|item| item.source.reference == *reference);
+            let source = if self.check_refs {
+                let Some(source) = fake_source(reference) else {
+                    result.errors.push(AddError {
+                        reference: reference.clone(),
+                        code: "not_found".into(),
+                        message: "논문을 찾지 못했어요".into(),
+                    });
+                    continue;
+                };
+                source
+            } else {
+                Source {
+                    kind: "fake".into(),
+                    reference: reference.clone(),
+                }
+            };
+            let existing = self.items.iter().position(|item| {
+                item.source.reference == source.reference
+                    || (self.check_refs
+                        && fake_source(&item.source.reference)
+                            .is_some_and(|known| known.reference == source.reference))
+            });
             let created = existing.is_none();
             let index = existing.unwrap_or(self.items.len());
             if created {
@@ -982,16 +1032,18 @@ impl Cli for FakeCli {
                     .map(|item| item.position)
                     .fold(0.0, f64::max)
                     + 1.0;
+                let id = if self.check_refs {
+                    format!("{}-{}", source.kind, source.reference)
+                } else {
+                    reference.clone()
+                };
                 self.items.push(Item {
-                    id: reference.clone(),
+                    id,
                     title: None,
                     authors: Vec::new(),
                     year: None,
                     venue: None,
-                    source: Source {
-                        kind: "fake".into(),
-                        reference: reference.clone(),
-                    },
+                    source,
                     target: options.target.unwrap_or(Target::Review),
                     status: "queued".into(),
                     stages: STAGES
@@ -2073,5 +2125,85 @@ if [ -f fail ]; then exit 1; fi
         assert_eq!(error.exit_code, Some(1));
         assert_eq!(error.error.unwrap().message, "Unknown placeholder");
         fixture.assert_set_input("{{unknown}}");
+    }
+
+    fn checked_fake() -> FakeCli {
+        let mut fake = FakeCli {
+            check_refs: true,
+            ..FakeCli::default()
+        };
+        fake.add(
+            &["2611.01234".into(), "10.5555/done".into()],
+            &AddOptions::default(),
+        )
+        .unwrap();
+        let done = &mut fake.items[1];
+        for stage in done.stages.values_mut() {
+            stage.state = "done".into();
+        }
+        FakeCli::refresh(done);
+        fake
+    }
+
+    #[test]
+    fn checked_add_tells_new_queued_finished_and_unknown_references_apart() {
+        let mut fake = checked_fake();
+        let asked: Vec<String> = [
+            "https://example.org/new.pdf",
+            "arXiv:2611.01234",
+            "10.5555/DONE",
+            "attention paper",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let result = fake.add(&asked, &AddOptions::default()).unwrap();
+        assert_eq!(result.created, [true, false, false]);
+        let statuses: Vec<_> = result
+            .items
+            .iter()
+            .map(|item| item.status.as_str())
+            .collect();
+        assert_eq!(statuses, ["queued", "queued", "ready"]);
+        assert_eq!(result.items[0].id, "url-https://example.org/new.pdf");
+        assert_eq!(result.items[0].source.kind, "url");
+        assert_eq!(result.items[1].id, "arxiv-2611.01234");
+        assert_eq!(
+            result.errors,
+            [AddError {
+                reference: "attention paper".into(),
+                code: "not_found".into(),
+                message: "논문을 찾지 못했어요".into(),
+            }]
+        );
+        // The new item waits at the bottom of the queue.
+        let queue = fake.list(&ListOptions::default()).unwrap();
+        assert_eq!(queue.last().unwrap().id, "url-https://example.org/new.pdf");
+        assert_eq!(fake.items.len(), 3);
+    }
+
+    #[test]
+    fn unchecked_add_still_takes_any_reference_as_its_id() {
+        let mut fake = FakeCli::default();
+        let result = fake.add(&["paper".into()], &AddOptions::default()).unwrap();
+        assert_eq!(
+            (result.items[0].id.as_str(), result.created[0]),
+            ("paper", true)
+        );
+        assert!(result.errors.is_empty());
+    }
+
+    #[test]
+    fn remove_and_retry_change_the_counts_status_reports() {
+        let mut fake = checked_fake();
+        let failed = &mut fake.items[0];
+        failed.stages.get_mut("fetch").unwrap().state = "failed".into();
+        FakeCli::refresh(failed);
+        assert_eq!(fake.status().unwrap().queue["failed"], 1);
+        fake.retry("arxiv-2611.01234", None).unwrap();
+        let queue = fake.status().unwrap().queue;
+        assert_eq!((queue["failed"], queue["queued"]), (0, 1));
+        fake.remove("doi-10.5555/done", false).unwrap();
+        let queue = fake.status().unwrap().queue;
+        assert_eq!((queue["ready"], fake.items.len()), (0, 1));
     }
 }

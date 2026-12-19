@@ -169,6 +169,20 @@ impl PromptsView {
         view
     }
 
+    /// Shows the prompt `kind`, as clicking it in the list does, even while a load is
+    /// still running (that load's result is then dropped).
+    pub(super) fn show(&mut self, kind: &str, cx: &mut Context<Self>) {
+        if self.pending {
+            self.request += 1;
+            self.pending = false;
+        }
+        self.stash_draft(cx);
+        self.detail = None;
+        self.selected = Some(kind.to_owned());
+        self.load(self.kinds.is_empty(), None, cx);
+        cx.notify();
+    }
+
     fn stash_draft(&mut self, cx: &Context<Self>) {
         if let Some(detail) = &self.detail {
             remember_draft(&mut self.drafts, detail, self.editor.read(cx).text());
