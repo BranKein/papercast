@@ -122,11 +122,20 @@ pub struct MiniPlayer {
 
 impl MiniPlayer {
     pub fn new(state: Entity<AppState>) -> Self {
+        Self::with_store(state, PlaybackStore::load(store_path()))
+    }
+
+    /// Speed and positions live only in memory; `playback.json` is never read or written.
+    pub fn in_memory(state: Entity<AppState>) -> Self {
+        Self::with_store(state, PlaybackStore::load(None))
+    }
+
+    fn with_store(state: Entity<AppState>, store: PlaybackStore) -> Self {
         Self {
             player: None,
             item: None,
             title: String::new(),
-            store: PlaybackStore::load(store_path()),
+            store,
             state,
             playback_home: None,
             progress: Arc::default(),

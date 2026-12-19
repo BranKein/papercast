@@ -248,7 +248,8 @@ impl Library {
         let Some(importer) = self.importing.as_mut() else {
             return;
         };
-        if self.changing || importer.picking {
+        // An isolated state (the design mockup) treats the system file dialog as cancelled.
+        if self.changing || importer.picking || self.state.read(cx).isolated() {
             return;
         }
         importer.picking = true;

@@ -24,6 +24,7 @@ use gpui::{
 };
 
 pub use route::Route;
+pub use sample::sample_cli;
 pub use settings::Settings;
 pub use state::AppState;
 pub use theme::{Mode, Palette};
@@ -38,6 +39,12 @@ impl Global for Resident {}
 pub fn init(settings: Settings, cx: &mut App) {
     actions::bind_keys(cx);
     theme::Theme::set(cx, settings.palette, settings.mode);
+}
+
+/// Registers the player `Shell` and the views share. It never reads `playback.json`.
+pub fn install_memory_player(state: Entity<AppState>, cx: &mut App) {
+    let player = cx.new(|_| areas::mini_player::MiniPlayer::in_memory(state));
+    cx.set_global(areas::mini_player::Handle(player));
 }
 
 /// Options of the main window: 1280×800pt content, centered.

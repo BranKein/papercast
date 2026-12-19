@@ -89,6 +89,11 @@ impl Shell {
         )
     }
 
+    /// Shows `route` the way the rail and shortcuts do (for front ends that pick the start screen).
+    pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
+        self.go_to(route, cx);
+    }
+
     fn go_to(&mut self, route: Route, cx: &mut Context<Self>) {
         if (self.route == Route::Settings) != (route == Route::Settings) {
             self.views.set_settings_open(route == Route::Settings, cx);

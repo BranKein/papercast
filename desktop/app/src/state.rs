@@ -77,6 +77,8 @@ pub struct AppState {
     auto_run_pending: bool,
     saving_settings: bool,
     cli: Arc<Mutex<CliSlot>>,
+    /// Built by `from_cli`: no CLI discovery, files, dialogs or services.
+    isolated: bool,
 }
 
 fn app_config_path(home: Option<&Path>) -> Option<PathBuf> {
@@ -214,12 +216,38 @@ fn listening_time(listening: Option<&Listening>) -> Option<SystemTime> {
 
 impl AppState {
     pub fn new(settings: Settings, cx: &mut Context<Self>) -> Self {
-        let mut state = Self {
-            source: if std::env::var("PAPERCAST_DATA").is_ok_and(|value| value == "sample") {
-                DataSource::Sample
-            } else {
-                DataSource::Real
-            },
+        let source = if std::env::var("PAPERCAST_DATA").is_ok_and(|value| value == "sample") {
+            DataSource::Sample
+        } else {
+            DataSource::Real
+        };
+        let mut state = Self::empty(source, settings);
+        state.find_cli(None, cx);
+        Self::refresh_periodically(cx);
+        state
+    }
+
+    /// State over a given CLI (the design mockup's in-memory one). It reads no environment,
+    /// app profile, keychain or files, and starts no worker service, so run, stop and auto
+    /// run stay unavailable. `DataSource::Sample` keeps the paths that open folders, send
+    /// notifications or log in a phone disabled.
+    pub fn from_cli(settings: Settings, cli: Box<dyn Cli + Send>, cx: &mut Context<Self>) -> Self {
+        let mut state = Self::empty(DataSource::Sample, settings);
+        state.isolated = true;
+        state.cli = Arc::new(Mutex::new(Some(cli)));
+        state.refresh(cx);
+        Self::refresh_periodically(cx);
+        state
+    }
+
+    /// Whether file dialogs and CLI discovery must stay closed (see `from_cli`).
+    pub fn isolated(&self) -> bool {
+        self.isolated
+    }
+
+    fn empty(source: DataSource, settings: Settings) -> Self {
+        Self {
+            source,
             items: Vec::new(),
             status: None,
             events: VecDeque::new(),
@@ -242,8 +270,11 @@ impl AppState {
             auto_run_pending: false,
             saving_settings: false,
             cli: Arc::new(Mutex::new(None)),
-        };
-        state.find_cli(None, cx);
+            isolated: false,
+        }
+    }
+
+    fn refresh_periodically(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(REFRESH_EVERY).await;
@@ -262,11 +293,10 @@ impl AppState {
             }
         })
         .detach();
-        state
     }
 
     pub fn find_cli(&mut self, selected: Option<PathBuf>, cx: &mut Context<Self>) {
-        if self.finding_cli {
+        if self.finding_cli || self.isolated {
             return;
         }
         self.finding_cli = true;
@@ -1116,31 +1146,27 @@ mod tests {
     }
 
     fn state() -> AppState {
-        AppState {
-            items: Vec::new(),
-            status: None,
-            events: VecDeque::new(),
-            error: None,
-            settings: Settings::default(),
-            source: DataSource::Sample,
-            cli_missing: None,
-            finding_cli: false,
-            run: RunState::Idle,
-            run_notice: None,
-            has_custom_data_home: false,
-            service: None,
-            run_messages: None,
-            run_requested: false,
-            refreshing: false,
-            refreshing_usage: false,
-            usage: BTreeMap::new(),
-            usage_cli: Arc::new(Mutex::new(None)),
-            process_cli: None,
-            refresh_pending: false,
-            auto_run_pending: false,
-            saving_settings: false,
-            cli: Arc::new(Mutex::new(Some(Box::new(FakeCli::default())))),
-        }
+        let mut state = AppState::empty(DataSource::Sample, Settings::default());
+        state.cli = Arc::new(Mutex::new(Some(Box::new(FakeCli::default()))));
+        state
+    }
+
+    #[test]
+    fn an_isolated_state_offers_no_service_folder_or_phone_paths() {
+        let mut state = state();
+        state.isolated = true;
+        assert!(state.isolated());
+        assert!(!state.can_run());
+        assert!(!state.can_stop());
+        assert!(!state.can_set_auto_run());
+        assert!(!state.can_change_data_home());
+        assert!(state.phone_cli().is_none());
+        assert!(
+            state
+                .replace_service(Some(WorkerConfig::default()))
+                .is_none()
+        );
+        assert!(state.service.is_none());
     }
 
     #[test]
