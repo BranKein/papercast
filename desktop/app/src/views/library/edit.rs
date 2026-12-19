@@ -35,6 +35,10 @@ impl Editor {
         }
     }
 
+    pub fn set_year(&self, year: &str, cx: &mut gpui::App) {
+        self.year.update(cx, |input, cx| input.set_text(year, cx));
+    }
+
     /// Only what the user changed, so a value the worker filled in meanwhile is not overwritten.
     /// `None` means nothing changed.
     pub fn fields(&self, cx: &gpui::App) -> Result<Option<EditFields>, String> {

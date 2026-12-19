@@ -248,6 +248,18 @@ impl MiniPlayer {
         cx.notify();
     }
 
+    /// Stops and hides the player without saving the position. Only for front ends that
+    /// start a screen state over (the design mockup); the app has no close control.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.ticker = None;
+        self.player = None;
+        self.item = None;
+        self.playing = false;
+        self.subtitles = false;
+        self.error = None;
+        cx.notify();
+    }
+
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         if self.player.is_some() {
             if !self.playing && self.at_end() && !self.seek_to(Duration::ZERO, cx) {

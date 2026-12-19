@@ -14,8 +14,9 @@ use crate::{
     widgets::{ButtonKind, button},
 };
 
-#[derive(Clone, Copy)]
-pub(super) enum Document {
+/// A document of the library reader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Document {
     Review,
     Script,
 }

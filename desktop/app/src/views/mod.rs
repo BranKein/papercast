@@ -11,6 +11,7 @@ use gpui::{AppContext as _, Context, Entity, IntoElement};
 
 use crate::{route::Route, state::AppState, theme::Colors};
 
+pub use library::{Document as LibraryDocument, ImportFile};
 pub use samples::Origin;
 pub use settings::Section as SettingsSection;
 
@@ -74,6 +75,36 @@ impl Views {
     pub fn start_import(&self, cx: &mut gpui::App) {
         self.library
             .update(cx, |library, cx| library.start_import(cx));
+    }
+
+    pub fn pick_import(&self, file: ImportFile, cx: &mut gpui::App) {
+        self.library
+            .update(cx, |library, cx| library.pick_import(file, cx));
+    }
+
+    pub fn submit_import(&self, cx: &mut gpui::App) {
+        self.library
+            .update(cx, |library, cx| library.submit_import(cx));
+    }
+
+    pub fn edit_item(&self, id: &str, year: Option<&str>, save: bool, cx: &mut gpui::App) {
+        self.library
+            .update(cx, |library, cx| library.edit_item(id, year, save, cx));
+    }
+
+    pub fn start_remake(&self, id: &str, new_version: bool, cx: &mut gpui::App) {
+        self.library
+            .update(cx, |library, cx| library.start_remake(id, new_version, cx));
+    }
+
+    pub fn show_document(&self, document: LibraryDocument, cx: &mut gpui::App) {
+        self.library
+            .update(cx, |library, cx| library.show_document(document, cx));
+    }
+
+    pub fn play_episode(&self, id: &str, resume: bool, cx: &mut gpui::App) {
+        self.library
+            .update(cx, |library, cx| library.play_episode(id, resume, cx));
     }
 }
 

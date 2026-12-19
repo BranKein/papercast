@@ -20,7 +20,7 @@ use crate::{
     settings::Settings,
     state::AppState,
     theme::{FONT_UI, FS_SM, Theme},
-    views::{self, Origin, SettingsSection, Views},
+    views::{self, ImportFile, LibraryDocument, Origin, SettingsSection, Views},
 };
 
 pub struct Shell {
@@ -248,6 +248,61 @@ impl Shell {
     pub fn close_add_paper(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.add_paper
             .update(cx, |dialog, cx| dialog.close(window, cx));
+    }
+
+    /// 가져오기, as ⌘I opens it.
+    pub fn open_import(&mut self, cx: &mut Context<Self>) {
+        self.go_to(Route::Library, cx);
+        self.views.start_import(cx);
+    }
+
+    /// 파일 고르기 of one import file; an installed `Files` picker answers.
+    pub fn pick_import_file(&mut self, file: ImportFile, cx: &mut Context<Self>) {
+        self.views.pick_import(file, cx);
+    }
+
+    /// 가져오기 of the open import form.
+    pub fn submit_import(&mut self, cx: &mut Context<Self>) {
+        self.views.submit_import(cx);
+    }
+
+    /// 정보 고치기 on the open detail of `id`, `year` typed in, then 저장 when `save`.
+    pub fn edit_item(&mut self, id: &str, year: Option<&str>, save: bool, cx: &mut Context<Self>) {
+        self.views.edit_item(id, year, save, cx);
+    }
+
+    /// 다시 만들기, or 다른 버전으로 만들기 when `new_version`, on the open detail of `id`.
+    pub fn start_remake(&mut self, id: &str, new_version: bool, cx: &mut Context<Self>) {
+        self.views.start_remake(id, new_version, cx);
+    }
+
+    /// The 리뷰 or 대본 tab of the open library detail.
+    pub fn open_document(&mut self, document: LibraryDocument, cx: &mut Context<Self>) {
+        self.views.show_document(document, cx);
+    }
+
+    /// 재생 (이어서 듣기 when `resume`) on the library detail of `id`.
+    pub fn play_episode(&mut self, id: &str, resume: bool, cx: &mut Context<Self>) {
+        self.views.play_episode(id, resume, cx);
+    }
+
+    /// The mini player's ▶/❚❚, as the playback key does.
+    pub fn toggle_playback(&mut self, cx: &mut Context<Self>) {
+        self.mini_player.update(cx, |player, cx| player.toggle(cx));
+    }
+
+    /// The 자막 toggle of the player, set to `on`.
+    pub fn set_subtitles(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.mini_player.update(cx, |player, cx| {
+            if player.subtitles() != on {
+                player.toggle_subtitles(cx);
+            }
+        });
+    }
+
+    /// Stops and hides the mini player without saving the position.
+    pub fn close_player(&mut self, cx: &mut Context<Self>) {
+        self.mini_player.update(cx, |player, cx| player.close(cx));
     }
 
     /// 추천 with an origin filter and an open card.

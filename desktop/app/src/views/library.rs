@@ -33,9 +33,11 @@ mod review;
 mod subtitles;
 use edit::Editor;
 use episode::{DetailTab, made_info};
+pub use import::FileKind as ImportFile;
 use import::Importer;
 use remake::Remaker;
-use review::{Document, Reader};
+pub use review::Document;
+use review::Reader;
 
 const STAGES: [(&str, &str); 4] = [
     ("fetch", "PDF"),
@@ -588,7 +590,7 @@ impl Library {
             .or_else(|| self.imported_item.as_ref().filter(|item| item.id == id))
     }
 
-    fn start_remake(&mut self, id: &str, new_version: bool, cx: &mut Context<Self>) {
+    pub(super) fn start_remake(&mut self, id: &str, new_version: bool, cx: &mut Context<Self>) {
         if self.changing
             || self.editing.is_some()
             || self.importing.is_some()
@@ -683,6 +685,52 @@ impl Library {
                         .ok();
                 },
             );
+        });
+    }
+
+    /// 정보 고치기 on the detail of `id`, with `year` typed into the form, then 저장 if `save`.
+    pub(super) fn edit_item(
+        &mut self,
+        id: &str,
+        year: Option<&str>,
+        save: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_edit(id, cx);
+        if let (Some(year), Some(editor)) = (year, &self.editing) {
+            editor.set_year(year, cx);
+        }
+        if save {
+            self.save_edit(cx);
+        }
+    }
+
+    /// The 리뷰 or 대본 tab of the open detail.
+    pub(super) fn show_document(&mut self, document: Document, cx: &mut Context<Self>) {
+        let path = self.selected.as_deref().and_then(|id| {
+            let item = self.detail_item(id, cx)?;
+            self.item_file(item, document.key(), cx)
+        });
+        if let Some(path) = path {
+            self.open_document(document, path, cx);
+        }
+    }
+
+    /// What 재생 (이어서 듣기 when `resume` and there is a point) on the detail of `id` does.
+    pub(super) fn play_episode(&mut self, id: &str, resume: bool, cx: &mut Context<Self>) {
+        let Some(item) = self.detail_item(id, cx).cloned() else {
+            return;
+        };
+        let Some(path) = self.item_file(&item, "audio", cx) else {
+            return;
+        };
+        let start = resume
+            .then(|| self.player.read(cx).resume_point(&item, cx))
+            .flatten();
+        let has_script = episode::tab_available(&item, DetailTab::Script);
+        let title = item_title(&item).to_owned();
+        self.player.update(cx, |player, cx| {
+            player.play(item.id.clone(), path, title, start, has_script, cx);
         });
     }
 

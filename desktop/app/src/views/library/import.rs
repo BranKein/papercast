@@ -17,8 +17,9 @@ use crate::{
     widgets::{ButtonKind, button},
 };
 
-#[derive(Clone, Copy)]
-enum FileKind {
+/// One file of the import form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
     Audio,
     Review,
     Pdf,
@@ -319,7 +320,13 @@ impl Library {
         cx.notify();
     }
 
-    fn submit_import(&mut self, cx: &mut Context<Self>) {
+    /// What 파일 고르기 of `kind` does.
+    pub(in crate::views) fn pick_import(&mut self, kind: FileKind, cx: &mut Context<Self>) {
+        let (_, label, formats) = FileKind::ALL[kind as usize];
+        self.pick_import_file(kind, label, formats, cx);
+    }
+
+    pub(in crate::views) fn submit_import(&mut self, cx: &mut Context<Self>) {
         let Some(importer) = self.importing.as_mut() else {
             return;
         };
