@@ -30,7 +30,7 @@ pub use playback::{OpenSession, Session};
 pub use route::Route;
 pub use run::RunState;
 pub use sample::sample_cli;
-pub use settings::Settings;
+pub use settings::{Settings, SubtitleStyle};
 pub use state::{AppState, CLI_MISSING_MESSAGE, CliMissing};
 pub use theme::{Mode, Palette};
 pub use ui::Shell;
