@@ -131,14 +131,12 @@ fn pick_data_home(state: Entity<AppState>, cx: &mut App) {
         multiple: false,
         prompt: Some("저장 폴더 선택".into()),
     };
-    // An isolated state (the design mockup) without its own picker never opens the system one.
-    match files::picker(cx) {
-        Some(pick) => finish_data_home_pick(state, pick(&options), cx),
-        None if state.read(cx).isolated() => {}
-        None => {
-            let picked = cx.prompt_for_paths(options);
+    let isolated = state.read(cx).isolated();
+    match files::prompt(cx, isolated, options) {
+        files::Prompt::Ready(picked) => finish_data_home_pick(state, picked, cx),
+        files::Prompt::Dialog(picked) => {
             cx.spawn(async move |cx| {
-                let picked = Picked::from_dialog(picked.await);
+                let picked = picked.await;
                 cx.update(|cx| finish_data_home_pick(state, picked, cx));
             })
             .detach();

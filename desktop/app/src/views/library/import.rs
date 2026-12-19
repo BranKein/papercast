@@ -250,11 +250,7 @@ impl Library {
         let Some(importer) = self.importing.as_mut() else {
             return;
         };
-        let picker = files::picker(cx);
-        // An isolated state (the design mockup) without its own picker treats the system file
-        // dialog as cancelled.
-        if self.changing || importer.picking || (picker.is_none() && self.state.read(cx).isolated())
-        {
+        if self.changing || importer.picking {
             return;
         }
         importer.picking = true;
@@ -265,20 +261,20 @@ impl Library {
             multiple: false,
             prompt: Some("파일 고르기".into()),
         };
-        if let Some(pick) = picker {
-            let picked = pick(&options);
-            self.finish_pick(kind, label, formats, picked, cx);
-            return;
+        let isolated = self.state.read(cx).isolated();
+        match files::prompt(cx, isolated, options) {
+            files::Prompt::Ready(picked) => self.finish_pick(kind, label, formats, picked, cx),
+            files::Prompt::Dialog(picked) => {
+                cx.spawn(async move |view, cx| {
+                    let picked = picked.await;
+                    view.update(cx, |view, cx| {
+                        view.finish_pick(kind, label, formats, picked, cx)
+                    })
+                    .ok();
+                })
+                .detach();
+            }
         }
-        let picked = cx.prompt_for_paths(options);
-        cx.spawn(async move |view, cx| {
-            let picked = Picked::from_dialog(picked.await);
-            view.update(cx, |view, cx| {
-                view.finish_pick(kind, label, formats, picked, cx)
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn finish_pick(

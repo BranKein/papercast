@@ -3,6 +3,7 @@ use std::path::Path;
 use gpui::{App, Div, Entity, FontWeight, PathPromptOptions, div, prelude::*};
 
 use crate::{
+    files::{self, Picked},
     state::{AppState, CLI_MISSING_MESSAGE},
     theme::{Colors, FONT_MONO, FONT_UI, FS_LG, FS_SM, R_LG, SP_1, SP_2, SP_3, SP_4},
     widgets::{ButtonKind, button},
@@ -103,23 +104,36 @@ fn install_command() -> String {
 }
 
 fn pick_file(state: Entity<AppState>, cx: &mut App) {
-    let picked = cx.prompt_for_paths(PathPromptOptions {
+    let isolated = state.read(cx).isolated();
+    let options = PathPromptOptions {
         files: true,
         directories: false,
         multiple: false,
         prompt: Some("papercast-cli 선택".into()),
-    });
-    cx.spawn(async move |cx| match picked.await {
-        Ok(Ok(Some(paths))) => {
+    };
+    match files::prompt(cx, isolated, options) {
+        files::Prompt::Ready(picked) => finish_pick(&state, picked, cx),
+        files::Prompt::Dialog(picked) => {
+            cx.spawn(async move |cx| {
+                let picked = picked.await;
+                cx.update(|cx| finish_pick(&state, picked, cx));
+            })
+            .detach();
+        }
+    }
+}
+
+fn finish_pick(state: &Entity<AppState>, picked: Picked, cx: &mut App) {
+    match picked {
+        Picked::Paths(paths) => {
             if let Some(path) = paths.into_iter().next() {
                 state.update(cx, |state, cx| state.find_cli(Some(path), cx));
             }
         }
-        Ok(Ok(None)) => {}
-        _ => state.update(cx, |state, cx| {
+        Picked::Cancelled => {}
+        Picked::Failed => state.update(cx, |state, cx| {
             state.cli_selection_failed("파일 선택 창을 열지 못했어요.".into());
             cx.notify();
         }),
-    })
-    .detach();
+    }
 }
