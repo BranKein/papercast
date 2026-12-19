@@ -240,6 +240,16 @@ impl AppState {
         state
     }
 
+    /// Swaps the CLI of a `from_cli` state (the mockup's data reset) and reads it again.
+    /// Jobs already queued finish on the old CLI, and a refresh that read the old one is
+    /// dropped, so nothing written before the swap reaches the new data.
+    pub fn replace_cli(&mut self, cli: Box<dyn Cli + Send>, cx: &mut Context<Self>) {
+        if self.isolated {
+            self.cli = Arc::new(Mutex::new(Some(cli)));
+            self.refresh(cx);
+        }
+    }
+
     /// Whether file dialogs and CLI discovery must stay closed (see `from_cli`).
     pub fn isolated(&self) -> bool {
         self.isolated
@@ -678,12 +688,15 @@ impl AppState {
         self.refresh_pending = false;
         self.refreshing = true;
         let resume_auto_run = self.auto_run_pending;
+        let slot = self.cli.clone();
         self.with_cli(
             cx,
             |cli| snapshot(cli),
             move |this, result, cx| {
                 this.refreshing = false;
-                if !this.finding_cli && this.cli_missing.is_none() {
+                if !Arc::ptr_eq(&slot, &this.cli) {
+                    this.refresh_pending = true;
+                } else if !this.finding_cli && this.cli_missing.is_none() {
                     this.apply_snapshot(result);
                     if resume_auto_run && std::mem::take(&mut this.auto_run_pending) {
                         this.apply_auto_run(true);
