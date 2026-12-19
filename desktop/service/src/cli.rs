@@ -10,7 +10,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
+/// Re-exported so other `Cli` implementations can name `config_get`'s value type.
+pub use serde_json::Value;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
