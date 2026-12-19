@@ -239,6 +239,25 @@ impl Library {
             .children(stage_flow(&item_stages(item), c))
     }
 
+    /// The list on the 전부 (`all`) or 끝난 것 tab, or the detail of `item`: what the tabs,
+    /// a row and the back button open. Closes the reader and an import form.
+    pub(super) fn show(&mut self, item: Option<String>, all: bool, cx: &mut Context<Self>) {
+        self.show_all = all;
+        self.reader = None;
+        self.importing = None;
+        match item {
+            Some(id) => self.select_item(id, cx),
+            None => {
+                self.selected = None;
+                self.editing = None;
+                self.remaking = None;
+                self.imported_item = None;
+                self.import_warnings.clear();
+                cx.notify();
+            }
+        }
+    }
+
     fn select_item(&mut self, id: String, cx: &mut Context<Self>) {
         if self
             .imported_item

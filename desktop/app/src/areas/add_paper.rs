@@ -225,7 +225,25 @@ impl AddPaper {
         cx.notify();
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the dialog with `refs` in the input, and submits them when `submit` is set,
+    /// as typing them and pressing [넣기] does.
+    pub(crate) fn open_with(
+        &mut self,
+        refs: &str,
+        submit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open(window, cx);
+        if !self.busy {
+            self.refs = refs.to_owned();
+        }
+        if submit {
+            self.submit(window, cx);
+        }
+    }
+
+    pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.open {
             return;
         }

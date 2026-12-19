@@ -24,11 +24,13 @@ use gpui::{
 };
 
 pub use route::Route;
+pub use run::RunState;
 pub use sample::sample_cli;
 pub use settings::Settings;
-pub use state::AppState;
+pub use state::{AppState, CLI_MISSING_MESSAGE, CliMissing};
 pub use theme::{Mode, Palette};
 pub use ui::Shell;
+pub use views::{Origin, SettingsSection};
 
 /// The shared state, kept alive by the app so it survives closing every window.
 struct Resident(Entity<AppState>);

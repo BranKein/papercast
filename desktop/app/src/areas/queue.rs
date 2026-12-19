@@ -170,6 +170,12 @@ impl QueuePanel {
         }
     }
 
+    /// Opens the ⋯ menu of the row `id` (`None` closes it), as a click on ⋯ does.
+    pub(crate) fn set_open_menu(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.open_menu = id;
+        cx.notify();
+    }
+
     fn close_menu(&mut self, cx: &mut Context<Self>) {
         self.open_menu = None;
         cx.notify();

@@ -61,8 +61,9 @@ const TTS_BACKENDS: [(AudioBackend, &str, &str); 2] = [
     ),
 ];
 
+/// A settings detail screen (the rows of the settings list).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Section {
+pub enum Section {
     Appearance,
     AutoRun,
     Voice,
@@ -201,6 +202,25 @@ impl SettingsView {
         self.welcome = None;
         self.scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
+    }
+
+    /// The list (`None`) or a detail screen, as the rows and the back button open them.
+    /// `welcome_step` is the 처음 실행 안내 step shown (0~6).
+    pub(super) fn show(
+        &mut self,
+        section: Option<Section>,
+        welcome_step: usize,
+        cx: &mut Context<Self>,
+    ) {
+        match section {
+            Some(section) => {
+                self.open_section(section, cx);
+                if let Some(welcome) = &self.welcome {
+                    welcome.update(cx, |welcome, cx| welcome.set_step(welcome_step, cx));
+                }
+            }
+            None => self.show_list(cx),
+        }
     }
 
     fn open_section(&mut self, section: Section, cx: &mut Context<Self>) {
