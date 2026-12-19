@@ -36,6 +36,13 @@ pub use theme::{Mode, Palette};
 pub use ui::Shell;
 pub use views::{ImportFile, LibraryDocument, Origin, SettingsSection};
 
+/// The menu bar menu (D10) as rows and commands, for drawing it without the menu bar item.
+pub mod menu {
+    pub use crate::menu_bar::{
+        Command, Entry, Model, PlaybackModel, auto_run_shown, current, model, run,
+    };
+}
+
 /// The shared state, kept alive by the app so it survives closing every window.
 struct Resident(Entity<AppState>);
 

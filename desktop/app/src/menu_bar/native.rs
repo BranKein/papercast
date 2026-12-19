@@ -10,7 +10,19 @@ use objc2::{
 use objc2_app_kit::{NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength};
 use objc2_foundation::NSString;
 
-use super::{Command, Model};
+use super::{Command, Entry, Model};
+
+fn selector(command: Command) -> objc2::runtime::Sel {
+    match command {
+        Command::OpenWindow => sel!(openWindow:),
+        Command::ToggleAutoRun => sel!(toggleAutoRun:),
+        Command::TogglePlayback => sel!(togglePlayback:),
+        Command::SkipBack => sel!(skipBack:),
+        Command::SkipForward => sel!(skipForward:),
+        Command::Stop => sel!(stopRun:),
+        Command::Quit => sel!(quitApp:),
+    }
+}
 
 struct Handler(Box<dyn Fn(Command)>);
 
@@ -91,25 +103,15 @@ impl StatusItem {
         }
         let menu = NSMenu::new(self.mtm);
         menu.setAutoenablesItems(false);
-        for line in &model.lines {
-            menu.addItem(&self.entry(line, None));
+        for entry in model.entries() {
+            match entry {
+                Entry::Line(line) => menu.addItem(&self.entry(&line, None)),
+                Entry::Action(title, command) => {
+                    menu.addItem(&self.entry(title, Some(selector(command))))
+                }
+                Entry::Separator => menu.addItem(&NSMenuItem::separatorItem(self.mtm)),
+            }
         }
-        if let Some(playback) = &model.playback {
-            menu.addItem(&self.entry(&playback.title, None));
-            menu.addItem(&self.entry(playback.toggle_action(), Some(sel!(togglePlayback:))));
-            menu.addItem(&self.entry("15초 뒤로", Some(sel!(skipBack:))));
-            menu.addItem(&self.entry("15초 앞으로", Some(sel!(skipForward:))));
-        }
-        menu.addItem(&NSMenuItem::separatorItem(self.mtm));
-        menu.addItem(&self.entry("창 열기", Some(sel!(openWindow:))));
-        if let Some(title) = model.auto_run_action() {
-            menu.addItem(&self.entry(title, Some(sel!(toggleAutoRun:))));
-        }
-        if model.can_stop {
-            menu.addItem(&self.entry("중지", Some(sel!(stopRun:))));
-        }
-        menu.addItem(&NSMenuItem::separatorItem(self.mtm));
-        menu.addItem(&self.entry("종료", Some(sel!(quitApp:))));
         self.item.setMenu(Some(&menu));
     }
 
