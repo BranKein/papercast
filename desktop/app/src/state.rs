@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, SystemTime};
 use std::{fs, io};
 
+use std::rc::Rc;
+
 use gpui::{App, BackgroundExecutor, Context, Task};
 use papercast_service::{
     Service, ServiceMessage,
@@ -49,7 +51,27 @@ pub struct CliMissing {
 pub enum DataSource {
     Real,
     Sample,
+    /// A given in-memory CLI (`from_cli`, the design mockup): screens work as with real
+    /// data, while folders, phone login and notifications go only to installed stand-ins.
+    Memory,
 }
+
+/// Makes the CLI handle for one phone call. Each call gets its own, so a cancel never waits
+/// behind a connect that holds another; a new link means the earlier calls are stale.
+pub trait PhoneLink {
+    fn session(&self) -> Box<dyn Cli + Send>;
+}
+
+impl PhoneLink for ProcessCli {
+    fn session(&self) -> Box<dyn Cli + Send> {
+        Box::new(self.clone())
+    }
+}
+
+/// Moves a `from_cli` state's data folder (`None` = the default one): the CLI over the new
+/// folder, or the message to show. It must not update the `AppState` it is called from.
+pub type ChangeDataHome =
+    Rc<dyn Fn(Option<&Path>, &mut App) -> std::result::Result<Box<dyn Cli + Send>, String>>;
 
 pub struct AppState {
     pub items: Vec<Item>,
@@ -73,6 +95,8 @@ pub struct AppState {
     usage: BTreeMap<String, Remaining>,
     usage_cli: Arc<Mutex<CliSlot>>,
     process_cli: Option<Arc<ProcessCli>>,
+    phone_link: Option<Arc<dyn PhoneLink>>,
+    change_data_home: Option<ChangeDataHome>,
     refresh_pending: bool,
     auto_run_pending: bool,
     saving_settings: bool,
@@ -229,10 +253,10 @@ impl AppState {
 
     /// State over a given CLI (the design mockup's in-memory one). It reads no environment,
     /// app profile, keychain or files, and starts no worker service, so run, stop and auto
-    /// run stay unavailable. `DataSource::Sample` keeps the paths that open folders, send
-    /// notifications or log in a phone disabled.
+    /// run stay unavailable. `DataSource::Memory` sends no notifications; phone login and
+    /// data folder changes stay off until `set_phone_link` and `set_change_data_home`.
     pub fn from_cli(settings: Settings, cli: Box<dyn Cli + Send>, cx: &mut Context<Self>) -> Self {
-        let mut state = Self::empty(DataSource::Sample, settings);
+        let mut state = Self::empty(DataSource::Memory, settings);
         state.isolated = true;
         state.cli = Arc::new(Mutex::new(Some(cli)));
         state.refresh(cx);
@@ -247,6 +271,22 @@ impl AppState {
         if self.isolated {
             self.cli = Arc::new(Mutex::new(Some(cli)));
             self.refresh(cx);
+        }
+    }
+
+    /// The phone login calls of a `from_cli` state. Replacing it drops a pending login and
+    /// any answer still coming from the earlier link.
+    pub fn set_phone_link(&mut self, link: Option<Arc<dyn PhoneLink>>, cx: &mut Context<Self>) {
+        if self.isolated {
+            self.phone_link = link;
+            cx.notify();
+        }
+    }
+
+    /// Lets a `from_cli` state change its data folder through `change`.
+    pub fn set_change_data_home(&mut self, change: Option<ChangeDataHome>) {
+        if self.isolated {
+            self.change_data_home = change;
         }
     }
 
@@ -276,6 +316,8 @@ impl AppState {
             usage: BTreeMap::new(),
             usage_cli: Arc::new(Mutex::new(None)),
             process_cli: None,
+            phone_link: None,
+            change_data_home: None,
             refresh_pending: false,
             auto_run_pending: false,
             saving_settings: false,
@@ -457,7 +499,7 @@ impl AppState {
         self.run = RunState::Idle;
         self.run_notice = None;
         self.run_requested = false;
-        if self.source == DataSource::Sample {
+        if self.source != DataSource::Real {
             return None;
         }
         let config = config?;
@@ -471,7 +513,8 @@ impl AppState {
     }
 
     pub fn can_change_data_home(&self) -> bool {
-        self.source == DataSource::Real
+        (self.source == DataSource::Real
+            || (self.source == DataSource::Memory && self.change_data_home.is_some()))
             && !self.finding_cli
             && !self.run_requested
             && self.run == RunState::Idle
@@ -483,6 +526,22 @@ impl AppState {
 
     pub fn set_data_home(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) {
         if !self.can_change_data_home() {
+            return;
+        }
+        if let Some(change) = self.change_data_home.clone() {
+            match change(path.as_deref(), cx) {
+                Ok(cli) => {
+                    self.has_custom_data_home = path.is_some();
+                    self.items.clear();
+                    self.status = None;
+                    self.events.clear();
+                    // A new slot: writes and refreshes queued on the old folder are dropped.
+                    self.cli = Arc::new(Mutex::new(Some(cli)));
+                    self.refresh(cx);
+                }
+                Err(message) => self.error = Some(message),
+            }
+            cx.notify();
             return;
         }
         let result = (|| {
@@ -514,7 +573,13 @@ impl AppState {
         self.find_cli(None, cx);
     }
 
-    pub fn open_data_home(&self) -> io::Result<()> {
+    pub fn open_data_home(&self, cx: &App) -> io::Result<()> {
+        if self.source == DataSource::Memory {
+            return match (crate::files::folder_opener(cx), self.data_home()) {
+                (Some(open), Some(path)) => open(&path),
+                _ => Ok(()),
+            };
+        }
         if self.source == DataSource::Real
             && !self.finding_cli
             && let Some(path) = self.data_home()
@@ -540,11 +605,17 @@ impl AppState {
     }
 
     /// Google login can wait for five minutes without holding either shared CLI lock.
-    pub fn phone_cli(&self) -> Option<Arc<ProcessCli>> {
-        if self.source == DataSource::Real && !self.finding_cli {
-            self.process_cli.clone()
-        } else {
-            None
+    pub fn phone_cli(&self) -> Option<Arc<dyn PhoneLink>> {
+        if self.finding_cli {
+            return None;
+        }
+        match self.source {
+            DataSource::Real => self
+                .process_cli
+                .clone()
+                .map(|cli| cli as Arc<dyn PhoneLink>),
+            DataSource::Memory => self.phone_link.clone(),
+            DataSource::Sample => None,
         }
     }
 
@@ -1183,6 +1254,30 @@ mod tests {
     }
 
     #[test]
+    fn a_memory_state_reaches_only_its_installed_phone_link_and_folder_change() {
+        let mut state = state();
+        state.isolated = true;
+        state.source = DataSource::Memory;
+        // A process CLI never serves a memory state.
+        state.process_cli = Some(Arc::new(ProcessCli::default()));
+        assert!(state.phone_cli().is_none());
+        assert!(!state.can_change_data_home());
+        let link: Arc<dyn PhoneLink> = Arc::new(ProcessCli::default());
+        state.phone_link = Some(link.clone());
+        assert!(Arc::ptr_eq(&state.phone_cli().unwrap(), &link));
+        state.finding_cli = true;
+        assert!(state.phone_cli().is_none());
+        state.finding_cli = false;
+        state.change_data_home = Some(Rc::new(|_, _| Err("no".into())));
+        assert!(state.can_change_data_home());
+        assert!(
+            state
+                .replace_service(Some(WorkerConfig::default()))
+                .is_none()
+        );
+    }
+
+    #[test]
     fn phone_cli_requires_a_discovered_cli_in_real_mode() {
         let mut state = state();
         assert!(state.phone_cli().is_none());
@@ -1190,7 +1285,10 @@ mod tests {
         assert!(state.phone_cli().is_none());
         let cli = Arc::new(ProcessCli::default());
         state.process_cli = Some(cli.clone());
-        assert!(Arc::ptr_eq(&state.phone_cli().unwrap(), &cli));
+        assert!(Arc::ptr_eq(
+            &state.phone_cli().unwrap(),
+            &(cli as Arc<dyn PhoneLink>)
+        ));
         state.finding_cli = true;
         assert!(state.phone_cli().is_none());
         state.finding_cli = false;

@@ -24,14 +24,14 @@ use gpui::{
     App, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 
-pub use files::{Files, PickPaths, Picked, ReadText};
+pub use files::{Files, OpenFolder, PickPaths, Picked, ReadText};
 pub use papercast_audio::{DecodeError, DeviceSinkError, Error as AudioError};
 pub use playback::{OpenSession, Session};
 pub use route::Route;
 pub use run::RunState;
 pub use sample::sample_cli;
 pub use settings::{Settings, SubtitleStyle};
-pub use state::{AppState, CLI_MISSING_MESSAGE, CliMissing};
+pub use state::{AppState, CLI_MISSING_MESSAGE, ChangeDataHome, CliMissing, PhoneLink};
 pub use theme::{Mode, Palette};
 pub use ui::Shell;
 pub use views::{ImportFile, LibraryDocument, Origin, SettingsSection};

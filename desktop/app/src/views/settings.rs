@@ -16,6 +16,7 @@ use papercast_service::{
 
 use crate::{
     areas::{cli_guide, mini_player::Handle},
+    files::{self, Picked},
     playback::{self, Session},
     settings::{
         AudioBackend, DEFAULT_AUDIO_SPEED, MAX_AUDIO_SPEED, MIN_AUDIO_SPEED, Settings,
@@ -124,25 +125,40 @@ fn mode_label(mode: Mode) -> &'static str {
 }
 
 fn pick_data_home(state: Entity<AppState>, cx: &mut App) {
-    let picked = cx.prompt_for_paths(PathPromptOptions {
+    let options = PathPromptOptions {
         files: false,
         directories: true,
         multiple: false,
         prompt: Some("저장 폴더 선택".into()),
-    });
-    cx.spawn(async move |cx| match picked.await {
-        Ok(Ok(Some(paths))) => {
+    };
+    // An isolated state (the design mockup) without its own picker never opens the system one.
+    match files::picker(cx) {
+        Some(pick) => finish_data_home_pick(state, pick(&options), cx),
+        None if state.read(cx).isolated() => {}
+        None => {
+            let picked = cx.prompt_for_paths(options);
+            cx.spawn(async move |cx| {
+                let picked = Picked::from_dialog(picked.await);
+                cx.update(|cx| finish_data_home_pick(state, picked, cx));
+            })
+            .detach();
+        }
+    }
+}
+
+fn finish_data_home_pick(state: Entity<AppState>, picked: Picked, cx: &mut App) {
+    match picked {
+        Picked::Paths(paths) => {
             if let Some(path) = paths.into_iter().next() {
                 state.update(cx, |state, cx| state.set_data_home(Some(path), cx));
             }
         }
-        Ok(Ok(None)) => {}
-        _ => state.update(cx, |state, cx| {
+        Picked::Cancelled => {}
+        Picked::Failed => state.update(cx, |state, cx| {
             state.error = Some("폴더 선택 창을 열지 못했어요.".into());
             cx.notify();
         }),
-    })
-    .detach();
+    }
 }
 
 /// Settings list and its detail screens.
@@ -532,7 +548,7 @@ impl SettingsView {
     fn data_home_card(&self, ui: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let path = state.data_home();
-        let can_open = state.source == DataSource::Real && !state.finding_cli && path.is_some();
+        let can_open = state.source != DataSource::Sample && !state.finding_cli && path.is_some();
         let can_change = state.can_change_data_home();
         let can_reset = can_change && state.has_custom_data_home;
         let disabled_reason = if state.source == DataSource::Sample {
@@ -558,7 +574,7 @@ impl SettingsView {
         .when(can_open, |el| {
             el.on_click(cx.listener(|this, _, _, cx| {
                 this.state.update(cx, |state, cx| {
-                    if let Err(error) = state.open_data_home() {
+                    if let Err(error) = state.open_data_home(cx) {
                         state.error =
                             Some(format!("Finder에서 저장 폴더를 열지 못했어요. {error}"));
                         cx.notify();
