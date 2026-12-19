@@ -6,14 +6,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rodio::cpal::BufferSize;
-use rodio::decoder::DecoderError;
 use rodio::source::SeekError;
-use rodio::{Decoder, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, Source};
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Source};
+
+/// The causes `Error` carries, for callers that build one (a silent stand-in player).
+pub use rodio::DeviceSinkError;
+pub use rodio::decoder::DecoderError as DecodeError;
 
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
-    Decode(DecoderError),
+    Decode(DecodeError),
     Output(DeviceSinkError),
     Seek(SeekError),
     InvalidSpeed(f32),

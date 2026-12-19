@@ -9,7 +9,6 @@ use gpui::{
     PathPromptOptions, Render, Role, ScrollHandle, StatefulInteractiveElement, Styled,
     Subscription, Toggled, Window, div, point, prelude::*, px,
 };
-use papercast_audio::Player;
 use papercast_service::{
     cli::{Error as CliError, TtsSample},
     time::{format_local, parse_utc},
@@ -17,6 +16,7 @@ use papercast_service::{
 
 use crate::{
     areas::{cli_guide, mini_player::Handle},
+    playback::{self, Session},
     settings::{
         AudioBackend, DEFAULT_AUDIO_SPEED, MAX_AUDIO_SPEED, MIN_AUDIO_SPEED, Settings,
         SubtitleStyle,
@@ -154,7 +154,7 @@ pub struct SettingsView {
     scroll: ScrollHandle,
     welcome: Option<Entity<Welcome>>,
     sample_pending: bool,
-    sample_player: Option<(TtsSample, Player)>,
+    sample_player: Option<(TtsSample, Box<dyn Session>)>,
     sample_error: Option<String>,
     _observer: Subscription,
     _episode_observer: Subscription,
@@ -325,7 +325,9 @@ impl SettingsView {
         let current = &state.settings;
         let speed = current.audio_speed;
         let unavailable = state.finding_cli || state.cli_missing.is_some();
-        let can_sample = !unavailable && state.source == DataSource::Real && !self.sample_pending;
+        // Installed sessions (the design mockup) play the fake CLI's sample without a data folder.
+        let real = state.source == DataSource::Real || playback::installed(cx);
+        let can_sample = !unavailable && real && !self.sample_pending;
         let backends = TTS_BACKENDS.map(|(backend, id, label)| {
             let selected = current.audio_backend == backend;
             button(
@@ -448,7 +450,7 @@ impl SettingsView {
     fn play_sample(&mut self, cx: &mut Context<Self>) {
         let state = self.state.read(cx);
         if self.sample_pending
-            || state.source != DataSource::Real
+            || (state.source != DataSource::Real && !playback::installed(cx))
             || state.finding_cli
             || state.cli_missing.is_some()
         {
@@ -493,7 +495,7 @@ impl SettingsView {
                     view.update(cx, |view, cx| {
                         view.sample_pending = false;
                         match result {
-                            Ok(sample) => match Player::open(&sample.path) {
+                            Ok(sample) => match playback::open(&sample.path, cx) {
                                 Ok(player) => view.start_sample(sample, player, cx),
                                 Err(error) => view.sample_error = Some(error.to_string()),
                             },
@@ -510,7 +512,12 @@ impl SettingsView {
         });
     }
 
-    fn start_sample(&mut self, sample: TtsSample, player: Player, cx: &mut Context<Self>) {
+    fn start_sample(
+        &mut self,
+        sample: TtsSample,
+        player: Box<dyn Session>,
+        cx: &mut Context<Self>,
+    ) {
         // Pause the episode in place so both players cannot be heard at once.
         let episode = cx.global::<Handle>().0.clone();
         episode.update(cx, |episode, cx| {

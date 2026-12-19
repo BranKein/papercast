@@ -25,6 +25,8 @@ use gpui::{
 };
 
 pub use files::{Files, PickPaths, Picked, ReadText};
+pub use papercast_audio::{DecodeError, DeviceSinkError, Error as AudioError};
+pub use playback::{OpenSession, Session};
 pub use route::Route;
 pub use run::RunState;
 pub use sample::sample_cli;
@@ -54,6 +56,12 @@ pub fn install_memory_player(state: Entity<AppState>, cx: &mut App) {
 /// Answers document reads and file dialogs from memory instead of the disk and the system.
 pub fn install_files(files: Files, cx: &mut App) {
     cx.set_global(files);
+}
+
+/// Plays episodes and voice samples through `open` (a silent session) instead of the
+/// audio device.
+pub fn install_sessions(open: OpenSession, cx: &mut App) {
+    playback::install(open, cx);
 }
 
 /// Options of the main window: 1280×800pt content, centered.
